@@ -75,16 +75,18 @@ let package = Package(
         ),
         .target(name: "MLSTreeMath", dependencies: ["MLSCodec"]),
         .target(
-            // RFC 9420 vocabulary that more than one profile uses unchanged.
-            // draft-robert-mls-slim-01 replaces where a Credential, key or
-            // signature appears but leaves GroupContext, Capabilities and the
-            // other proposal bodies as they are. This target also holds the
-            // shared WireError and GroupError. No library product: each
-            // profile re-exports what it uses under its own namespace via
-            // typealias. Depends on no profile and no group engine.
+            // Shared public types that more than one profile exposes: the RFC
+            // 9420 wire vocabulary a profile uses unchanged (GroupContext,
+            // Capabilities, the proposal bodies draft-robert-mls-slim-01 leaves
+            // as they are), the shared WireError and GroupError, and the
+            // per-group state value types (Membership, EpochSecrets,
+            // RetentionPolicy). No library product: each profile re-exports
+            // what it uses under its own namespace via typealias. Depends on
+            // no profile and no group engine.
             name: "MLSVocabulary",
             dependencies: [
                 "MLSCodec", "MLSCrypto", "MLSFraming", "MLSTreeMath", "MLSExtensions",
+                "MLSKeySchedule",
                 .product(name: "SecretBytes", package: "swift-secret-bytes"),
             ]
         ),
@@ -152,7 +154,8 @@ let package = Package(
             name: "MLSGroupEngine",
             dependencies: [
                 "MLSCodec", "MLSCrypto", "MLSTreeMath", "MLSFraming", "MLSTreeKEM",
-                "MLSExtensions", "MLSVocabulary",
+                "MLSExtensions", "MLSVocabulary", "MLSKeySchedule", "MLSSecretTree",
+                .product(name: "SecretBytes", package: "swift-secret-bytes"),
             ]
         ),
         .target(
@@ -296,7 +299,9 @@ let package = Package(
             name: "MLSGroupEngineTests",
             dependencies: [
                 "MLSGroupEngine", "MLSCodec", "MLSCrypto", "MLSTreeMath", "MLSFraming",
-                "MLSTreeKEM", "MLSExtensions", "MLSVocabulary",
+                "MLSTreeKEM", "MLSExtensions", "MLSVocabulary", "MLSKeySchedule",
+                "MLSSecretTree",
+                .product(name: "SecretBytes", package: "swift-secret-bytes"),
             ]
         ),
         .testTarget(

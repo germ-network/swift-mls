@@ -2,6 +2,7 @@ import Foundation
 import MLSCodec
 import MLSCrypto
 import MLSExtensions
+import MLSGroupEngine
 import MLSKeySchedule
 import MLSTreeKEM
 import SecretBytes
@@ -18,38 +19,62 @@ extension MLS.RFC9420 {
 	/// slice moves each local leaf's own chains and send positions onto its
 	/// `Membership`, leaving only remote chains + the secret tree here.
 	public struct GroupCore: Sendable {
-		public internal(set) var context: GroupContext
-		package internal(set) var tree: MLS.RFC9420.RatchetTree
-		public internal(set) var interimTranscriptHash: Data
-		public internal(set) var epoch: Group.EpochSecrets
+		var state: MLS.GroupEngine.Core<EngineProjection>
+
+		public internal(set) var context: GroupContext {
+			get { state.context }
+			set { state.context = newValue }
+		}
+
+		package internal(set) var tree: MLS.RFC9420.RatchetTree {
+			get { state.tree }
+			set { state.tree = newValue }
+		}
+
+		public internal(set) var interimTranscriptHash: Data {
+			get { state.interimTranscriptHash }
+			set { state.interimTranscriptHash = newValue }
+		}
+
+		public internal(set) var epoch: Group.EpochSecrets {
+			get { state.epoch }
+			set { state.epoch = newValue }
+		}
 
 		/// See `Group.RetentionPolicy`. Lowering it prunes immediately, not at the next
 		/// commit — a group that never processes another commit must still be
 		/// able to shed history.
-		public var retention: Group.RetentionPolicy = Group.RetentionPolicy() {
-			didSet { pruneResumptionPsks(currentEpoch: context.epoch) }
+		public var retention: Group.RetentionPolicy {
+			get { state.retention }
+			set { state.retention = newValue }
 		}
 
 		/// `resumption_psk` for recent epochs, keyed by epoch — bounded by
 		/// `retention.resumptionPskDepth`. Held zeroizing; the single retained
 		/// representation of each epoch's resumption PSK.
-		var resumptionPsks: [UInt64: SecretBytes]
+		var resumptionPsks: [UInt64: SecretBytes] {
+			get { state.resumptionPsks }
+			set { state.resumptionPsks = newValue }
+		}
 
 		/// Per-epoch application-message state (secret tree, ratchets, epoch
 		/// snapshots) — the §9.2 consuming store, bounded by
 		/// `retention.messageSecretsDepth`. See `MessageProtection.swift`.
-		var messageSecrets: [UInt64: Group.MessageSecrets] = [:]
+		var messageSecrets: [UInt64: Group.MessageSecrets] {
+			get { state.messageSecrets }
+			set { state.messageSecrets = newValue }
+		}
 
 		/// The current epoch's draft §4.4 Exporter Tree — the *consuming* tree,
 		/// never the raw root (forward secrecy, RFC 9420 §9.2). Keyed by epoch and
 		/// reset to the current epoch on every install.
-		var exporterTrees: [UInt64: MLS.Extensions.ExporterTree] = [:]
+		var exporterTrees: [UInt64: MLS.Extensions.ExporterTree] {
+			get { state.exporterTrees }
+			set { state.exporterTrees = newValue }
+		}
 
 		mutating func pruneResumptionPsks(currentEpoch: UInt64) {
-			// Saturating: at epochs below the depth, everything survives.
-			let depth = UInt64(retention.resumptionPskDepth)
-			let floor = currentEpoch >= depth ? currentEpoch - depth : 0
-			resumptionPsks = resumptionPsks.filter { $0.key >= floor }
+			state.pruneResumptionPsks(currentEpoch: currentEpoch)
 		}
 
 		init(
@@ -60,14 +85,11 @@ extension MLS.RFC9420 {
 			messageSecrets: [UInt64: Group.MessageSecrets] = [:],
 			exporterTrees: [UInt64: MLS.Extensions.ExporterTree] = [:]
 		) {
-			self.context = context
-			self.tree = tree
-			self.interimTranscriptHash = interimTranscriptHash
-			self.epoch = epoch
-			self.retention = retention
-			self.resumptionPsks = resumptionPsks
-			self.messageSecrets = messageSecrets
-			self.exporterTrees = exporterTrees
+			self.state = MLS.GroupEngine.Core(
+				context: context, tree: tree,
+				interimTranscriptHash: interimTranscriptHash, epoch: epoch,
+				retention: retention, resumptionPsks: resumptionPsks,
+				messageSecrets: messageSecrets, exporterTrees: exporterTrees)
 		}
 	}
 }
