@@ -31,6 +31,14 @@ extension MLS.RFC9420 {
 	public typealias PreSharedKeyIdentifier = MLS.PreSharedKeyIdentifier
 	public typealias ExternalInitProposal = MLS.ExternalInitProposal
 	public typealias ReInitProposal = MLS.ReInitProposal
+	/// A local client's membership in a group; a `Group` holds its core plus one
+	/// or more memberships.
+	public typealias Membership = MLS.Membership
+}
+
+extension MLS.RFC9420.Group {
+	public typealias EpochSecrets = MLS.EpochSecrets
+	public typealias RetentionPolicy = MLS.RetentionPolicy
 }
 
 extension MLS.RFC9420.Credential {

@@ -3,6 +3,7 @@ import MLSCodec
 import MLSCrypto
 import MLSExtensions
 import MLSFraming
+import MLSGroupEngine
 import MLSKeySchedule
 import MLSSecretTree
 import MLSTreeMath
@@ -10,35 +11,7 @@ import SecretBytes
 
 extension MLS.RFC9420.Group {
 
-	/// Everything unprotecting a *retained* epoch's `PrivateMessage` needs
-	/// — frozen, because the live group has moved on: the group context
-	/// this epoch's signatures bind, each member's signature key as of
-	/// this epoch, and the consuming message-secret state. Deliberately
-	/// NOT the epoch's `init_secret` or key-schedule tail (§9.2 requires
-	/// those gone once the next epoch exists), and not its `membership_key`
-	/// either — so a retained epoch's `PublicMessage` cannot be verified.
-	///
-	/// "Frozen" rather than "snapshot": `Snapshot` is the glossary term for
-	/// a whole group's persisted state (`spec/snapshot.md`), which this is
-	/// one section of.
-	// `@usableFromInline` for linkage only: optimized clients destroy a dropped
-	// `PendingCommit` field by field, which calls this type's metadata accessor.
-	@usableFromInline struct MessageSecrets: Sendable {
-		let groupContext: MLS.RFC9420.GroupContext
-		let senderDataSecret: SecretBytes
-		let signatureKeys: [MLS.LeafIndex: MLS.SignaturePublicKey]
-		var tree: MLS.SecretTree.ConsumingSecretTree
-		/// **Remote** senders' ratchet chains only (slice 3b). A local
-		/// membership's own send ratchet lives on its `Membership.ownSend`, seeded
-		/// from `tree` but never cached back here — so this map never keys a local
-		/// leaf, and two local memberships never share a send position.
-		var chains: [ChainKey: MLS.KeySchedule.RatchetChain] = [:]
-
-		struct ChainKey: Hashable, Sendable {
-			let leaf: MLS.LeafIndex
-			let isHandshake: Bool
-		}
-	}
+	typealias MessageSecrets = MLS.GroupEngine.MessageSecrets
 
 	/// What a derivation wants to change, applied only after the content
 	/// AEAD actually opens. §9.2's consumption trigger is "(successfully)

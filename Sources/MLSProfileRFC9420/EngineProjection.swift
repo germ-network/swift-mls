@@ -9,13 +9,13 @@ extension MLS.RFC9420 {
 	/// RFC 9420's view for the shared group engine. Every non-default
 	/// proposal type is `.custom`: this profile applies no custom body to the
 	/// tree.
-	enum EngineProjection: MLS.GroupEngine.GroupProjection {
-		typealias Proposal = MLS.RFC9420.Proposal
-		typealias Leaf = MLS.RFC9420.LeafNode
-		typealias KeyPackage = MLS.RFC9420.KeyPackage
-		typealias Slot = MLS.HpkePublicKey
+	package enum EngineProjection: MLS.GroupEngine.GroupProjection {
+		package typealias Proposal = MLS.RFC9420.Proposal
+		package typealias Leaf = MLS.RFC9420.LeafNode
+		package typealias KeyPackage = MLS.RFC9420.KeyPackage
+		package typealias Slot = MLS.HpkePublicKey
 
-		static func kind(of proposal: Proposal)
+		package static func kind(of proposal: Proposal)
 			-> MLS.GroupEngine.ProposalKind<Leaf, KeyPackage>
 		{
 			switch proposal {
@@ -31,25 +31,25 @@ extension MLS.RFC9420 {
 			}
 		}
 
-		static func proposalType(of proposal: Proposal) -> MLS.ProposalType {
+		package static func proposalType(of proposal: Proposal) -> MLS.ProposalType {
 			proposal.type
 		}
 
-		static func record(for leaf: Leaf) throws -> MLS.RFC9420.LeafRecord {
+		package static func record(for leaf: Leaf) throws -> MLS.RFC9420.LeafRecord {
 			try leaf.record
 		}
 
-		static func view(of leaf: Leaf) -> MLS.GroupEngine.LeafView<Slot> {
+		package static func view(of leaf: Leaf) -> MLS.GroupEngine.LeafView<Slot> {
 			leaf.engineView
 		}
 
-		static func view(decoding record: MLS.RFC9420.LeafRecord) throws
+		package static func view(decoding record: MLS.RFC9420.LeafRecord) throws
 			-> MLS.GroupEngine.LeafView<Slot>
 		{
 			try Leaf(mlsEncoded: record.encoded).engineView
 		}
 
-		static func verifyLeaf(
+		package static func verifyLeaf(
 			_ leaf: Leaf, groupID: Data, leafIndex: MLS.LeafIndex,
 			provider: any MLS.CipherSuiteProvider
 		) throws {
@@ -58,7 +58,7 @@ extension MLS.RFC9420 {
 				placement: .inGroup(groupID: groupID, leafIndex: leafIndex))
 		}
 
-		static func validateKeyPackage(
+		package static func validateKeyPackage(
 			_ keyPackage: KeyPackage, groupContext: MLS.GroupContext,
 			roster: MLS.GroupEngine.LeafPolicyRoster, currentTime: UInt64?,
 			provider: any MLS.CipherSuiteProvider
