@@ -42,10 +42,19 @@ extension MLS.Slim {
 
 extension MLS.Slim.LargeObjectCarrier: MLSCodable {
 	public func encode(to writer: inout MLS.Writer) throws {
-		fatalError("unimplemented")
+		try writer.encodeVector(hpkePublicKeys)
+		try writer.encodeVector(signaturePublicKeys)
+		try writer.encodeVector(credentials)
+		try writer.encodeVector(hpkeCiphertexts)
+		try writer.encodeVector(signatures)
 	}
 
 	public init(from reader: inout MLS.Reader) throws {
-		fatalError("unimplemented")
+		self.init(
+			hpkePublicKeys: try reader.decodeVector(),
+			signaturePublicKeys: try reader.decodeVector(),
+			credentials: try reader.decodeVector(),
+			hpkeCiphertexts: try reader.decodeVector(),
+			signatures: try reader.decodeVector())
 	}
 }

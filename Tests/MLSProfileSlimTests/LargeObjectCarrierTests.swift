@@ -9,12 +9,12 @@ import Testing
 struct LargeObjectCarrierTests {
 	typealias Slim = MLS.Slim
 
-	@Test("empty carrier is five empty vectors", .pending)
+	@Test("empty carrier is five empty vectors")
 	func emptyBytes() throws {
 		#expect(try Slim.LargeObjectCarrier().mlsEncoded() == Data([0, 0, 0, 0, 0]))
 	}
 
-	@Test("fields encode in -01 §6.1 order as <V> vectors", .pending)
+	@Test("fields encode in -01 §6.1 order as <V> vectors")
 	func populatedBytes() throws {
 		let carrier = Slim.LargeObjectCarrier(
 			hpkePublicKeys: [MLS.HpkePublicKey(Data([0x11]))],
@@ -39,7 +39,7 @@ struct LargeObjectCarrierTests {
 
 	/// The DS may reorder and substitute entries, so the codec imposes no
 	/// order or uniqueness.
-	@Test("duplicates and any order decode unchanged", .pending)
+	@Test("duplicates and any order decode unchanged")
 	func noOrderOrUniqueness() throws {
 		let carrier = Slim.LargeObjectCarrier(
 			hpkePublicKeys: [
