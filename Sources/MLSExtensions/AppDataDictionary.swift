@@ -57,13 +57,30 @@ extension MLS.Extensions.AppDataDictionary: MLSCodable {
 		to writer: inout MLS.Writer,
 		componentIDWidth width: MLS.Extensions.ComponentIDWireWidth
 	) throws {
-		fatalError("unimplemented")
+		var entries = MLS.Writer()
+		for (id, data) in components.sorted(by: { $0.key.rawValue < $1.key.rawValue }) {
+			id.encode(to: &entries, width: width)
+			try entries.writeOpaque(data)
+		}
+		try writer.writeOpaque(entries.bytes)
 	}
 
 	public init(
 		from reader: inout MLS.Reader,
 		componentIDWidth width: MLS.Extensions.ComponentIDWireWidth
 	) throws {
-		fatalError("unimplemented")
+		var entries = MLS.Reader(try reader.readOpaque())
+		var components: [MLS.Extensions.ComponentID: Data] = [:]
+		var previous: MLS.Extensions.ComponentID?
+		while !entries.isEmpty {
+			let id = try MLS.Extensions.ComponentID(from: &entries, width: width)
+			if let previous {
+				if id == previous { throw WireError.duplicate(id) }
+				if id.rawValue < previous.rawValue { throw WireError.unsorted(id) }
+			}
+			components[id] = Data(try entries.readOpaque())
+			previous = id
+		}
+		self.init(components)
 	}
 }

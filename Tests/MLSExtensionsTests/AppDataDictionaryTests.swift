@@ -33,8 +33,7 @@ struct AppDataDictionaryTests {
 	}
 
 	@Test(
-		"uint16 entries encode ascending: component_data<V> of id ‖ opaque<V>",
-		.disabled("pending implementation"))
+		"uint16 entries encode ascending: component_data<V> of id ‖ opaque<V>")
 	func uint16AscendingBytes() throws {
 		let dictionary = AppDataDictionary([0x0102: Data([0xBB]), 0x0001: Data([0xAA])])
 		let expected: [UInt8] = [0x08, 0x00, 0x01, 0x01, 0xAA, 0x01, 0x02, 0x01, 0xBB]
@@ -42,7 +41,7 @@ struct AppDataDictionaryTests {
 		#expect(try decoded(expected, width: .uint16) == dictionary)
 	}
 
-	@Test("uint32 width encodes four-byte ids", .disabled("pending implementation"))
+	@Test("uint32 width encodes four-byte ids")
 	func uint32Bytes() throws {
 		let dictionary = AppDataDictionary([0x0001: Data()])
 		let expected: [UInt8] = [0x05, 0x00, 0x00, 0x00, 0x01, 0x00]
@@ -50,14 +49,13 @@ struct AppDataDictionaryTests {
 		#expect(try decoded(expected, width: .uint32) == dictionary)
 	}
 
-	@Test("empty dictionary is an empty vector", .disabled("pending implementation"))
+	@Test("empty dictionary is an empty vector")
 	func emptyBytes() throws {
 		#expect(try encoded(AppDataDictionary(), width: .uint16) == [0x00])
 	}
 
 	@Test(
-		"MLSCodable follows the ambient ComponentID width",
-		.disabled("pending implementation"))
+		"MLSCodable follows the ambient ComponentID width")
 	func ambientWidth() throws {
 		let dictionary = AppDataDictionary([0x0001: Data()])
 		let uint32: [UInt8] = [0x05, 0x00, 0x00, 0x00, 0x01, 0x00]
@@ -69,7 +67,7 @@ struct AppDataDictionaryTests {
 		#expect(try dictionary.mlsEncoded() == Data([0x03, 0x00, 0x01, 0x00]))
 	}
 
-	@Test("descending ids reject as unsorted", .disabled("pending implementation"))
+	@Test("descending ids reject as unsorted")
 	func unsortedRejects() {
 		let bytes: [UInt8] = [0x06, 0x00, 0x02, 0x00, 0x00, 0x01, 0x00]
 		#expect(throws: AppDataDictionary.WireError.unsorted(0x0001)) {
@@ -77,7 +75,7 @@ struct AppDataDictionaryTests {
 		}
 	}
 
-	@Test("a repeated id rejects as duplicate", .disabled("pending implementation"))
+	@Test("a repeated id rejects as duplicate")
 	func duplicateRejects() {
 		let bytes: [UInt8] = [0x06, 0x00, 0x01, 0x00, 0x00, 0x01, 0x00]
 		#expect(throws: AppDataDictionary.WireError.duplicate(0x0001)) {
