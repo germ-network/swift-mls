@@ -6,6 +6,7 @@ import MLSFraming
 import MLSKeySchedule
 import MLSTreeKEM
 import MLSTreeMath
+import MLSVocabulary
 import SecretBytes
 
 extension MLS.RFC9420 {

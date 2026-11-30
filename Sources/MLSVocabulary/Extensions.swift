@@ -1,7 +1,7 @@
 import Foundation
 import MLSCodec
 
-extension MLS.RFC9420 {
+extension MLS {
 	/// RFC 9420 §17.3's Extension Types registry is extensible. §13.4:
 	/// "A client processing a KeyPackage object MUST ignore ... all
 	/// unknown extensions" — an unrecognized value must round-trip, not
@@ -41,8 +41,8 @@ extension MLS.RFC9420 {
 extension MLS.Reader {
 	/// Decodes an `Extension extensions<V>` field, enforcing §13.4's
 	/// one-extension-per-type rule (`checkUniqueTypes`).
-	mutating func decodeExtensionList() throws -> [MLS.RFC9420.Extension] {
-		let extensions: [MLS.RFC9420.Extension] = try decodeVector()
+	package mutating func decodeExtensionList() throws -> [MLS.Extension] {
+		let extensions: [MLS.Extension] = try decodeVector()
 		try extensions.checkUniqueTypes()
 		return extensions
 	}
@@ -52,22 +52,22 @@ extension MLS.Writer {
 	/// Encodes an `Extension extensions<V>` field, refusing to write one that
 	/// breaks §13.4's one-extension-per-type rule (`checkUniqueTypes`), so
 	/// nothing this library encodes fails to decode.
-	mutating func encodeExtensionList(_ extensions: [MLS.RFC9420.Extension]) throws {
+	package mutating func encodeExtensionList(_ extensions: [MLS.Extension]) throws {
 		try extensions.checkUniqueTypes()
 		try encodeVector(extensions)
 	}
 }
 
-extension [MLS.RFC9420.Extension] {
+extension [MLS.Extension] {
 	/// Throws `WireError.duplicateExtensionType` if two entries share a type.
 	/// RFC 9420 §13.4: "Any field containing a list of extensions MUST NOT have
 	/// more than one extension of any given type." Compares wire values, since a
 	/// hand-built `.unknown(raw)` is unequal to the `.known` case with the same
 	/// raw value.
-	func checkUniqueTypes() throws {
+	package func checkUniqueTypes() throws {
 		var seen = Set<UInt16>()
 		for ext in self where !seen.insert(ext.type.rawValue).inserted {
-			throw MLS.RFC9420.WireError.duplicateExtensionType(ext.type)
+			throw MLS.WireError.duplicateExtensionType(ext.type)
 		}
 	}
 }
