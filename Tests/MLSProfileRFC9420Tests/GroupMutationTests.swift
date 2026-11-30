@@ -194,9 +194,9 @@ struct GroupMutationTests {
 		#expect(throws: MLS.CodecError.trailingBytes(1)) {
 			try join(scenario.externalTree + Data([0]))
 		}
-		var emptyError: (any Error)?
-		do { try join(Data()) } catch { emptyError = error }
-		#expect(emptyError is MLS.CodecError)
+		#expect(throws: MLS.CodecError.truncated(needed: 1, available: 0)) {
+			try join(Data())
+		}
 	}
 
 	/// S1: a `Welcome.secrets` entry that doesn't match our own
