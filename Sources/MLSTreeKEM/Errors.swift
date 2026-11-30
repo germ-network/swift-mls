@@ -67,5 +67,19 @@ extension MLS.TreeKEM {
 		case emptyTree
 		/// The receiver's own leaf isn't in this tree at all, or is blank.
 		case notAMember
+		/// Sealing a commit's path secrets needs the real HPKE key for
+		/// every listed node, and the caller's lookup returned none, or a
+		/// key whose commitment doesn't equal the node's slot. Nothing was
+		/// sealed. Not an invalid tree: discard any cached key for each
+		/// listed node, resolve them all, and call again. Nodes are in
+		/// ascending index order.
+		case unresolvedEncryptionKeys(nodes: [UInt32])
+		/// The ciphertext at this path index and copath-resolution position
+		/// is not present. At decap, which needs exactly that one, it was
+		/// not delivered: not an invalid commit, so resolve it and decap
+		/// again. When encoding a path to the RFC 9420 wire, which carries
+		/// every ciphertext, a received path was passed as a sender's: a
+		/// caller bug.
+		case unresolvedPathSecretCiphertext(pathIndex: Int, position: Int)
 	}
 }
