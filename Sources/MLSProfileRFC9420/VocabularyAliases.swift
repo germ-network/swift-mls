@@ -12,6 +12,7 @@ extension MLS.RFC9420 {
 	public typealias KnownProposalType = MLS.KnownProposalType
 	public typealias Capabilities = MLS.Capabilities
 	public typealias RequiredCapabilities = MLS.RequiredCapabilities
+	public typealias GroupError = MLS.GroupError
 }
 
 extension MLS.RFC9420.Credential {

@@ -2,7 +2,7 @@ import MLSCodec
 import MLSFraming
 import MLSTreeMath
 
-extension MLS.RFC9420 {
+extension MLS {
 	/// Errors from `MLS.RFC9420.Group`'s join/commit-processing pipeline —
 	/// `WireError` covers malformed wire data (and a repeated extension type at
 	/// encode) and doesn't cover semantic failures like a mismatched cipher
@@ -72,9 +72,9 @@ extension MLS.RFC9420 {
 		case confirmationTagMismatch
 		/// S14: the commit's epoch isn't this group's current epoch.
 		case wrongEpoch(expected: UInt64, actual: UInt64)
-		/// A Welcome's group is at or above ``GroupContext/joinEpochLimit``,
+		/// A Welcome's group is at or above `GroupContext.joinEpochLimit`,
 		/// or a restored snapshot's at or above
-		/// ``GroupContext/restoreEpochLimit``.
+		/// `GroupContext.restoreEpochLimit`.
 		case epochOutOfRange(UInt64)
 		/// The commit's `group_id`, or a resumption PSK's `psk_group_id`,
 		/// names a different group.
