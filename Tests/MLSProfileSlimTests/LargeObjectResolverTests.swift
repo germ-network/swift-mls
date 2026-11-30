@@ -106,12 +106,14 @@ struct LargeObjectResolverTests {
 	func wrongLengthIsInvalid(suite: MLS.CipherSuite) throws {
 		let provider = try Fixture.provider(suite)
 		let resolver = Slim.LargeObjectResolver()
-		let ref = Slim.HPKEPublicKeyRef(Data(repeating: 0, count: provider.hashSize - 1))
-		#expect(
-			resolver.resolve(ref, using: provider)
-				== .invalid(
-					.lengthMismatch(
-						expected: provider.hashSize,
-						actual: provider.hashSize - 1)))
+		for actual in [provider.hashSize - 1, provider.hashSize + 1] {
+			let ref = Slim.HPKEPublicKeyRef(Data(repeating: 0, count: actual))
+			#expect(
+				resolver.resolve(ref, using: provider)
+					== .invalid(
+						.lengthMismatch(
+							expected: provider.hashSize, actual: actual)
+					))
+		}
 	}
 }

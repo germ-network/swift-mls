@@ -41,6 +41,21 @@ struct AppDataDictionaryTests {
 		#expect(try decoded(expected, width: .uint16) == dictionary)
 	}
 
+	@Test("many entries encode in ascending id order")
+	func manyEntriesAscending() throws {
+		let ids = (0..<16).map { UInt16($0) &* 7 }
+		let dictionary = AppDataDictionary(
+			Dictionary(
+				uniqueKeysWithValues: ids.map {
+					(MLS.Extensions.ComponentID($0), Data())
+				}))
+		var expected: [UInt8] = []
+		for id in ids.sorted() { expected += [UInt8(id >> 8), UInt8(id & 0xFF), 0x00] }
+		#expect(
+			try encoded(dictionary, width: .uint16) == [UInt8(expected.count)]
+				+ expected)
+	}
+
 	@Test("uint32 width encodes four-byte ids")
 	func uint32Bytes() throws {
 		let dictionary = AppDataDictionary([0x0001: Data()])
