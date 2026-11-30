@@ -13,6 +13,7 @@ extension MLS.RFC9420 {
 	public typealias Capabilities = MLS.Capabilities
 	public typealias RequiredCapabilities = MLS.RequiredCapabilities
 	public typealias GroupError = MLS.GroupError
+	public typealias GroupContext = MLS.GroupContext
 }
 
 extension MLS.RFC9420.Credential {
