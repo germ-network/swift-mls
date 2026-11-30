@@ -1,7 +1,7 @@
 import MLSCodec
 import MLSCrypto
 
-extension MLS.RFC9420 {
+extension MLS {
 	/// Caller-supplied new identity for authoring a leaf credential /
 	/// signature-key rotation (RFC 9420 §5.3.1). swift-mls has no
 	/// Authentication Service: it neither mints nor validates identities. This
@@ -11,11 +11,11 @@ extension MLS.RFC9420 {
 	/// `MLS.RFC9420.signingClosure(_:current:new:)`), while `.framedContent`
 	/// stays on the CURRENT key.
 	public struct NewSigningIdentity: Sendable {
-		public var credential: MLS.RFC9420.Credential
+		public var credential: MLS.Credential
 		public var signatureKey: MLS.SignaturePublicKey
 
 		public init(
-			credential: MLS.RFC9420.Credential, signatureKey: MLS.SignaturePublicKey
+			credential: MLS.Credential, signatureKey: MLS.SignaturePublicKey
 		) {
 			self.credential = credential
 			self.signatureKey = signatureKey

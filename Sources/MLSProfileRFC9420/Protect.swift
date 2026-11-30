@@ -90,7 +90,7 @@ extension MLS.RFC9420 {
 			encodedGroupContext: content.sender.bindsGroupContext
 				? try groupContext.mlsEncoded() : nil)
 		let signature = MLS.Signature(
-			try MLS.RFC9420.sign(
+			try MLS.sign(
 				sign, role: .framedContent, label: "FramedContentTBS",
 				content: try signedContent.toBeSigned()))
 		return (signedContent, signature)
@@ -189,7 +189,7 @@ extension MLS.RFC9420 {
 			encodedGroupContext: content.sender.bindsGroupContext
 				? try groupContext.mlsEncoded() : nil)
 		let signature = MLS.Signature(
-			try MLS.RFC9420.sign(
+			try MLS.sign(
 				sign, role: .framedContent, label: "FramedContentTBS",
 				content: try signedContent.toBeSigned()))
 		return (signedContent, signature)

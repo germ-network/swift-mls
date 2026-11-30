@@ -447,7 +447,7 @@ extension MLS.RFC9420.Group {
 				}
 			}
 
-			newLeaf.signature = try MLS.RFC9420.sign(
+			newLeaf.signature = try MLS.sign(
 				sign, role: .leafNode, label: "LeafNodeTBS",
 				content: try newLeaf.toBeSigned(
 					placement: .inGroup(
@@ -743,7 +743,7 @@ extension MLS.RFC9420.Group {
 			groupContext: newContext, extensions: groupInfoExtensions,
 			confirmationTag: confirmationTag, signer: committer,
 			signature: Data())
-		groupInfo.signature = try MLS.RFC9420.sign(
+		groupInfo.signature = try MLS.sign(
 			sign, role: .groupInfo, label: "GroupInfoTBS",
 			content: try groupInfo.toBeSigned())
 		// M2: verify against the POST-commit tree's own leaf for `signer` --

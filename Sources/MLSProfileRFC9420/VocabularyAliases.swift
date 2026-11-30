@@ -16,6 +16,10 @@ extension MLS.RFC9420 {
 	public typealias GroupContext = MLS.GroupContext
 	public typealias LeafNodeSource = MLS.LeafNodeSource
 	public typealias GroupSecrets = MLS.GroupSecrets
+	public typealias SignatureRole = MLS.SignatureRole
+	public typealias SigningRequest = MLS.SigningRequest
+	public typealias SigningClosure = MLS.SigningClosure
+	public typealias NewSigningIdentity = MLS.NewSigningIdentity
 	public typealias PSKType = MLS.PSKType
 	public typealias ResumptionPSKUsage = MLS.ResumptionPSKUsage
 	public typealias ResumptionPSK = MLS.ResumptionPSK
