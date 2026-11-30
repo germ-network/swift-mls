@@ -40,12 +40,7 @@ extension MLS.GroupEngine.GroupProjection {
 			// Update as "Replace the sender's LeafNode with the one
 			// contained in the Update proposal" -- if the sender occupies no
 			// leaf there is nothing to replace and the operation is
-			// undefined. Historically this guard was also the only thing
-			// between an out-of-range store-supplied sender and a process
-			// abort (`setLeaf` grew the array unboundedly); the tree's
-			// setters now throw on out-of-range indices, so this is
-			// defense-in-depth with the spec-shaped error rather than the
-			// sole line of defense.
+			// undefined. Defense-in-depth with the spec-shaped error.
 			guard provisionalTree.leaf(at: updateSender) != nil else {
 				throw MLS.GroupError.updateFromNonMember(leaf: updateSender)
 			}
@@ -115,15 +110,15 @@ extension MLS.GroupEngine.GroupProjection {
 	}
 
 	/// Applies one add, update or remove, sent by `sender`, that has already
-	/// been validated, and returns the leaf an add filled. Total over
-	/// `ProposalKind`: any other kind leaves the tree unchanged and returns nil.
+	/// been validated, and returns the leaf an add filled -- positional truth
+	/// from `insertLeaf` itself, never re-derived by content matching, which
+	/// is only sound while leaves are unique and the uniqueness sweep runs
+	/// later. Total over `ProposalKind`: any other kind leaves the tree
+	/// unchanged and returns nil.
 	///
 	/// Proposal validation (does the sender have permission, is the tree
 	/// state consistent with the proposal) is *not* this function's job —
-	/// that's `validateProposalList`. Returns the leaf index an Add landed
-	/// on — positional truth from `insertLeaf` itself, so callers never
-	/// re-derive it by content matching, which is only sound while leaves
-	/// are unique and the uniqueness sweep runs later.
+	/// that's `validateProposalList`.
 	@discardableResult
 	package static func applyTreeEdit(
 		_ kind: MLS.GroupEngine.ProposalKind<Leaf, KeyPackage>,

@@ -49,13 +49,16 @@ import Testing
 
 	@Test
 	func blankedNodesCoverUpdatedAndRemovedPathsAcrossTruncation() throws {
-		let tree = try syntheticTree((0..<8).map { syntheticLeaf("k\($0)") })
-		let removals: [UInt32] = [7, 6, 5, 4, 3]
+		let leaves: [SyntheticLeaf?] = (0..<16).map {
+			(4...14).contains($0) ? nil : syntheticLeaf("k\($0)")
+		}
 		let applied = try apply(
-			removals.map { (.remove(MLS.LeafIndex(value: $0)), member(0)) }, to: tree)
+			[
+				(.remove(MLS.LeafIndex(value: 15)), member(0)),
+				(.remove(MLS.LeafIndex(value: 1)), member(0)),
+			], to: try syntheticTree(leaves))
 		#expect(applied.tree.leafCount.value == 4)
-		#expect(applied.blankedNodes == [6, 5, 3, 7, 8, 9, 10, 11, 12, 13, 14])
-		#expect(key(applied.tree, 3) == nil)
+		#expect(applied.blankedNodes == [30, 29, 27, 23, 15, 2, 1, 3])
 	}
 
 	@Test
