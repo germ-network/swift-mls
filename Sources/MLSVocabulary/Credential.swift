@@ -20,10 +20,13 @@ extension MLS {
 	/// that type's body shape. mls-rs works around this for its own
 	/// forward compatibility by treating anything past `basic`/`x509` as
 	/// `opaque<V>` (`mls-rs-core/src/identity/credential.rs:206-212`); this
-	/// type follows the same convention, and applies it to `x509` too
-	/// (deferred project-wide
-	/// — so its `certificates<V>` body is carried as opaque bytes for
-	/// round-trip purposes, not parsed).
+	/// type follows the same convention and applies it to `x509` too:
+	/// X.509 parsing is deferred project-wide, so its `certificates<V>`
+	/// body is carried as opaque bytes for round-trip purposes, not parsed.
+	///
+	/// Not canonical: `.other(type: .basic, data:)` encodes the same bytes
+	/// as `.basic(identity:)` but compares unequal. Decoding always yields
+	/// `.basic`.
 	public enum Credential: Sendable, Equatable {
 		case basic(identity: Data)
 		case other(type: CredentialType, data: Data)
