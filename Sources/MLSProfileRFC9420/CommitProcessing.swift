@@ -1090,9 +1090,11 @@ extension MLS.RFC9420.Group {
 			(
 				leaf: $0.leaf,
 				old: MLS.RFC9420.CredentialPresentation(
-					credential: $0.old.credential, signatureKey: $0.old.signatureKey),
+					credential: $0.old.credential,
+					signatureKey: $0.old.signatureKey),
 				new: MLS.RFC9420.CredentialPresentation(
-					credential: $0.new.credential, signatureKey: $0.new.signatureKey)
+					credential: $0.new.credential,
+					signatureKey: $0.new.signatureKey)
 			)
 		}
 	}
