@@ -84,7 +84,7 @@ extension MLS.RFC9420.Group {
 		context: MLS.RFC9420.GroupContext,
 		senderDataSecret: some ContiguousBytes, encryptionSecret: some ContiguousBytes,
 		applicationExportSecret: some ContiguousBytes,
-		tree: MLS.TreeKEM.RatchetTree,
+		tree: MLS.RFC9420.RatchetTree,
 		_ provider: any MLS.CipherSuiteProvider
 	) throws -> (store: MessageSecrets, exporter: MLS.Extensions.ExporterTree) {
 		var signatureKeys: [MLS.LeafIndex: MLS.SignaturePublicKey] = [:]
@@ -129,7 +129,7 @@ extension MLS.RFC9420.Group {
 		context: MLS.RFC9420.GroupContext,
 		senderDataSecret: some ContiguousBytes, encryptionSecret: some ContiguousBytes,
 		applicationExportSecret: some ContiguousBytes,
-		tree: MLS.TreeKEM.RatchetTree,
+		tree: MLS.RFC9420.RatchetTree,
 		_ provider: any MLS.CipherSuiteProvider
 	) throws {
 		let (store, exporter) = try Self.makeEpochMessageState(

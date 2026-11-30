@@ -75,9 +75,9 @@ extension MLS.TreeKEM.RatchetTree {
 	/// it can't tell apart from its own, or two subtrees could silently
 	/// share a path secret's key material.
 	public func validateNoDuplicateEncryptionKeys() throws {
-		var seen: Set<MLS.HpkePublicKey> = []
+		var seen: Set<Slot> = []
 		for i in 0..<serializedNodeCount {
-			let key: MLS.HpkePublicKey?
+			let key: Slot?
 			switch node(at: i) {
 			case .leaf(let record): key = record.encryptionKey
 			case .parent(let parentNode): key = parentNode.encryptionKey

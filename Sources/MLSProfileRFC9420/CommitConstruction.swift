@@ -70,7 +70,7 @@ extension MLS.RFC9420.Group {
 		// repeated type here (§13.4); the leaf's own list is checked when it is
 		// encoded below.
 		try extensions.checkUniqueTypes()
-		let tree = MLS.TreeKEM.RatchetTree(singleLeaf: try leafNode.record)
+		let tree = MLS.RFC9420.RatchetTree(singleLeaf: try leafNode.record)
 		let context = MLS.RFC9420.GroupContext(
 			version: .mls10, cipherSuite: provider.cipherSuite,
 			groupID: groupID, epoch: 0,
@@ -723,7 +723,7 @@ extension MLS.RFC9420.Group {
 		resolved: [MLS.RFC9420.StoredProposal],
 		applied: AppliedProposals,
 		stage: MLS.TreeKEM.CommitPathStage?,
-		newTree: MLS.TreeKEM.RatchetTree,
+		newTree: MLS.RFC9420.RatchetTree,
 		newContext: MLS.RFC9420.GroupContext,
 		confirmationTag: MLS.ConfirmationTag,
 		newEpoch: MLS.KeySchedule.Epoch,

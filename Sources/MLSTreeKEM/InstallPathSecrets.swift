@@ -52,7 +52,7 @@ extension MLS.TreeKEM.RatchetTree {
 			let (secretKey, publicKey) = try MLS.TreeKEM.nodeKeyPair(
 				provider, pathSecret: secret)
 			guard let treeKey = parent(at: step.path)?.encryptionKey,
-				treeKey == publicKey
+				treeKey == (try Slot.commitment(to: publicKey, provider))
 			else {
 				throw MLS.TreeKEM.TreeError.publicKeyMismatch
 			}

@@ -9,7 +9,11 @@ extension MLS.RFC9420 {
 	/// comment) — the tree hash needs to re-encode a *filtered* copy of it,
 	/// so the encoder has to live where that filtering happens. This
 	/// typealias means nothing here ever has to say `MLS.TreeKEM.ParentNode`.
-	public typealias ParentNode = MLS.TreeKEM.ParentNode
+	public typealias ParentNode = MLS.TreeKEM.ParentNode<MLS.HpkePublicKey>
+	public typealias RatchetTree = MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>
+	public typealias LeafRecord = MLS.TreeKEM.LeafRecord<MLS.HpkePublicKey>
+	public typealias TreeNode = MLS.TreeKEM.TreeNode<MLS.HpkePublicKey>
+	public typealias PathNode = MLS.TreeKEM.PathNode<MLS.HpkePublicKey>
 
 	/// `enum { reserved(0), leaf(1), parent(2), (255) } NodeType;`
 	public enum NodeType: UInt8, MLSClosedEnum {

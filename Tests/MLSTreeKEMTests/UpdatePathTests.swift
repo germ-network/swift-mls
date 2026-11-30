@@ -26,7 +26,7 @@ struct UpdatePathTests {
 		var leafKeys:
 			[MLS.LeafIndex: (secret: MLS.HpkeSecretKey, public: MLS.HpkePublicKey)] =
 				[:]
-		var nodes: [MLS.TreeKEM.TreeNode?] = []
+		var nodes: [MLS.TreeKEM.TreeNode<MLS.HpkePublicKey>?] = []
 		for i in 0..<4 {
 			let (secretKey, publicKey) = try provider.hpkeGenerateKeyPair()
 			leafKeys[.init(value: UInt32(i))] = (secretKey, publicKey)
@@ -37,7 +37,7 @@ struct UpdatePathTests {
 						encoded: Data([UInt8(i)]))))
 			if i < 3 { nodes.append(nil) }
 		}
-		var tree = try MLS.TreeKEM.RatchetTree(nodes: nodes)
+		var tree = try MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>(nodes: nodes)
 
 		let sender = MLS.LeafIndex(value: 0)
 		let firstPathSecret = try SecretBytes(
@@ -97,7 +97,7 @@ struct UpdatePathTests {
 			Self.provider.cipherSuiteProvider(for: .curve25519Aes128))
 
 		let (_, publicKey) = try provider.hpkeGenerateKeyPair()
-		var tree = MLS.TreeKEM.RatchetTree(
+		var tree = MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>(
 			singleLeaf: .init(
 				encryptionKey: publicKey, parentHash: nil, encoded: Data([0])))
 
@@ -138,7 +138,7 @@ struct UpdatePathTests {
 		let provider = try #require(
 			Self.provider.cipherSuiteProvider(for: .curve25519Aes128))
 
-		var nodes: [MLS.TreeKEM.TreeNode?] = []
+		var nodes: [MLS.TreeKEM.TreeNode<MLS.HpkePublicKey>?] = []
 		for i in 0..<4 {
 			let (_, publicKey) = try provider.hpkeGenerateKeyPair()
 			nodes.append(
@@ -148,7 +148,7 @@ struct UpdatePathTests {
 						encoded: Data([UInt8(i)]))))
 			if i < 3 { nodes.append(nil) }
 		}
-		var committerTree = try MLS.TreeKEM.RatchetTree(nodes: nodes)
+		var committerTree = try MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>(nodes: nodes)
 		var receiverTree = committerTree
 
 		let sender = MLS.LeafIndex(value: 0)
@@ -158,7 +158,7 @@ struct UpdatePathTests {
 			sender: sender, firstPathSecret: firstPathSecret, provider)
 
 		let (_, senderPublicKey) = try provider.hpkeGenerateKeyPair()
-		let newLeaf = MLS.TreeKEM.LeafRecord(
+		let newLeaf = MLS.TreeKEM.LeafRecord<MLS.HpkePublicKey>(
 			encryptionKey: senderPublicKey, parentHash: stage.leafParentHash,
 			encoded: Data([0xFE]))
 		try committerTree.setLeaf(sender, to: newLeaf)
@@ -189,7 +189,7 @@ struct UpdatePathTests {
 		var leafKeys:
 			[MLS.LeafIndex: (secret: MLS.HpkeSecretKey, public: MLS.HpkePublicKey)] =
 				[:]
-		var nodes: [MLS.TreeKEM.TreeNode?] = []
+		var nodes: [MLS.TreeKEM.TreeNode<MLS.HpkePublicKey>?] = []
 		for i in 0..<2 {
 			let (secretKey, publicKey) = try provider.hpkeGenerateKeyPair()
 			leafKeys[.init(value: UInt32(i))] = (secretKey, publicKey)
@@ -200,7 +200,7 @@ struct UpdatePathTests {
 						encoded: Data([UInt8(i)]))))
 			if i < 1 { nodes.append(nil) }
 		}
-		var tree = try MLS.TreeKEM.RatchetTree(nodes: nodes)
+		var tree = try MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>(nodes: nodes)
 
 		let sender = MLS.LeafIndex(value: 0)
 		let receiver = MLS.LeafIndex(value: 1)
@@ -228,7 +228,7 @@ struct UpdatePathTests {
 			provider, publicKey: leafKeys[receiver]!.public, label: "UpdatePathNode",
 			context: groupContext, plaintext: Data())
 		let tamperedPathNodes = [
-			MLS.TreeKEM.PathNode(
+			MLS.TreeKEM.PathNode<MLS.HpkePublicKey>(
 				encryptionKey: pathNodes[0].encryptionKey,
 				encryptedPathSecrets: [
 					.init(kemOutput: enc, ciphertext: ciphertext)

@@ -14,8 +14,10 @@ import Testing
 struct ParentHashCostTests {
 	/// Four non-blank leaves under a non-blank root listing `rootUnmerged`;
 	/// the other parents are blank.
-	static func fourLeafTree(rootUnmerged: [UInt32]) throws -> MLS.TreeKEM.RatchetTree {
-		try MLS.TreeKEM.RatchetTree(
+	static func fourLeafTree(rootUnmerged: [UInt32]) throws
+		-> MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>
+	{
+		try MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>(
 			nodes: [
 				.leaf(syntheticLeaf(1)), nil, .leaf(syntheticLeaf(2)),
 				.parent(syntheticParent(10, unmerged: rootUnmerged)),
@@ -165,26 +167,29 @@ struct ParentHashCostTests {
 
 	// MARK: - Bounds
 
-	private func countedValidation(_ tree: MLS.TreeKEM.RatchetTree) throws -> Int {
+	private func countedValidation(_ tree: MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>) throws
+		-> Int
+	{
 		let provider = HashCountingProvider()
 		try tree.validateParentHashChain(provider)
 		return provider.hashCalls
 	}
 
-	private func nonBlankParents(_ tree: MLS.TreeKEM.RatchetTree) -> Int {
+	private func nonBlankParents(_ tree: MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>) -> Int {
 		stride(from: UInt32(1), to: tree.serializedNodeCount, by: 2)
 			.filter { tree.parent(at: $0) != nil }.count
 	}
 
 	private func expectWithinThreePerNode(
-		_ tree: MLS.TreeKEM.RatchetTree, _ location: SourceLocation = #_sourceLocation
+		_ tree: MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>,
+		_ location: SourceLocation = #_sourceLocation
 	) throws {
 		let calls = try countedValidation(tree)
 		#expect(calls <= 3 * Int(tree.nodeCount), sourceLocation: location)
 	}
 
 	private func expectWithinDepthBound(
-		_ tree: MLS.TreeKEM.RatchetTree, log2LeafCount: Int,
+		_ tree: MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>, log2LeafCount: Int,
 		_ location: SourceLocation = #_sourceLocation
 	) throws {
 		let calls = try countedValidation(tree)
@@ -198,7 +203,7 @@ struct ParentHashCostTests {
 /// skipping blank ancestors, with each ancestor's original sibling tree hash
 /// filtered by that ancestor's `unmerged_leaves`.
 struct ChainBuilder {
-	var tree: MLS.TreeKEM.RatchetTree
+	var tree: MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>
 	let provider = SwiftCryptoProvider().cipherSuiteProvider(for: .init(id: 1))!
 	let leafCount: UInt32
 
@@ -206,18 +211,19 @@ struct ChainBuilder {
 
 	init(log2LeafCount: Int) throws {
 		leafCount = UInt32(1) << UInt32(log2LeafCount)
-		var nodes: [MLS.TreeKEM.TreeNode?] = Array(
+		var nodes: [MLS.TreeKEM.TreeNode<MLS.HpkePublicKey>?] = Array(
 			repeating: nil, count: Int(2 * leafCount - 1))
 		for leaf in 0..<leafCount {
 			nodes[Int(2 * leaf)] = .leaf(Self.leafRecord(leaf))
 		}
-		tree = try MLS.TreeKEM.RatchetTree(nodes: nodes)
+		tree = try MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>(nodes: nodes)
 	}
 
-	private static func leafRecord(_ leaf: UInt32) -> MLS.TreeKEM.LeafRecord {
+	private static func leafRecord(_ leaf: UInt32) -> MLS.TreeKEM.LeafRecord<MLS.HpkePublicKey>
+	{
 		var bytes = Data()
 		withUnsafeBytes(of: leaf.bigEndian) { bytes.append(contentsOf: $0) }
-		return MLS.TreeKEM.LeafRecord(
+		return MLS.TreeKEM.LeafRecord<MLS.HpkePublicKey>(
 			encryptionKey: .init(bytes), parentHash: nil, encoded: bytes)
 	}
 
@@ -230,7 +236,7 @@ struct ChainBuilder {
 		withUnsafeBytes(of: node.bigEndian) { bytes.append(contentsOf: $0) }
 		try tree.setParent(
 			node,
-			to: MLS.TreeKEM.ParentNode(
+			to: MLS.TreeKEM.ParentNode<MLS.HpkePublicKey>(
 				encryptionKey: .init(bytes), parentHash: Data(),
 				unmergedLeaves: unmerged.map { MLS.LeafIndex(value: $0) }))
 	}
@@ -278,7 +284,7 @@ struct ChainBuilder {
 				at: step.copath, filteredUnmergedLeaves: Set(parent.unmergedLeaves),
 				provider)
 			let calculated = try MLS.TreeKEM.parentHash(
-				publicKey: parent.encryptionKey, parentHash: hash,
+				slot: parent.encryptionKey, parentHash: hash,
 				originalSiblingTreeHash: siblingHash, provider)
 			parent.parentHash = hash
 			try tree.setParent(step.ancestor, to: parent)
@@ -288,7 +294,7 @@ struct ChainBuilder {
 		let record = tree.leaf(at: index)!
 		try tree.setLeaf(
 			index,
-			to: MLS.TreeKEM.LeafRecord(
+			to: MLS.TreeKEM.LeafRecord<MLS.HpkePublicKey>(
 				encryptionKey: record.encryptionKey, parentHash: hash,
 				encoded: record.encoded))
 	}

@@ -15,7 +15,7 @@ extension MLS.TreeKEM {
 	/// it is applied at encode time (`serializedNodeCount`) and undone at
 	/// decode (`init(nodes:)` pads), so the in-memory tree is always canonical
 	/// for its `leafCount`.
-	public struct RatchetTree: Sendable, Equatable {
+	public struct RatchetTree<Slot: NodeKeySlot>: Sendable, Equatable {
 		/// The tree's size, the single source of truth for its shape. Only
 		/// `init`, `insertLeaf`, and `truncate` change it, each in lockstep
 		/// with `nodes.count`.
@@ -23,7 +23,7 @@ extension MLS.TreeKEM {
 
 		/// Invariant: `nodes.count == nodeCount`. Interior blanks are stored
 		/// `nil`; there is no trimmed-or-overlong transient state.
-		private var nodes: [TreeNode?]
+		private var nodes: [TreeNode<Slot>?]
 
 		public var nodeCount: UInt32 { MLS.TreeMath.nodeCount(leafCount: leafCount) }
 
@@ -45,7 +45,7 @@ extension MLS.TreeKEM {
 		/// the caller's decode-time job (see the profile's
 		/// `validateNoTrailingBlank(_:)`), kept separate so a decoder rejects
 		/// rather than silently normalizes.
-		public init(nodes wireNodes: [TreeNode?]) throws {
+		public init(nodes wireNodes: [TreeNode<Slot>?]) throws {
 			let leafCount = try MLS.LeafCount(nodeArrayCount: wireNodes.count)
 			let fullCount = Int(MLS.TreeMath.nodeCount(leafCount: leafCount))
 			var padded = wireNodes
@@ -58,12 +58,12 @@ extension MLS.TreeKEM {
 			self.nodes = padded
 		}
 
-		public init(singleLeaf record: LeafRecord) {
+		public init(singleLeaf record: LeafRecord<Slot>) {
 			self.leafCount = .single
 			self.nodes = [.leaf(record)]
 		}
 
-		func node(at index: UInt32) -> TreeNode? {
+		func node(at index: UInt32) -> TreeNode<Slot>? {
 			guard let i = Int(exactly: index), i < nodes.count else { return nil }
 			return nodes[i]
 		}
@@ -74,7 +74,7 @@ extension MLS.TreeKEM {
 		/// calls later" (twice reopened, twice caught by review, under the old
 		/// length-is-truth storage) unrepresentable rather than guarded. An
 		/// out-of-range index throws; growth is `insertLeaf`'s job alone.
-		mutating func setNode(at index: UInt32, to value: TreeNode?) throws {
+		mutating func setNode(at index: UInt32, to value: TreeNode<Slot>?) throws {
 			guard index < nodeCount else {
 				throw MLS.TreeKEM.TreeError.nodeIndexOutOfBounds(
 					index: index, nodeCount: nodeCount)
@@ -82,31 +82,34 @@ extension MLS.TreeKEM {
 			nodes[Int(index)] = value
 		}
 
-		public func leaf(at index: MLS.LeafIndex) -> LeafRecord? {
+		public func leaf(at index: MLS.LeafIndex) -> LeafRecord<Slot>? {
 			guard case .leaf(let record) = node(at: 2 * index.value) else { return nil }
 			return record
 		}
 
-		public func parent(at nodeIndex: UInt32) -> ParentNode? {
+		public func parent(at nodeIndex: UInt32) -> ParentNode<Slot>? {
 			guard case .parent(let parentNode) = node(at: nodeIndex) else { return nil }
 			return parentNode
 		}
 
 		public func isBlank(at nodeIndex: UInt32) -> Bool { node(at: nodeIndex) == nil }
 
-		public mutating func setLeaf(_ index: MLS.LeafIndex, to record: LeafRecord?) throws
-		{
-			try setNode(at: 2 * index.value, to: record.map(TreeNode.leaf))
-		}
-
-		public mutating func setParent(_ nodeIndex: UInt32, to parentNode: ParentNode?)
+		public mutating func setLeaf(_ index: MLS.LeafIndex, to record: LeafRecord<Slot>?)
 			throws
 		{
-			try setNode(at: nodeIndex, to: parentNode.map(TreeNode.parent))
+			try setNode(at: 2 * index.value, to: record.map(TreeNode<Slot>.leaf))
+		}
+
+		public mutating func setParent(
+			_ nodeIndex: UInt32, to parentNode: ParentNode<Slot>?
+		)
+			throws
+		{
+			try setNode(at: nodeIndex, to: parentNode.map(TreeNode<Slot>.parent))
 		}
 
 		/// Every non-blank leaf, in ascending index order.
-		public func nonBlankLeaves() -> [(index: MLS.LeafIndex, record: LeafRecord)] {
+		public func nonBlankLeaves() -> [(index: MLS.LeafIndex, record: LeafRecord<Slot>)] {
 			stride(from: 0, to: leafCount.value, by: 1).compactMap { i in
 				let index = MLS.LeafIndex(value: i)
 				return leaf(at: index).map { (index, $0) }
@@ -179,7 +182,7 @@ extension MLS.TreeKEM {
 		/// `LeafCount.doubled()` returning `nil` at the ceiling — the single
 		/// place the tree grows, so the single place that guard lives.
 		public mutating func insertLeaf(
-			_ record: LeafRecord, hint: MLS.LeafIndex = MLS.LeafIndex(value: 0)
+			_ record: LeafRecord<Slot>, hint: MLS.LeafIndex = MLS.LeafIndex(value: 0)
 		) throws -> MLS.LeafIndex {
 			if let blank = leftmostBlankLeaf(atOrAfter: hint) {
 				try setNode(at: 2 * blank.value, to: .leaf(record))

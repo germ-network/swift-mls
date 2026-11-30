@@ -1,10 +1,11 @@
 import Foundation
 import MLSCodec
+import MLSCrypto
 import MLSTreeKEM
 import MLSTreeMath
 
 extension MLS.RFC9420.LeafNode {
-	var record: MLS.TreeKEM.LeafRecord {
+	var record: MLS.RFC9420.LeafRecord {
 		get throws {
 			let parentHash: Data?
 			if case .commit(let hash) = source {
@@ -12,7 +13,7 @@ extension MLS.RFC9420.LeafNode {
 			} else {
 				parentHash = nil
 			}
-			return MLS.TreeKEM.LeafRecord(
+			return MLS.RFC9420.LeafRecord(
 				encryptionKey: encryptionKey, parentHash: parentHash,
 				encoded: try mlsEncoded())
 		}
@@ -52,7 +53,7 @@ extension MLS.RFC9420 {
 	}
 }
 
-extension MLS.TreeKEM.RatchetTree {
+extension MLS.TreeKEM.RatchetTree where Slot == MLS.HpkePublicKey {
 	/// `optional<Node> ratchet_tree<V>` decodes into this profile's `Node`
 	/// enum first (only it knows how to self-delimit a `LeafNode`, which
 	/// carries no length prefix on the wire), then converts to a

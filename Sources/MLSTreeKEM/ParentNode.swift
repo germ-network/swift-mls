@@ -14,15 +14,14 @@ extension MLS.TreeKEM {
 	/// removed from parents' `unmerged_leaves` lists. `MLSTreeKEM` needs
 	/// its own encoder either way, and a second one in the profile would
 	/// be a byte-exactness hazard against this one. `MLSProfileRFC9420`
-	/// keeps a `public typealias ParentNode = MLS.TreeKEM.ParentNode` so
-	/// callers there never notice.
-	public struct ParentNode: Sendable, Equatable, MLSCodable {
-		public var encryptionKey: MLS.HpkePublicKey
+	/// aliases it at its own slot type so callers there never notice.
+	public struct ParentNode<Slot: NodeKeySlot>: Sendable, Equatable, MLSCodable {
+		public var encryptionKey: Slot
 		public var parentHash: Data
 		public var unmergedLeaves: [MLS.LeafIndex]
 
 		public init(
-			encryptionKey: MLS.HpkePublicKey, parentHash: Data,
+			encryptionKey: Slot, parentHash: Data,
 			unmergedLeaves: [MLS.LeafIndex]
 		) {
 			self.encryptionKey = encryptionKey
@@ -37,7 +36,7 @@ extension MLS.TreeKEM {
 		}
 
 		public init(from reader: inout MLS.Reader) throws {
-			encryptionKey = try MLS.HpkePublicKey(from: &reader)
+			encryptionKey = try Slot(from: &reader)
 			parentHash = Data(try reader.readOpaque())
 			unmergedLeaves = try reader.decodeVector()
 		}

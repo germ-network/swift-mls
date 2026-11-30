@@ -51,7 +51,7 @@ extension MLS.RFC9420 {
 			get { core.context }
 			set { core.context = newValue }
 		}
-		public internal(set) var tree: MLS.TreeKEM.RatchetTree {
+		public internal(set) var tree: MLS.RFC9420.RatchetTree {
 			get { core.tree }
 			set { core.tree = newValue }
 		}
@@ -131,7 +131,7 @@ extension MLS.RFC9420 {
 		/// `core` and a single `Membership`, so `create`/`join`/`restore` need no
 		/// change.
 		init(
-			context: GroupContext, tree: MLS.TreeKEM.RatchetTree,
+			context: GroupContext, tree: MLS.RFC9420.RatchetTree,
 			interimTranscriptHash: Data, myLeafIndex: MLS.LeafIndex,
 			epoch: EpochSecrets, retention: RetentionPolicy = RetentionPolicy(),
 			secretKeys: [UInt32: MLS.HpkeSecretKey],
@@ -205,7 +205,7 @@ extension MLS.RFC9420.Group {
 	/// `create` caller discards it.
 	@discardableResult
 	static func validateLeaves(
-		_ tree: MLS.TreeKEM.RatchetTree, groupID: Data,
+		_ tree: MLS.RFC9420.RatchetTree, groupID: Data,
 		groupExtensions: [MLS.RFC9420.Extension],
 		_ provider: any MLS.CipherSuiteProvider
 	) throws -> [MLS.RFC9420.RosterEntry] {
@@ -359,7 +359,7 @@ extension MLS.RFC9420.Group {
 			throw MLS.RFC9420.GroupError.missingRatchetTree
 		}
 		try MLS.RFC9420.validateNoTrailingBlank(nodes)
-		let tree = try MLS.TreeKEM.RatchetTree(nodes)
+		let tree = try MLS.RFC9420.RatchetTree(nodes)
 
 		// bullet 8 (tree-integrity sub-bullets, plus every non-blank
 		// leaf's own signature -- §7.3's authenticity half, plus, since

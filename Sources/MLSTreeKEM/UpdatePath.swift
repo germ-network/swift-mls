@@ -10,12 +10,12 @@ extension MLS.TreeKEM {
 	/// in the profile keeps encap's actual encryption step (which produces
 	/// exactly this shape) inside `MLSTreeKEM`, with no wire-format
 	/// dependency either direction.
-	public struct PathNode: Sendable, Equatable {
-		public var encryptionKey: MLS.HpkePublicKey
+	public struct PathNode<Slot: NodeKeySlot>: Sendable, Equatable {
+		public var encryptionKey: Slot
 		public var encryptedPathSecrets: [MLS.HpkeCiphertext]
 
 		public init(
-			encryptionKey: MLS.HpkePublicKey, encryptedPathSecrets: [MLS.HpkeCiphertext]
+			encryptionKey: Slot, encryptedPathSecrets: [MLS.HpkeCiphertext]
 		) {
 			self.encryptionKey = encryptionKey
 			self.encryptedPathSecrets = encryptedPathSecrets
@@ -113,7 +113,8 @@ extension MLS.TreeKEM.RatchetTree {
 			try setParent(
 				step.path,
 				to: .init(
-					encryptionKey: publicKey, parentHash: Data(),
+					encryptionKey: try Slot.commitment(to: publicKey, provider),
+					parentHash: Data(),
 					unmergedLeaves: []))
 			secret = try MLS.TreeKEM.nextPathSecret(provider, from: secret)
 		}
@@ -125,7 +126,9 @@ extension MLS.TreeKEM.RatchetTree {
 			unfilteredPathSecrets: pathSecrets, nodeSecretKeys: secretKeys,
 			leafParentHash: leafParentHash)
 	}
+}
 
+extension MLS.TreeKEM.RatchetTree where Slot == MLS.HpkePublicKey {
 	/// Encap step 5: encrypt each unfiltered path secret to every member
 	/// of its copath resolution, and derive `commit_secret` one step past
 	/// the last path secret in the chain. RFC 9420 §7.6:
@@ -143,9 +146,9 @@ extension MLS.TreeKEM.RatchetTree {
 		_ stage: MLS.TreeKEM.CommitPathStage, groupContext: Data,
 		excluding: Set<MLS.LeafIndex>,
 		_ provider: any MLS.CipherSuiteProvider
-	) throws -> (pathNodes: [MLS.TreeKEM.PathNode], commitSecret: SecretBytes) {
+	) throws -> (pathNodes: [MLS.TreeKEM.PathNode<Slot>], commitSecret: SecretBytes) {
 		let excludedNodeIndices = Set(excluding.map { 2 * $0.value })
-		var pathNodes: [MLS.TreeKEM.PathNode] = []
+		var pathNodes: [MLS.TreeKEM.PathNode<Slot>] = []
 		var pathIndex = 0
 
 		for (step, isFiltered) in zip(stage.path, stage.filtered) where !isFiltered {

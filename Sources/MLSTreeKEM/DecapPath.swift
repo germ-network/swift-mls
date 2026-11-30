@@ -55,7 +55,7 @@ extension MLS.TreeKEM.RatchetTree {
 	/// `notAMember`) rather than producing a wrong secret.
 	public func decapCommitPath(
 		heldSecretKeys: [UInt32: MLS.HpkeSecretKey], sender: MLS.LeafIndex,
-		pathNodes: [MLS.TreeKEM.PathNode], groupContext: Data,
+		pathNodes: [MLS.TreeKEM.PathNode<Slot>], groupContext: Data,
 		excluding: Set<MLS.LeafIndex> = [],
 		_ provider: any MLS.CipherSuiteProvider
 	) throws -> MLS.TreeKEM.DecapResult {
@@ -116,7 +116,10 @@ extension MLS.TreeKEM.RatchetTree {
 		for level in decryptLevel..<pathNodes.count {
 			let derivedKeyPair = try MLS.TreeKEM.nodeKeyPair(
 				provider, pathSecret: secret)
-			guard derivedKeyPair.publicKey == pathNodes[level].encryptionKey else {
+			guard
+				try Slot.commitment(to: derivedKeyPair.publicKey, provider)
+					== pathNodes[level].encryptionKey
+			else {
 				throw MLS.TreeKEM.TreeError.publicKeyMismatch
 			}
 			nodeSecretKeys.append(

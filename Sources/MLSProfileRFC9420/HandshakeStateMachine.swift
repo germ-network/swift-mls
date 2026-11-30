@@ -300,7 +300,7 @@ extension MLS.RFC9420 {
 		// the delta (epoch secrets, installed keys, message store, exporter tree,
 		// resumption PSK) is secret and stays internal.
 		public let newContext: GroupContext
-		public let newTree: MLS.TreeKEM.RatchetTree
+		public let newTree: MLS.RFC9420.RatchetTree
 		let newEpoch: Group.EpochSecrets
 		/// The new-epoch HPKE secret keys **per local membership**, keyed by that
 		/// membership's leaf index (slice 4a). Each membership decaps the commit's

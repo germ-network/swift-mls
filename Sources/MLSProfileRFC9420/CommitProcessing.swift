@@ -1025,7 +1025,7 @@ extension MLS.RFC9420.Group {
 	/// index sets that feed key pruning (`blankedNodes`) and copath
 	/// exclusion (`addedLeaves`).
 	struct AppliedProposals {
-		var tree: MLS.TreeKEM.RatchetTree
+		var tree: MLS.RFC9420.RatchetTree
 		var blankedNodes: Set<UInt32>
 		/// Added members in application order, each with the presentation its
 		/// KeyPackage carried (slice 4b's `.added` effect).
@@ -1563,7 +1563,7 @@ extension MLS.RFC9420.Group {
 	func installKeysForMembership(
 		_ membership: MLS.RFC9420.Membership,
 		path: MLS.RFC9420.UpdatePath,
-		provisionalTree: MLS.TreeKEM.RatchetTree,
+		provisionalTree: MLS.RFC9420.RatchetTree,
 		senderIndex: MLS.LeafIndex,
 		provisionalContextEncoded: Data,
 		blankedNodes: Set<UInt32>,
@@ -1610,7 +1610,7 @@ extension MLS.RFC9420.Group {
 	/// `keys` are the UpdatePath's leaf and node encryption keys; the sender checks
 	/// the keys it is about to send with the same function the receiver runs.
 	func checkUpdatePathKeysAreFresh(
-		_ keys: [MLS.HpkePublicKey], in tree: MLS.TreeKEM.RatchetTree
+		_ keys: [MLS.HpkePublicKey], in tree: MLS.RFC9420.RatchetTree
 	) throws {
 		var existing: Set<MLS.HpkePublicKey> = []
 		for i in 0..<tree.serializedNodeCount {

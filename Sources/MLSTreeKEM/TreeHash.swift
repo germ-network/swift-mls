@@ -49,7 +49,7 @@ extension MLS.TreeKEM.RatchetTree {
 
 	/// The `TreeHashInput` hash of a leaf (tag 1).
 	static func leafHash(
-		_ leafIndex: MLS.LeafIndex, record: MLS.TreeKEM.LeafRecord?,
+		_ leafIndex: MLS.LeafIndex, record: MLS.TreeKEM.LeafRecord<Slot>?,
 		_ provider: any MLS.CipherSuiteProvider
 	) throws -> Data {
 		var writer = MLS.Writer()
@@ -62,7 +62,7 @@ extension MLS.TreeKEM.RatchetTree {
 
 	/// The `TreeHashInput` hash of a parent (tag 2) over its children's hashes.
 	static func parentNodeHash(
-		_ parentNode: MLS.TreeKEM.ParentNode?, _ leftHash: Data, _ rightHash: Data,
+		_ parentNode: MLS.TreeKEM.ParentNode<Slot>?, _ leftHash: Data, _ rightHash: Data,
 		_ provider: any MLS.CipherSuiteProvider
 	) throws -> Data {
 		var writer = MLS.Writer()

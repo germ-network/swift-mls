@@ -18,21 +18,22 @@ struct PathStructureValidationTests {
 	static let provider = SwiftCryptoProvider()
 
 	private static func loadRecord() throws -> (
-		tree: MLS.TreeKEM.RatchetTree, sender: MLS.LeafIndex,
+		tree: MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>, sender: MLS.LeafIndex,
 		wirePath: MLS.RFC9420.UpdatePath
 	) {
 		let records = try VectorFile.load("treekem", as: [TreeKemVector].self)
 
 		var best:
 			(
-				tree: MLS.TreeKEM.RatchetTree, sender: MLS.LeafIndex,
+				tree: MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>,
+				sender: MLS.LeafIndex,
 				wirePath: MLS.RFC9420.UpdatePath
 			)?
 		for record in records where record.cipherSuite == 1 {
 			var treeReader = MLS.Reader(record.ratchetTree.bytes)
 			let nodes: [MLS.RFC9420.Node?] = try treeReader.decodeVector()
 			try treeReader.finish()
-			let tree = try MLS.TreeKEM.RatchetTree(nodes)
+			let tree = try MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>(nodes)
 
 			for update in record.updatePaths {
 				var pathReader = MLS.Reader(update.updatePath.bytes)

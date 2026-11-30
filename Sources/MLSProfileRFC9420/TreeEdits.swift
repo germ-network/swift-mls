@@ -1,4 +1,5 @@
 import MLSCodec
+import MLSCrypto
 import MLSTreeKEM
 import MLSTreeMath
 
@@ -11,7 +12,7 @@ extension MLS.RFC9420 {
 	}
 }
 
-extension MLS.TreeKEM.RatchetTree {
+extension MLS.TreeKEM.RatchetTree where Slot == MLS.HpkePublicKey {
 	/// Applies one already-validated Add/Update/Remove proposal, sent by
 	/// `sender`, to `self`. Mechanism lives here (in the profile) rather
 	/// than in `MLSTreeKEM`, since it consumes `Proposal`/`LeafNode` —

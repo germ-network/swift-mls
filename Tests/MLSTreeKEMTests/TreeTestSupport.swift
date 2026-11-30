@@ -9,13 +9,15 @@ import SecretBytes
 /// all, which is the actual proof that `MLSTreeKEM` doesn't secretly depend
 /// on `MLSProfileRFC9420`. The official tree vectors, which do need a real
 /// `LeafNode` decoder, run in `MLSProfileRFC9420Tests` instead.
-func syntheticLeaf(_ tag: UInt8) -> MLS.TreeKEM.LeafRecord {
-	MLS.TreeKEM.LeafRecord(
+func syntheticLeaf(_ tag: UInt8) -> MLS.TreeKEM.LeafRecord<MLS.HpkePublicKey> {
+	MLS.TreeKEM.LeafRecord<MLS.HpkePublicKey>(
 		encryptionKey: .init(Data([tag])), parentHash: nil, encoded: Data([tag, tag]))
 }
 
-func syntheticParent(_ tag: UInt8, unmerged: [UInt32] = []) -> MLS.TreeKEM.ParentNode {
-	MLS.TreeKEM.ParentNode(
+func syntheticParent(_ tag: UInt8, unmerged: [UInt32] = [])
+	-> MLS.TreeKEM.ParentNode<MLS.HpkePublicKey>
+{
+	MLS.TreeKEM.ParentNode<MLS.HpkePublicKey>(
 		encryptionKey: .init(Data([tag])), parentHash: Data(),
 		unmergedLeaves: unmerged.map { MLS.LeafIndex(value: $0) })
 }

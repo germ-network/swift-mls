@@ -6,12 +6,12 @@ import MLSTreeMath
 extension MLS.TreeKEM {
 	/// RFC 9420 §7.9: `ParentHashInput = HPKEPublicKey encryption_key;
 	/// opaque parent_hash<V>; opaque original_sibling_tree_hash<V>;`
-	static func parentHash(
-		publicKey: MLS.HpkePublicKey, parentHash: Data, originalSiblingTreeHash: Data,
+	static func parentHash<Slot: NodeKeySlot>(
+		slot: Slot, parentHash: Data, originalSiblingTreeHash: Data,
 		_ provider: any MLS.CipherSuiteProvider
 	) throws -> Data {
 		var writer = MLS.Writer()
-		try publicKey.encode(to: &writer)
+		try slot.encode(to: &writer)
 		try writer.writeOpaque(parentHash)
 		try writer.writeOpaque(originalSiblingTreeHash)
 		return try provider.hash(Data(writer.bytes))
@@ -55,7 +55,7 @@ extension MLS.TreeKEM.RatchetTree {
 			}
 			let siblingHash = try treeHash(at: step.sibling, provider)
 			let calculated = try MLS.TreeKEM.parentHash(
-				publicKey: parentNode.encryptionKey, parentHash: hash,
+				slot: parentNode.encryptionKey, parentHash: hash,
 				originalSiblingTreeHash: siblingHash, provider)
 			parentNode.parentHash = hash
 			try setParent(step.path, to: parentNode)
@@ -142,7 +142,7 @@ extension MLS.TreeKEM.RatchetTree {
 					copathChild, unmergedLeavesOf: ancestorNode, provider,
 					memo: &memo)
 				calculated = try MLS.TreeKEM.parentHash(
-					publicKey: ancestorNode.encryptionKey,
+					slot: ancestorNode.encryptionKey,
 					parentHash: ancestorNode.parentHash,
 					originalSiblingTreeHash: originalSiblingHash, provider)
 				memo.calculated[copathChild] = calculated
@@ -194,7 +194,7 @@ extension MLS.TreeKEM.RatchetTree {
 	/// The tree hash of `index`'s subtree before the leaves its parent lists
 	/// as unmerged were added (RFC 9420 §7.9's `original_sibling_tree_hash`).
 	private func originalSiblingTreeHash(
-		_ index: UInt32, unmergedLeavesOf ancestor: MLS.TreeKEM.ParentNode,
+		_ index: UInt32, unmergedLeavesOf ancestor: MLS.TreeKEM.ParentNode<Slot>,
 		_ provider: any MLS.CipherSuiteProvider, memo: inout ChainMemo
 	) throws -> Data {
 		let span = (UInt32(1) << UInt32((~index).trailingZeroBitCount)) - 1

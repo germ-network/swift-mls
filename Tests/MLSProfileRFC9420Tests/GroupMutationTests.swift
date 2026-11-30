@@ -108,7 +108,7 @@ struct GroupMutationTests {
 		_ provider: any MLS.CipherSuiteProvider,
 		signingKey: MLS.SignatureSecretKey, signatureKey: MLS.SignaturePublicKey,
 		identity: Data
-	) throws -> MLS.TreeKEM.LeafRecord {
+	) throws -> MLS.TreeKEM.LeafRecord<MLS.HpkePublicKey> {
 		let (_, encryptionKey) = try provider.hpkeGenerateKeyPair()
 		var leaf = MLS.RFC9420.LeafNode(
 			encryptionKey: encryptionKey, signatureKey: signatureKey,
@@ -248,7 +248,7 @@ struct GroupMutationTests {
 
 		var mutatedNodes = scenario.externalTree
 		mutatedNodes[2 * Int(scenario.groupInfo.signer.value)] = nil
-		let mutatedTree = try MLS.TreeKEM.RatchetTree(mutatedNodes)
+		let mutatedTree = try MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>(mutatedNodes)
 
 		var groupInfo = scenario.groupInfo
 		groupInfo.groupContext.treeHash = try mutatedTree.treeHash(scenario.provider)
@@ -336,13 +336,16 @@ struct GroupMutationTests {
 			identity: Data("b".utf8))
 		#expect(leafA.encryptionKey != leafB.encryptionKey)
 
-		let tree = try MLS.TreeKEM.RatchetTree(nodes: [.leaf(leafA), nil, .leaf(leafB)])
+		let tree = try MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>(nodes: [
+			.leaf(leafA), nil, .leaf(leafB),
+		])
 
 		// Sanity: each leaf on its own passes, so the rejection below is
 		// the *pair* being rejected, not a malformed leaf.
 		for leaf in [leafA, leafB] {
 			try MLS.RFC9420.Group.validateLeaves(
-				try MLS.TreeKEM.RatchetTree(nodes: [.leaf(leaf)]), groupID: Data(),
+				try MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>(nodes: [.leaf(leaf)]
+				), groupID: Data(),
 				groupExtensions: [], provider)
 		}
 
