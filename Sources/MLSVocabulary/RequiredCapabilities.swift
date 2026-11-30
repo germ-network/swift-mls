@@ -34,8 +34,8 @@ extension MLS {
 
 	/// The extension and proposal types RFC 9420 §7.2 calls "default":
 	/// assumed implemented by every client, and therefore "MUST NOT be
-	/// listed" in a leaf's `capabilities`. Load-bearing in two checks
-	/// below, because two other sections read as if they contradict §7.2:
+	/// listed" in a leaf's `capabilities`. Load-bearing in two profile
+	/// checks, because two other sections read as if they contradict §7.2:
 	///
 	/// - §7.3 says *unconditionally* that every ID in a leaf's
 	///   `extensions` must be listed in `capabilities.extensions` — but a

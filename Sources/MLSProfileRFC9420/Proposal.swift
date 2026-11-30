@@ -7,7 +7,6 @@ import MLSKeySchedule
 import MLSTreeMath
 
 extension MLS.RFC9420 {
-
 	/// RFC 9420 §12.1's seven proposal bodies. `Proposal`'s own encoding
 	/// writes the `ProposalType` tag then the body directly — no extra
 	/// opaque wrapping, so an unrecognized proposal type is not skippable

@@ -79,9 +79,9 @@ let package = Package(
             // draft-robert-mls-slim-01 replaces where a Credential, key or
             // signature appears but leaves GroupContext, Capabilities and the
             // other proposal bodies as they are. This target also holds the
-            // shared WireError and GroupError. No library product: each profile re-exports what
-            // it uses under its own namespace via typealias. Depends on no
-            // profile and no group engine.
+            // shared WireError and GroupError. No library product: each
+            // profile re-exports what it uses under its own namespace via
+            // typealias. Depends on no profile and no group engine.
             name: "MLSVocabulary",
             dependencies: [
                 "MLSCodec", "MLSCrypto", "MLSFraming", "MLSTreeMath", "MLSExtensions",
