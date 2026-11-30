@@ -1,3 +1,4 @@
+import Foundation
 import MLSCodec
 import MLSVocabulary
 
@@ -18,7 +19,11 @@ extension MLS.RFC9420 {
 	public typealias GroupSecrets = MLS.GroupSecrets
 	public typealias SignatureRole = MLS.SignatureRole
 	public typealias SigningRequest = MLS.SigningRequest
-	public typealias SigningClosure = MLS.SigningClosure
+	// Spelled out over this namespace's own `SigningRequest` rather than as
+	// `MLS.SigningClosure`: Swift 6.2 rejects a public signature whose
+	// function-type alias expands to a type from a module the file doesn't
+	// import, and clients can't import MLSVocabulary.
+	public typealias SigningClosure = (SigningRequest) throws -> Data
 	public typealias NewSigningIdentity = MLS.NewSigningIdentity
 	public typealias PSKType = MLS.PSKType
 	public typealias ResumptionPSKUsage = MLS.ResumptionPSKUsage
