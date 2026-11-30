@@ -145,6 +145,17 @@ let package = Package(
             ]
         ),
         .target(
+            // Group mechanism shared by every profile (proposal-list
+            // validation and application), written once over a
+            // package GroupProjection. No library product and no public
+            // API: each profile wraps it behind its own types.
+            name: "MLSGroupEngine",
+            dependencies: [
+                "MLSCodec", "MLSCrypto", "MLSTreeMath", "MLSFraming", "MLSTreeKEM",
+                "MLSExtensions", "MLSVocabulary",
+            ]
+        ),
+        .target(
             // The wire structures and codecs in this target are
             // independent of how secrets are derived -- that part of the
             // original comment here still holds. `MLS.RFC9420.Group`
@@ -158,6 +169,7 @@ let package = Package(
             dependencies: [
                 "MLSCodec", "MLSCrypto", "MLSTreeMath", "MLSFraming", "MLSTreeKEM",
                 "MLSKeySchedule", "MLSExtensions", "MLSSecretTree", "MLSVocabulary",
+                "MLSGroupEngine",
                 .product(name: "SecretBytes", package: "swift-secret-bytes"),
             ]
         ),
@@ -276,6 +288,15 @@ let package = Package(
                 "MLSProfileRFC9420", "MLSFraming", "MLSCrypto", "MLSKeySchedule", "MLSTreeKEM",
                 "MLSExtensions", "MLSSecretTree", "MLSVocabulary", "MLSVectorSupport",
                 .product(name: "SecretBytes", package: "swift-secret-bytes"),
+            ]
+        ),
+        .testTarget(
+            // Deliberately does not link any profile: a synthetic projection
+            // proves the engine depends on no profile's wire types.
+            name: "MLSGroupEngineTests",
+            dependencies: [
+                "MLSGroupEngine", "MLSCodec", "MLSCrypto", "MLSTreeMath", "MLSFraming",
+                "MLSTreeKEM", "MLSExtensions", "MLSVocabulary",
             ]
         ),
         .testTarget(

@@ -3,6 +3,7 @@ import MLSCodec
 import MLSCrypto
 import MLSExtensions
 import MLSFraming
+import MLSGroupEngine
 import MLSKeySchedule
 import MLSTreeKEM
 import MLSTreeMath
@@ -1035,111 +1036,24 @@ extension MLS.RFC9420.Group {
 		var addedLeaves: Set<MLS.LeafIndex> { Set(added.map(\.leaf)) }
 	}
 
-	/// The §12.3 application pass — update, then remove, then add, in
-	/// §12.3's order, plus §12.2's closing post-application uniqueness
-	/// sweep. Extracted so `processing` (receive) and `committing`
-	/// (construct) run the *same* code: the two sides must land on
-	/// byte-identical trees and on the same `blankedNodes`/`addedLeaves`
-	/// sets, and a re-implementation that diverged even slightly would
-	/// silently fork the group.
+	/// The §12.3 application pass, run by the shared engine so `processing`
+	/// (receive) and `committing` (construct) land on byte-identical trees
+	/// and the same `blankedNodes`/`addedLeaves` sets.
 	func applyProposals(
 		_ resolved: [MLS.RFC9420.StoredProposal], committer: MLS.LeafIndex
 	) throws -> AppliedProposals {
-		var provisionalTree = tree
-		var blankedNodes: Set<UInt32> = []
-		var added:
-			[(leaf: MLS.LeafIndex, presentation: MLS.RFC9420.CredentialPresentation)] =
-				[]
-
-		for stored in resolved {
-			guard case .update = stored.proposal else { continue }
-			guard case .member(let updateSender) = stored.sender else {
-				throw MLS.RFC9420.GroupError.unsupportedSender
-			}
-			// The same membership check the Remove path below performs, and
-			// for a sharper reason. RFC 9420 §12.1.2 defines applying an
-			// Update as "Replace the sender's LeafNode with the one
-			// contained in the Update proposal" -- if the sender occupies no
-			// leaf there is nothing to replace and the operation is
-			// undefined. Historically this guard was also the only thing
-			// between an out-of-range store-supplied sender and a process
-			// abort (`setLeaf` grew the array unboundedly); the tree's
-			// setters now throw on out-of-range indices, so this is
-			// defense-in-depth with the spec-shaped error rather than the
-			// sole line of defense.
-			guard provisionalTree.leaf(at: updateSender) != nil else {
-				throw MLS.RFC9420.GroupError.updateFromNonMember(leaf: updateSender)
-			}
-			blankedNodes.formUnion(
-				MLS.TreeMath.directPath(
-					from: 2 * updateSender.value,
-					leafCount: provisionalTree.leafCount
-				).map(\.path))
-			try provisionalTree.apply(stored.proposal, sender: updateSender)
-		}
-
-		for stored in resolved {
-			guard case .remove(let removed) = stored.proposal else { continue }
-			// The peer-derived half of remove validation: mls-rs errors
-			// (`RemovingNonExistingMember`) rather than blanking an
-			// already-blank leaf. The tree's own primitives stay
-			// unconditional by design; "is this leaf a member" is context
-			// only this layer has.
-			guard provisionalTree.leaf(at: removed) != nil else {
-				throw MLS.RFC9420.GroupError.removeOfNonMember(leaf: removed)
-			}
-			blankedNodes.insert(2 * removed.value)
-			blankedNodes.formUnion(
-				MLS.TreeMath.directPath(
-					from: 2 * removed.value,
-					leafCount: provisionalTree.leafCount
-				).map(\.path))
-			try provisionalTree.apply(stored.proposal, sender: committer)
-		}
-
-		for stored in resolved {
-			guard case .add(let keyPackage) = stored.proposal else { continue }
-			// Positional, from `insertLeaf` itself -- content matching
-			// only agreed with §7.6's positional rule while leaves were
-			// unique, and the uniqueness sweep runs after this loop.
-			if let addedLeaf = try provisionalTree.apply(
-				stored.proposal, sender: committer)
-			{
-				added.append(
-					(
-						leaf: addedLeaf,
-						presentation: MLS.RFC9420.CredentialPresentation(
-							credential: keyPackage.leafNode.credential,
-							signatureKey: keyPackage.leafNode
-								.signatureKey)
-					))
-			}
-		}
-
-		// §12.2's closing rule: the commit is invalid if "After
-		// processing the Commit the ratchet tree is invalid, in
-		// particular, if it contains any leaf node that is invalid
-		// according to Section 7.3." The per-proposal pass above validated
-		// each leaf *individually*; what only the post-application tree
-		// can show is a §7.3 uniqueness violation introduced by
-		// combination -- two Adds in one commit, each fine alone, sharing
-		// a signature key. Join-side validation never sees this: it runs
-		// once, at join.
-		var postCommitSignatureKeys: Set<MLS.SignaturePublicKey> = []
-		for (leafIndex, record) in provisionalTree.nonBlankLeaves() {
-			let leafNode = try MLS.RFC9420.LeafNode(mlsEncoded: record.encoded)
-			guard postCommitSignatureKeys.insert(leafNode.signatureKey).inserted
-			else {
-				throw MLS.RFC9420.GroupError.duplicateSignatureKey(leaf: leafIndex)
-			}
-		}
-		// §7.3 names both leaf fields, but §12.4.2's checks do not catch an Add
-		// leaf equal to a parent key. Enforcing §16.7's distinctness on the whole
-		// tree here is this implementation's choice, made before any path merges.
-		try provisionalTree.validateNoDuplicateEncryptionKeys()
-
+		let applied = try MLS.RFC9420.EngineProjection.applyProposals(
+			resolved.map { ($0.proposal, $0.sender) }, committer: committer, to: tree)
 		return AppliedProposals(
-			tree: provisionalTree, blankedNodes: blankedNodes, added: added)
+			tree: applied.tree, blankedNodes: applied.blankedNodes,
+			added: applied.added.map {
+				(
+					leaf: $0.leaf,
+					presentation: MLS.RFC9420.CredentialPresentation(
+						credential: $0.view.credential,
+						signatureKey: $0.view.signatureKey)
+				)
+			})
 	}
 
 	/// The current, pre-commit roster's capabilities and credential types —

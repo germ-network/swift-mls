@@ -1,0 +1,220 @@
+import Foundation
+import MLSCodec
+import MLSCrypto
+import MLSExtensions
+import MLSGroupEngine
+import MLSTreeKEM
+import MLSTreeMath
+import MLSVocabulary
+
+/// A key slot no profile uses, so the engine is exercised over a tree type
+/// no profile instantiates.
+struct TagSlot: MLS.TreeKEM.NodeKeySlot {
+	let tag: Data
+
+	init(_ tag: Data) { self.tag = tag }
+
+	static func commitment(
+		to key: MLS.HpkePublicKey, _ provider: any MLS.CipherSuiteProvider
+	) throws -> TagSlot {
+		TagSlot(try key.mlsEncoded())
+	}
+
+	func encode(to writer: inout MLS.Writer) throws { try writer.writeOpaque(tag) }
+
+	init(from reader: inout MLS.Reader) throws { tag = Data(try reader.readOpaque()) }
+}
+
+/// A leaf that carries its own view and the placement its signature binds:
+/// `verifyLeaf` passes only for exactly that group and leaf. Its record
+/// encodes the credential with the shared codec, so a non-canonical
+/// credential does not survive a record round trip.
+struct SyntheticLeaf {
+	var view: MLS.GroupEngine.LeafView<TagSlot>
+	var signedGroupID: Data
+	var signedLeafIndex: MLS.LeafIndex
+}
+
+/// `validateKeyPackage` checks the package's own signature flag, then runs
+/// the engine's leaf policy for a KeyPackage with the roster and time it was
+/// given, so what the engine forwards is observable.
+struct SyntheticKeyPackage {
+	var leaf: SyntheticLeaf
+	var signatureVerifies = true
+}
+
+/// Proposals in a profile that is not RFC 9420, including two non-default
+/// types that edit the tree.
+enum SyntheticProposal {
+	case add(SyntheticKeyPackage)
+	case update(SyntheticLeaf)
+	case remove(MLS.LeafIndex)
+	case preSharedKey(MLS.PreSharedKeyIdentifier)
+	case groupContextExtensions
+	case externalInit
+	case opaque(MLS.ProposalType)
+	/// Maps to an add: applied in the add pass, judged as a non-default type.
+	case leafAdd(SyntheticKeyPackage)
+	/// Maps to an update of the sender's leaf.
+	case leafReplace(SyntheticLeaf)
+
+	static let leafAddType = MLS.ProposalType(rawValue: 0xF0A1)
+	static let leafReplaceType = MLS.ProposalType(rawValue: 0xF0A2)
+}
+
+enum SyntheticError: Error, Equatable {
+	case badLeafSignature
+	case badKeyPackageSignature
+}
+
+enum SyntheticProjection: MLS.GroupEngine.GroupProjection {
+	typealias Proposal = SyntheticProposal
+	typealias Leaf = SyntheticLeaf
+	typealias KeyPackage = SyntheticKeyPackage
+	typealias Slot = TagSlot
+
+	static func kind(of proposal: SyntheticProposal)
+		-> MLS.GroupEngine.ProposalKind<SyntheticLeaf, SyntheticKeyPackage>
+	{
+		switch proposal {
+		case .add(let keyPackage), .leafAdd(let keyPackage):
+			.add(keyPackage, leaf: keyPackage.leaf)
+		case .update(let leaf), .leafReplace(let leaf): .update(leaf)
+		case .remove(let leaf): .remove(leaf)
+		case .preSharedKey(let id): .preSharedKey(id)
+		case .groupContextExtensions: .groupContextExtensions
+		case .externalInit: .externalInit
+		case .opaque: .custom
+		}
+	}
+
+	static func proposalType(of proposal: SyntheticProposal) -> MLS.ProposalType {
+		switch proposal {
+		case .add: MLS.ProposalType(.add)
+		case .update: MLS.ProposalType(.update)
+		case .remove: MLS.ProposalType(.remove)
+		case .preSharedKey: MLS.ProposalType(.preSharedKey)
+		case .groupContextExtensions: MLS.ProposalType(.groupContextExtensions)
+		case .externalInit: MLS.ProposalType(.externalInit)
+		case .opaque(let type): type
+		case .leafAdd: SyntheticProposal.leafAddType
+		case .leafReplace: SyntheticProposal.leafReplaceType
+		}
+	}
+
+	static func record(for leaf: SyntheticLeaf) throws -> MLS.TreeKEM.LeafRecord<TagSlot> {
+		let view = leaf.view
+		var writer = MLS.Writer()
+		try writer.encode(view.encryptionKey)
+		try writer.encode(view.signatureKey)
+		try writer.encode(view.credential)
+		try writer.encode(view.capabilities)
+		try writer.encode(view.source)
+		try writer.encodeVector(view.extensions)
+		return MLS.TreeKEM.LeafRecord(
+			encryptionKey: view.encryptionKey, parentHash: nil, encoded: writer.data)
+	}
+
+	static func view(of leaf: SyntheticLeaf) -> MLS.GroupEngine.LeafView<TagSlot> {
+		leaf.view
+	}
+
+	static func view(decoding record: MLS.TreeKEM.LeafRecord<TagSlot>) throws
+		-> MLS.GroupEngine.LeafView<TagSlot>
+	{
+		var reader = MLS.Reader(record.encoded)
+		let view = MLS.GroupEngine.LeafView(
+			encryptionKey: try reader.decode(TagSlot.self),
+			signatureKey: try reader.decode(MLS.SignaturePublicKey.self),
+			credential: try reader.decode(MLS.Credential.self),
+			capabilities: try reader.decode(MLS.Capabilities.self),
+			source: try reader.decode(MLS.LeafNodeSource.self),
+			extensions: try reader.decodeVector(MLS.Extension.self))
+		try reader.finish()
+		return view
+	}
+
+	static func verifyLeaf(
+		_ leaf: SyntheticLeaf, groupID: Data, leafIndex: MLS.LeafIndex,
+		provider: any MLS.CipherSuiteProvider
+	) throws {
+		guard leaf.signedGroupID == groupID, leaf.signedLeafIndex == leafIndex else {
+			throw SyntheticError.badLeafSignature
+		}
+	}
+
+	static func validateKeyPackage(
+		_ keyPackage: SyntheticKeyPackage, groupContext: MLS.GroupContext,
+		roster: MLS.GroupEngine.LeafPolicyRoster, currentTime: UInt64?,
+		provider: any MLS.CipherSuiteProvider
+	) throws {
+		guard keyPackage.signatureVerifies else {
+			throw SyntheticError.badKeyPackageSignature
+		}
+		try MLS.GroupEngine.validateLeafPolicy(
+			keyPackage.leaf.view, in: .keyPackage, roster: roster,
+			currentTime: currentTime, maxTotalLifetime: nil)
+	}
+}
+
+private let ownCredential = MLS.CredentialType(.basic)
+
+/// A view whose capabilities list the basic credential and no extensions or
+/// proposals, so each test adds only what it exercises.
+func syntheticView(
+	key: String = "enc", sigKey: String? = nil,
+	credential: MLS.Credential = .basic(identity: Data("id".utf8)),
+	credentials: [MLS.CredentialType] = [ownCredential],
+	extensions: [MLS.Extension] = [], capabilityExtensions: [MLS.ExtensionType] = [],
+	capabilityProposals: [MLS.ProposalType] = [],
+	source: MLS.LeafNodeSource = .keyPackage(MLS.Lifetime(notBefore: 0, notAfter: .max))
+) -> MLS.GroupEngine.LeafView<TagSlot> {
+	MLS.GroupEngine.LeafView(
+		encryptionKey: TagSlot(Data(key.utf8)),
+		signatureKey: MLS.SignaturePublicKey(Data("sig-\(sigKey ?? key)".utf8)),
+		credential: credential,
+		capabilities: MLS.Capabilities(
+			versions: [.mls10], cipherSuites: [.curve25519Aes128],
+			extensions: capabilityExtensions, proposals: capabilityProposals,
+			credentials: credentials),
+		source: source, extensions: extensions)
+}
+
+func syntheticRoster(
+	requirements: MLS.RequiredCapabilities? = nil,
+	credentialTypes: Set<MLS.CredentialType> = [],
+	capabilities: [MLS.Capabilities] = []
+) -> MLS.GroupEngine.LeafPolicyRoster {
+	MLS.GroupEngine.LeafPolicyRoster(
+		groupRequirements: requirements, memberCredentialTypes: credentialTypes,
+		memberCapabilities: capabilities)
+}
+
+let syntheticGroupID = Data("group".utf8)
+
+func syntheticLeaf(
+	_ key: String, sigKey: String? = nil, at index: UInt32 = 0,
+	credential: MLS.Credential = .basic(identity: Data("id".utf8))
+) -> SyntheticLeaf {
+	SyntheticLeaf(
+		view: syntheticView(key: key, sigKey: sigKey, credential: credential),
+		signedGroupID: syntheticGroupID, signedLeafIndex: MLS.LeafIndex(value: index))
+}
+
+func syntheticKeyPackage(_ leaf: SyntheticLeaf) -> SyntheticKeyPackage {
+	SyntheticKeyPackage(leaf: leaf)
+}
+
+/// A tree holding `leaves` in order, with a nil entry left blank.
+func syntheticTree(_ leaves: [SyntheticLeaf?]) throws -> MLS.TreeKEM.RatchetTree<TagSlot> {
+	var tree = MLS.TreeKEM.RatchetTree(
+		singleLeaf: try SyntheticProjection.record(for: leaves[0]!))
+	for leaf in leaves.dropFirst() {
+		_ = try tree.insertLeaf(
+			try SyntheticProjection.record(for: leaf ?? syntheticLeaf("tmp")))
+	}
+	for (index, leaf) in leaves.enumerated() where leaf == nil {
+		try tree.setLeaf(MLS.LeafIndex(value: UInt32(index)), to: nil)
+	}
+	return tree
+}
