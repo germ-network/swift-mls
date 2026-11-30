@@ -75,6 +75,14 @@ let package = Package(
         ),
         .target(name: "MLSTreeMath", dependencies: ["MLSCodec"]),
         .target(
+            // RFC 9420 vocabulary that more than one profile uses unchanged
+            // (SlimMLS replaces a Credential's position with a reference but
+            // keeps the Credential itself). No library product: each profile
+            // re-exports what it uses under its own namespace via typealias.
+            name: "MLSVocabulary",
+            dependencies: ["MLSCodec"]
+        ),
+        .target(
             // RFC 9420 §9's deletion-schedule secret tree as a generic
             // mechanism (ConsumingSecretTree + splitTreeNode). Homed below both
             // MLSKeySchedule (its message secret tree) and MLSExtensions (its
@@ -142,7 +150,7 @@ let package = Package(
             name: "MLSProfileRFC9420",
             dependencies: [
                 "MLSCodec", "MLSCrypto", "MLSTreeMath", "MLSFraming", "MLSTreeKEM",
-                "MLSKeySchedule", "MLSExtensions", "MLSSecretTree",
+                "MLSKeySchedule", "MLSExtensions", "MLSSecretTree", "MLSVocabulary",
                 .product(name: "SecretBytes", package: "swift-secret-bytes"),
             ]
         ),
