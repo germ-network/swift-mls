@@ -343,16 +343,22 @@ struct CommitmentSlotPartialTreeTests {
 	func missingNeededCiphertextThrowsUnresolved() throws {
 		let provider = RecordingProvider()
 		let commit = try committed(provider)
-		var pathNodes = commit.pathNodes
-		pathNodes[1].encryptedPathSecrets[1] = nil
-		#expect(
-			throws: MLS.TreeKEM.TreeError.unresolvedPathSecretCiphertext(
-				pathIndex: 1, position: 1)
-		) {
-			_ = try commit.before.decapCommitPath(
-				heldSecretKeys: [6: commit.members.secrets[6]!],
-				sender: .init(value: 0),
-				pathNodes: pathNodes, groupContext: commit.context, provider)
+		// Level 1's resolution is nodes 4 and 6: withhold each receiver's own
+		// entry in turn, so the position takes both values (and differs from
+		// the path index for position 0).
+		for (node, position) in [(UInt32(4), 0), (6, 1)] {
+			var pathNodes = commit.pathNodes
+			pathNodes[1].encryptedPathSecrets[position] = nil
+			#expect(
+				throws: MLS.TreeKEM.TreeError.unresolvedPathSecretCiphertext(
+					pathIndex: 1, position: position)
+			) {
+				_ = try commit.before.decapCommitPath(
+					heldSecretKeys: [node: commit.members.secrets[node]!],
+					sender: .init(value: 0),
+					pathNodes: pathNodes, groupContext: commit.context, provider
+				)
+			}
 		}
 	}
 }

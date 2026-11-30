@@ -12,7 +12,6 @@ extension MLS.RFC9420 {
 	package typealias ParentNode = MLS.TreeKEM.ParentNode<MLS.HpkePublicKey>
 	package typealias RatchetTree = MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>
 	package typealias LeafRecord = MLS.TreeKEM.LeafRecord<MLS.HpkePublicKey>
-	package typealias TreeNode = MLS.TreeKEM.TreeNode<MLS.HpkePublicKey>
 	package typealias PathNode = MLS.TreeKEM.PathNode<MLS.HpkePublicKey>
 
 	/// `enum { reserved(0), leaf(1), parent(2), (255) } NodeType;`

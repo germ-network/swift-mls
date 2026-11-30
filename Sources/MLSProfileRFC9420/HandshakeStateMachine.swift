@@ -295,8 +295,9 @@ extension MLS.RFC9420 {
 		// `GroupContext` and ratchet tree this commit *will install if applied* —
 		// provisional, not group state until `apply(onto:)`. Both are public wire
 		// data the committer transmits anyway (the `ratchet_tree` extension /
-		// GroupInfo), so a caller may inspect them before adopting — the strongest
-		// form of the "inspect before apply" seam the effects begin. The rest of
+		// GroupInfo). `newContext` is inspectable before adopting — the strongest
+		// form of the "inspect before apply" seam the effects begin; `newTree` is
+		// package-access, for the harness and tests. The rest of
 		// the delta (epoch secrets, installed keys, message store, exporter tree,
 		// resumption PSK) is secret and stays internal.
 		public let newContext: GroupContext

@@ -186,14 +186,18 @@ struct GroupMutationTests {
 	@Test("a malformed external tree (trailing bytes, or empty) is rejected inside joining")
 	func malformedExternalTreeRejected() throws {
 		let scenario = try Self.buildScenario()
-		for bytes in [scenario.externalTree + Data([0]), Data()] {
-			#expect(throws: (any Error).self) {
-				_ = try MLS.RFC9420.Group.join(
-					scenario.provider, welcome: scenario.welcome,
-					credentials: scenario.credentials,
-					externalTree: bytes, psk: { _ in nil })
-			}
+		func join(_ bytes: Data) throws {
+			_ = try MLS.RFC9420.Group.join(
+				scenario.provider, welcome: scenario.welcome,
+				credentials: scenario.credentials,
+				externalTree: bytes, psk: { _ in nil })
 		}
+		#expect(throws: MLS.CodecError.trailingBytes(1)) {
+			try join(scenario.externalTree + Data([0]))
+		}
+		var emptyError: (any Error)?
+		do { try join(Data()) } catch { emptyError = error }
+		#expect(emptyError is MLS.CodecError)
 	}
 
 	/// S1: a `Welcome.secrets` entry that doesn't match our own

@@ -129,9 +129,7 @@ extension MLS.TreeKEM.RatchetTree {
 			unfilteredPathSecrets: pathSecrets, nodeSecretKeys: secretKeys,
 			leafParentHash: leafParentHash)
 	}
-}
 
-extension MLS.TreeKEM.RatchetTree {
 	/// Encap step 5: encrypt each unfiltered path secret to every member
 	/// of its copath resolution, and derive `commit_secret` one step past
 	/// the last path secret in the chain. RFC 9420 §7.6:
