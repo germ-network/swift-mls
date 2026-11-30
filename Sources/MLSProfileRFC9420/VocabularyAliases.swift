@@ -8,4 +8,32 @@ extension MLS.RFC9420 {
 	public typealias Lifetime = MLS.Lifetime
 	public typealias LifetimeCheck = MLS.LifetimeCheck
 	public typealias WireError = MLS.WireError
+	public typealias ProposalType = MLS.ProposalType
+	public typealias KnownProposalType = MLS.KnownProposalType
+	public typealias Capabilities = MLS.Capabilities
+	public typealias RequiredCapabilities = MLS.RequiredCapabilities
+}
+
+extension MLS.RFC9420.Credential {
+	public var credentialType: MLS.RFC9420.CredentialType {
+		switch self {
+		case .basic: MLS.RFC9420.CredentialType(.basic)
+		case .other(let type, _): type
+		}
+	}
+}
+
+extension [MLS.RFC9420.Extension] {
+	/// The decoded `required_capabilities` extension, or nil if absent.
+	public func requiredCapabilities() throws -> MLS.RFC9420.RequiredCapabilities? {
+		guard
+			let ext = first(where: {
+				$0.type == MLS.RFC9420.ExtensionType(.requiredCapabilities)
+			})
+		else { return nil }
+		var reader = MLS.Reader(ext.data)
+		let parsed = try MLS.RFC9420.RequiredCapabilities(from: &reader)
+		try reader.finish()
+		return parsed
+	}
 }

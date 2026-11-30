@@ -325,7 +325,7 @@ extension MLS.RFC9420.Proposal: MLSDecodable {
 		// (0x0008 under the ambient) lands here and re-encodes byte-for-byte —
 		// the transcript hash is recomputed from a RE-ENCODE of the decoded
 		// content. A default type never takes this path even if named.
-		if !MLS.RFC9420.defaultProposalTypes.contains(type),
+		if !MLS.defaultProposalTypes.contains(type),
 			MLS.RFC9420.customProposalTypes.contains(type)
 		{
 			self = .custom(type: type, body: Data(try reader.readOpaque()))

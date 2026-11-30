@@ -45,7 +45,7 @@ struct AppDataUpdateProposalTests {
 	@Test("appDataUpdate is not a default proposal type")
 	func notADefaultProposalType() {
 		#expect(
-			!MLS.RFC9420.defaultProposalTypes.contains(
+			!MLS.defaultProposalTypes.contains(
 				MLS.RFC9420.ProposalType(.appDataUpdate)))
 	}
 

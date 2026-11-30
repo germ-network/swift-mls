@@ -255,7 +255,7 @@ extension MLS.RFC9420.Group {
 		var customTypes: Set<MLS.RFC9420.ProposalType> = []
 		for stored in resolved {
 			if case .custom(let type, _) = stored.proposal {
-				guard !MLS.RFC9420.defaultProposalTypes.contains(type) else {
+				guard !MLS.defaultProposalTypes.contains(type) else {
 					throw MLS.RFC9420.GroupError.customProposalUsesDefaultType(
 						type)
 				}
