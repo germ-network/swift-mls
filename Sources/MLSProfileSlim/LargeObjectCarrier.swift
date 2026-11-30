@@ -1,0 +1,51 @@
+import MLSCodec
+import MLSCrypto
+import MLSVocabulary
+
+extension MLS.Slim {
+	/// -01 §6.1:
+	/// ```
+	/// struct {
+	///   HPKEPublicKey      hpke_public_keys<V>;
+	///   SignaturePublicKey signature_public_keys<V>;
+	///   Credential         credentials<V>;
+	///   HPKECiphertext     hpke_ciphertexts<V>;
+	///   Signature          signatures<V>;
+	/// } LargeObjectCarrier;
+	/// ```
+	/// "The carrier is NOT part of the signed structure. The DS MAY add,
+	/// remove, reorder, or substitute entries" — so the codec imposes no
+	/// order or uniqueness, and nothing here is trusted: entries become
+	/// usable only through ``LargeObjectResolver``.
+	public struct LargeObjectCarrier: Equatable, Sendable {
+		public var hpkePublicKeys: [MLS.HpkePublicKey]
+		public var signaturePublicKeys: [MLS.SignaturePublicKey]
+		public var credentials: [MLS.Credential]
+		public var hpkeCiphertexts: [MLS.HpkeCiphertext]
+		public var signatures: [Signature]
+
+		public init(
+			hpkePublicKeys: [MLS.HpkePublicKey] = [],
+			signaturePublicKeys: [MLS.SignaturePublicKey] = [],
+			credentials: [MLS.Credential] = [],
+			hpkeCiphertexts: [MLS.HpkeCiphertext] = [],
+			signatures: [Signature] = []
+		) {
+			self.hpkePublicKeys = hpkePublicKeys
+			self.signaturePublicKeys = signaturePublicKeys
+			self.credentials = credentials
+			self.hpkeCiphertexts = hpkeCiphertexts
+			self.signatures = signatures
+		}
+	}
+}
+
+extension MLS.Slim.LargeObjectCarrier: MLSCodable {
+	public func encode(to writer: inout MLS.Writer) throws {
+		fatalError("unimplemented")
+	}
+
+	public init(from reader: inout MLS.Reader) throws {
+		fatalError("unimplemented")
+	}
+}

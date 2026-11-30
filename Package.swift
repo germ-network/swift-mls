@@ -155,6 +155,17 @@ let package = Package(
             ]
         ),
         .target(
+            // SlimMLS (draft-robert-mls-slim, tracking -01): references, the
+            // large-object carrier and the resolver. Depends on NEITHER
+            // MLSProfileRFC9420 NOR MLSFraming: refs are RefHash over the
+            // shared MLSCrypto and MLSVocabulary types, so the Slim profile
+            // shares RFC 9420 vocabulary only through components below both
+            // profiles. No library product yet -- the profile is incomplete
+            // and its draft code points will churn.
+            name: "MLSProfileSlim",
+            dependencies: ["MLSCodec", "MLSCrypto", "MLSVocabulary"]
+        ),
+        .target(
             // draft-ietf-mls-combiner-02's generic APQ combiner: the {classical,
             // PQ} CombinerGroup pair, the apq_psk PQ->classical binding, the
             // APQInfo GroupContext extension, AppDataUpdate epoch attestation, and
@@ -259,6 +270,13 @@ let package = Package(
                 "MLSExtensions", "MLSSecretTree", "MLSVectorSupport",
                 .product(name: "SecretBytes", package: "swift-secret-bytes"),
             ]
+        ),
+        .testTarget(
+            // Deliberately does not link MLSProfileRFC9420: the Slim profile
+            // must stand without it, and a test target that linked it would
+            // hide an accidental dependency.
+            name: "MLSProfileSlimTests",
+            dependencies: ["MLSProfileSlim", "MLSCodec", "MLSCrypto", "MLSVocabulary"]
         ),
         .testTarget(
             name: "MLSCombinerTests",
