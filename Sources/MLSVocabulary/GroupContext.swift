@@ -3,7 +3,7 @@ import MLSCodec
 import MLSCrypto
 import MLSFraming
 
-extension MLS.RFC9420 {
+extension MLS {
 	/// `struct { ProtocolVersion version = mls10; CipherSuite cipher_suite;
 	/// opaque group_id<V>; uint64 epoch; opaque tree_hash<V>; opaque
 	/// confirmed_transcript_hash<V>; Extension extensions<V>; } GroupContext;`
@@ -52,12 +52,12 @@ extension MLS.RFC9420 {
 	}
 }
 
-extension MLS.RFC9420.GroupContext {
+extension MLS.GroupContext {
 	/// The epoch a commit on this context advances to. Throws
 	/// `GroupError.epochExhausted` at `UInt64.max` rather than trapping.
-	func nextEpoch() throws -> UInt64 {
+	package func nextEpoch() throws -> UInt64 {
 		let (next, overflow) = epoch.addingReportingOverflow(1)
-		guard !overflow else { throw MLS.RFC9420.GroupError.epochExhausted }
+		guard !overflow else { throw MLS.GroupError.epochExhausted }
 		return next
 	}
 }

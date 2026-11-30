@@ -1,6 +1,6 @@
 import MLSCodec
 
-extension MLS.RFC9420 {
+extension MLS {
 	/// `struct { uint64 not_before; uint64 not_after; } Lifetime;`
 	public struct Lifetime: Sendable, Equatable, MLSCodable {
 		public var notBefore: UInt64

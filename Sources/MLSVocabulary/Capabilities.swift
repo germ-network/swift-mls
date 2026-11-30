@@ -2,11 +2,9 @@ import MLSCodec
 import MLSCrypto
 import MLSFraming
 
-extension MLS.RFC9420 {
+extension MLS {
 	/// RFC 9420 §17.4's Proposal Types registry is extensible, same
-	/// reasoning as `ExtensionType`. Declared here (not in `Proposal.swift`,
-	/// stage 3b) because `Capabilities` needs it as a vector element type
-	/// before `Proposal` itself exists.
+	/// reasoning as `ExtensionType`.
 	public typealias ProposalType = MLS.ExtensibleEnum<KnownProposalType>
 
 	public enum KnownProposalType: UInt16, RawRepresentable, Sendable, Equatable, Hashable {

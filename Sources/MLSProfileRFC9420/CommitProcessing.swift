@@ -6,6 +6,7 @@ import MLSFraming
 import MLSKeySchedule
 import MLSTreeKEM
 import MLSTreeMath
+import MLSVocabulary
 import SecretBytes
 
 extension MLS.RFC9420 {
@@ -1234,7 +1235,7 @@ extension MLS.RFC9420.Group {
 		var nonDefaultProposalTypesUsed: Set<MLS.RFC9420.ProposalType> = []
 
 		for stored in resolved {
-			if !MLS.RFC9420.defaultProposalTypes.contains(stored.proposal.type) {
+			if !MLS.defaultProposalTypes.contains(stored.proposal.type) {
 				nonDefaultProposalTypesUsed.insert(stored.proposal.type)
 			}
 			switch stored.proposal {
@@ -1435,14 +1436,14 @@ extension MLS.RFC9420.Group {
 				if updatedOrRemoved.contains(leafIndex) { continue }
 				for type in required.extensionTypes
 				where
-					!MLS.RFC9420.defaultExtensionTypes.contains(type)
+					!MLS.defaultExtensionTypes.contains(type)
 					&& !capabilities.extensions.contains(type)
 				{
 					throw MLS.RFC9420.GroupError.requiredCapabilitiesNotMet
 				}
 				for type in required.proposalTypes
 				where
-					!MLS.RFC9420.defaultProposalTypes.contains(type)
+					!MLS.defaultProposalTypes.contains(type)
 					&& !capabilities.proposals.contains(type)
 				{
 					throw MLS.RFC9420.GroupError.requiredCapabilitiesNotMet

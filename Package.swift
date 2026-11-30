@@ -75,12 +75,18 @@ let package = Package(
         ),
         .target(name: "MLSTreeMath", dependencies: ["MLSCodec"]),
         .target(
-            // RFC 9420 vocabulary that more than one profile uses unchanged
-            // (SlimMLS replaces a Credential's position with a reference but
-            // keeps the Credential itself). No library product: each profile
-            // re-exports what it uses under its own namespace via typealias.
+            // RFC 9420 vocabulary that more than one profile uses unchanged.
+            // draft-robert-mls-slim-01 replaces where a Credential, key or
+            // signature appears but leaves GroupContext, Capabilities and the
+            // other proposal bodies as they are. This target also holds the
+            // shared WireError and GroupError. No library product: each
+            // profile re-exports what it uses under its own namespace via
+            // typealias. Depends on no profile and no group engine.
             name: "MLSVocabulary",
-            dependencies: ["MLSCodec"]
+            dependencies: [
+                "MLSCodec", "MLSCrypto", "MLSFraming", "MLSTreeMath", "MLSExtensions",
+                .product(name: "SecretBytes", package: "swift-secret-bytes"),
+            ]
         ),
         .target(
             // RFC 9420 §9's deletion-schedule secret tree as a generic
@@ -268,7 +274,7 @@ let package = Package(
             name: "MLSProfileRFC9420Tests",
             dependencies: [
                 "MLSProfileRFC9420", "MLSFraming", "MLSCrypto", "MLSKeySchedule", "MLSTreeKEM",
-                "MLSExtensions", "MLSSecretTree", "MLSVectorSupport",
+                "MLSExtensions", "MLSSecretTree", "MLSVocabulary", "MLSVectorSupport",
                 .product(name: "SecretBytes", package: "swift-secret-bytes"),
             ]
         ),

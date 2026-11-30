@@ -760,7 +760,7 @@ extension MLS.RFC9420.Group {
 		}
 
 		let context = try MLS.RFC9420.GroupContext(mlsEncoded: core.groupContext)
-		try context.requireEpoch(below: MLS.RFC9420.GroupContext.restoreEpochLimit)
+		try context.requireEpoch(below: MLS.GroupContext.restoreEpochLimit)
 		guard provider.cipherSuite == context.cipherSuite else {
 			throw MLS.RFC9420.SnapshotError.cipherSuiteMismatch
 		}

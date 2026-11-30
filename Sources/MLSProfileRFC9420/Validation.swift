@@ -3,93 +3,6 @@ import MLSCodec
 import MLSCrypto
 import MLSTreeMath
 
-extension MLS.RFC9420.Credential {
-	public var credentialType: MLS.RFC9420.CredentialType {
-		switch self {
-		case .basic: MLS.RFC9420.CredentialType(.basic)
-		case .other(let type, _): type
-		}
-	}
-}
-
-extension MLS.RFC9420 {
-	/// `struct { ExtensionType extension_types<V>; ProposalType
-	/// proposal_types<V>; CredentialType credential_types<V>; }
-	/// RequiredCapabilities;` — RFC 9420 §11.1.
-	public struct RequiredCapabilities: Sendable, Equatable, MLSCodable {
-		public var extensionTypes: [ExtensionType]
-		public var proposalTypes: [ProposalType]
-		public var credentialTypes: [CredentialType]
-
-		public init(
-			extensionTypes: [ExtensionType] = [], proposalTypes: [ProposalType] = [],
-			credentialTypes: [CredentialType] = []
-		) {
-			self.extensionTypes = extensionTypes
-			self.proposalTypes = proposalTypes
-			self.credentialTypes = credentialTypes
-		}
-
-		public func encode(to writer: inout MLS.Writer) throws {
-			try writer.encodeVector(extensionTypes)
-			try writer.encodeVector(proposalTypes)
-			try writer.encodeVector(credentialTypes)
-		}
-
-		public init(from reader: inout MLS.Reader) throws {
-			extensionTypes = try reader.decodeVector()
-			proposalTypes = try reader.decodeVector()
-			credentialTypes = try reader.decodeVector()
-		}
-	}
-
-	/// The extension and proposal types RFC 9420 §7.2 calls "default":
-	/// assumed implemented by every client, and therefore "MUST NOT be
-	/// listed" in a leaf's `capabilities`. Load-bearing in two checks
-	/// below, because two other sections read as if they contradict §7.2:
-	///
-	/// - §7.3 says *unconditionally* that every ID in a leaf's
-	///   `extensions` must be listed in `capabilities.extensions` — but a
-	///   leaf carrying `application_id` (a default type) is *forbidden*
-	///   from listing it. §7.2's own wording resolves it: "The types of
-	///   any **non-default** extensions that appear ... MUST be included."
-	///   Default types are exempt.
-	/// - §11.1 says default proposal and extension types "need not be
-	///   listed in RequiredCapabilities in order to be safely used", and a
-	///   `required_capabilities` that *does* name one would be a
-	///   requirement no §7.2-conforming leaf could ever satisfy. Default
-	///   types are exempt there too. **Credential types are explicitly
-	///   not exempt** — §11.1: "Note that this is not true for credential
-	///   types."
-	///
-	/// The peers split on this (OpenMLS exempts default types, mls-rs
-	/// does not), which is exactly the situation where the text, not a
-	/// peer, decides.
-	static let defaultExtensionTypes: Set<ExtensionType> = [
-		.init(.applicationID), .init(.ratchetTree), .init(.requiredCapabilities),
-		.init(.externalPub), .init(.externalSenders),
-	]
-	static let defaultProposalTypes: Set<ProposalType> = [
-		.init(.add), .init(.update), .init(.remove), .init(.preSharedKey),
-		.init(.reInit), .init(.externalInit), .init(.groupContextExtensions),
-	]
-}
-
-extension [MLS.RFC9420.Extension] {
-	/// The decoded `required_capabilities` extension, or nil if absent.
-	public func requiredCapabilities() throws -> MLS.RFC9420.RequiredCapabilities? {
-		guard
-			let ext = first(where: {
-				$0.type == MLS.RFC9420.ExtensionType(.requiredCapabilities)
-			})
-		else { return nil }
-		var reader = MLS.Reader(ext.data)
-		let parsed = try MLS.RFC9420.RequiredCapabilities(from: &reader)
-		try reader.finish()
-		return parsed
-	}
-}
-
 extension MLS.RFC9420.LeafNode {
 	/// Where a leaf under §7.3 policy validation was found — the
 	/// discriminator for §7.3's `leaf_node_source` bullet, richer than
@@ -144,7 +57,7 @@ extension MLS.RFC9420.LeafNode {
 		// §7.2's default types exempt (see `defaultExtensionTypes`).
 		for ext in extensions {
 			guard
-				MLS.RFC9420.defaultExtensionTypes.contains(ext.type)
+				MLS.defaultExtensionTypes.contains(ext.type)
 					|| capabilities.extensions.contains(ext.type)
 			else {
 				throw MLS.RFC9420.GroupError.unsupportedExtensionInLeaf(ext.type)
@@ -171,14 +84,14 @@ extension MLS.RFC9420.LeafNode {
 		if let required = groupRequirements {
 			for type in required.extensionTypes
 			where
-				!MLS.RFC9420.defaultExtensionTypes.contains(type)
+				!MLS.defaultExtensionTypes.contains(type)
 				&& !capabilities.extensions.contains(type)
 			{
 				throw MLS.RFC9420.GroupError.requiredCapabilitiesNotMet
 			}
 			for type in required.proposalTypes
 			where
-				!MLS.RFC9420.defaultProposalTypes.contains(type)
+				!MLS.defaultProposalTypes.contains(type)
 				&& !capabilities.proposals.contains(type)
 			{
 				throw MLS.RFC9420.GroupError.requiredCapabilitiesNotMet
