@@ -322,6 +322,11 @@ import Testing
 		_ = try validate(
 			[(.groupContextExtensions, member(0)), (.remove(index(1)), member(0))],
 			tree: tree, requirements: required)
+		_ = try validate(
+			[(.groupContextExtensions, member(0))], tree: tree,
+			requirements: MLS.RequiredCapabilities(
+				extensionTypes: [MLS.ExtensionType(.ratchetTree)],
+				proposalTypes: [MLS.ProposalType(.add)]))
 		let updated = (
 			SyntheticProposal.update(
 				syntheticLeaf(

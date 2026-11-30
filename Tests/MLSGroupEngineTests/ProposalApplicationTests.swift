@@ -56,9 +56,10 @@ import Testing
 			[
 				(.remove(MLS.LeafIndex(value: 15)), member(0)),
 				(.remove(MLS.LeafIndex(value: 1)), member(0)),
+				(.update(syntheticLeaf("k3b")), member(3)),
 			], to: try syntheticTree(leaves))
 		#expect(applied.tree.leafCount.value == 4)
-		#expect(applied.blankedNodes == [30, 29, 27, 23, 15, 2, 1, 3])
+		#expect(applied.blankedNodes == [30, 29, 27, 23, 15, 2, 1, 3, 5, 7])
 	}
 
 	@Test
