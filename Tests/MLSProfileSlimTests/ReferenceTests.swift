@@ -91,7 +91,7 @@ struct ReferenceTests {
 
 	/// No key-length assumption: a hybrid PQ key is far larger than a
 	/// classical one.
-	@Test("a hybrid-PQ-sized key references, carries and resolves", .pending)
+	@Test("a hybrid-PQ-sized key references, carries and resolves")
 	func largeKey() throws {
 		let provider = try Fixture.provider(.init(id: 0x0001))
 		let key = MLS.HpkePublicKey(Data(repeating: 0xA5, count: 1_600))

@@ -27,7 +27,3 @@ extension Data {
 		self.init(bytes)
 	}
 }
-
-extension Trait where Self == ConditionTrait {
-	static var pending: Self { .disabled("pending implementation") }
-}

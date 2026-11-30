@@ -1,3 +1,4 @@
+import Foundation
 import MLSCodec
 import MLSCrypto
 
@@ -22,20 +23,35 @@ extension MLS.Slim {
 	/// resolver scoped to that message, and carry over to a longer-lived
 	/// resolver only the objects that actually resolved.
 	public struct LargeObjectResolver: Sendable {
+		private struct Key: Hashable, Sendable {
+			let kind: ReferenceKind
+			let suite: UInt16
+			let value: Data
+		}
+
+		private var candidates: [Key: any Referenceable] = [:]
+
 		public init() {}
 
 		/// Indexes every entry of `carrier` under `provider`'s suite.
 		public mutating func add(
 			_ carrier: LargeObjectCarrier, using provider: any MLS.CipherSuiteProvider
 		) throws {
-			fatalError("unimplemented")
+			for object in carrier.hpkePublicKeys { try add(object, using: provider) }
+			for object in carrier.signaturePublicKeys {
+				try add(object, using: provider)
+			}
+			for object in carrier.credentials { try add(object, using: provider) }
+			for object in carrier.hpkeCiphertexts { try add(object, using: provider) }
+			for object in carrier.signatures { try add(object, using: provider) }
 		}
 
 		/// Indexes one candidate under `provider`'s suite.
 		public mutating func add<Object: Referenceable>(
 			_ object: Object, using provider: any MLS.CipherSuiteProvider
 		) throws {
-			fatalError("unimplemented")
+			let ref = try Ref.compute(for: object, using: provider)
+			candidates[Self.key(Object.referenceKind, ref, provider)] = object
 		}
 
 		/// Looks `ref` up under `provider`'s suite. ``Resolution/unresolved``
@@ -46,7 +62,25 @@ extension MLS.Slim {
 		public func resolve<Object: Referenceable>(
 			_ ref: Ref<Object>, using provider: any MLS.CipherSuiteProvider
 		) -> Resolution<Object> {
-			fatalError("unimplemented")
+			guard ref.value.count == provider.hashSize else {
+				return .invalid(
+					.lengthMismatch(
+						expected: provider.hashSize, actual: ref.value.count
+					))
+			}
+			guard
+				let object = candidates[
+					Self.key(Object.referenceKind, ref, provider)]
+					as? Object
+			else { return .unresolved }
+			return .resolved(object)
+		}
+
+		private static func key<Object>(
+			_ kind: ReferenceKind, _ ref: Ref<Object>,
+			_ provider: any MLS.CipherSuiteProvider
+		) -> Key {
+			Key(kind: kind, suite: provider.cipherSuite.id, value: ref.value)
 		}
 	}
 
