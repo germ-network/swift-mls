@@ -25,18 +25,11 @@ extension MLS.GroupEngine.GroupProjection {
 	/// `credentialTypeNotInOwnCapabilities` guard, not something roster
 	/// inclusion achieves.)
 	///
-	/// Shared by `validateProposalList` — every arm, not just Update: the
-	/// Add arm's `KeyPackage.validate` and the list-wide §12.2/§13.2
-	/// non-default-type and §12.1.7 required-capabilities sweeps all consume
-	/// this same roster — and, `@_spi(Migration)`, by
-	/// `Group.insertMigratedOwnUpdate`'s §7.3 check. Both build the SAME
-	/// roster from the SAME pre-commit tree, but not quite an identical
-	/// predicate end to end: required capabilities come from
-	/// `context.extensions` on the SPI path, versus `provisionalExtensions`
-	/// (post any GroupContextExtensions proposal in the SAME resolved list)
-	/// on receive. The by-leaf dictionary is exposed (not just the
-	/// flattened capabilities list) because `validateProposalList` also
-	/// needs it keyed, for the §12.2/§12.1.7 sweeps.
+	/// Every arm of `validateProposalList` consumes this same roster, and so
+	/// do the list-wide §12.2/§13.2 non-default-type and §12.1.7
+	/// required-capabilities sweeps. The by-leaf dictionary is exposed (not
+	/// just the flattened capabilities list) because those sweeps need it
+	/// keyed.
 	package static func memberRoster(
 		of tree: MLS.TreeKEM.RatchetTree<Slot>
 	) throws -> (
@@ -58,13 +51,11 @@ extension MLS.GroupEngine.GroupProjection {
 	/// in this list would leave them. Returns each updated leaf's old and new
 	/// view, in list order.
 	///
-	/// This is the authenticity payload of phase 6a as much as the policy
-	/// one: before this pass, an Update's or Add's LeafNode was installed
-	/// into the tree with **no signature check at all** -- `processing`
-	/// takes the `ProposalStore` (proposal *and* sender) on trust, so an
-	/// unverified leaf could enter the tree and every later message from
-	/// that member would verify against a key nothing ever proved anyone
-	/// holds.
+	/// Every Add and Update leaf is signature-checked here, before any
+	/// proposal applies: the list arrives with its senders taken on trust,
+	/// so an unverified leaf would otherwise enter the tree and every later
+	/// message from that member would verify against a key nothing ever
+	/// proved anyone holds.
 	package static func validateProposalList(
 		_ proposals: [(proposal: Proposal, sender: MLS.Sender)],
 		committer: MLS.LeafIndex,
@@ -187,7 +178,7 @@ extension MLS.GroupEngine.GroupProjection {
 				// common `nonce` accessor so a new arm can't silently skip it.
 				// Read from the provider -- suite 5 is SHA512 (Nh = 64), which a
 				// hand table gets wrong. The reinit/branch usage rejection
-				// deliberately stays in `resolvePsk`.
+				// is the caller's.
 				guard id.nonce.count == provider.hashSize else {
 					throw MLS.GroupError.wrongPskNonceLength(
 						expected: provider.hashSize, actual: id.nonce.count)
@@ -228,9 +219,8 @@ extension MLS.GroupEngine.GroupProjection {
 				break
 
 			case .reInit:
-				// Rejected later in `processing` with its own explicit
-				// error (`unsupportedReInit`); list validation has
-				// nothing to add.
+				// Rejected by commit processing with its own explicit
+				// error; list validation has nothing to add.
 				break
 			case .externalInit:
 				// §12.2: a regular commit's proposal list "is invalid if

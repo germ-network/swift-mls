@@ -23,7 +23,7 @@ import Testing
 	private func index(_ value: UInt32) -> MLS.LeafIndex { MLS.LeafIndex(value: value) }
 	private func member(_ value: UInt32) -> MLS.Sender { .member(index(value)) }
 
-	private func group(version: Int = 0) -> MLS.GroupContext {
+	private func group() -> MLS.GroupContext {
 		MLS.GroupContext(
 			version: .mls10, cipherSuite: .curve25519Aes128, groupID: syntheticGroupID,
 			epoch: 1, treeHash: Data(), confirmedTranscriptHash: Data(), extensions: [])
@@ -103,6 +103,15 @@ import Testing
 		#expect(throws: MLS.GroupError.credentialTypeUnsupportedByMember) {
 			try validate(add(needsX509))
 		}
+		let x509Member = try syntheticTree([
+			syntheticLeaf("a"),
+			syntheticLeaf(
+				"b", credential: .other(type: x509, data: Data()),
+				credentials: [MLS.CredentialType(.basic), x509]),
+		])
+		#expect(throws: MLS.GroupError.memberCredentialUnsupportedByLeaf) {
+			try validate(add(syntheticLeaf("e")), tree: x509Member)
+		}
 		#expect(throws: MLS.GroupError.requiredCapabilitiesNotMet) {
 			try validate(
 				add(syntheticLeaf("e")),
@@ -153,7 +162,7 @@ import Testing
 			])
 		}
 		#expect(throws: MLS.GroupError.updateByCommitter) {
-			try validate([update("a", from: 0, bound: 9)], tree: blank)
+			try validate([update("b", from: 1, bound: 9)], committer: 1, tree: blank)
 		}
 		#expect(throws: MLS.GroupError.updateFromNonMember(leaf: index(1))) {
 			try validate([update("b", from: 1, bound: 9)], tree: blank)
@@ -276,20 +285,19 @@ import Testing
 		) {
 			try validate([add], tree: lacking)
 		}
+		let updatedLacking = try syntheticTree([
+			syntheticLeaf("a", capabilityProposals: [customType]),
+			syntheticLeaf("b", capabilityProposals: [customType]),
+			syntheticLeaf("c"),
+		])
+		let supportive = syntheticLeaf(
+			"c2", capabilityProposals: [customType], source: .update, signedLeafIndex: 2
+		)
 		#expect(
 			throws: MLS.GroupError.proposalTypeNotSupported(
-				type: customType, leaf: index(1))
+				type: customType, leaf: index(2))
 		) {
-			try validate(
-				[
-					(
-						.update(
-							syntheticLeaf(
-								"c2", source: .update,
-								signedLeafIndex: 2)), member(2)
-					), add,
-				],
-				tree: lacking)
+			try validate([(.update(supportive), member(2)), add], tree: updatedLacking)
 		}
 		_ = try validate([add, (.remove(index(1)), member(0))], tree: lacking)
 		#expect(
@@ -314,6 +322,28 @@ import Testing
 		_ = try validate(
 			[(.groupContextExtensions, member(0)), (.remove(index(1)), member(0))],
 			tree: tree, requirements: required)
+		let updated = (
+			SyntheticProposal.update(
+				syntheticLeaf(
+					"b2", capabilityProposals: [customType], source: .update,
+					signedLeafIndex: 1)),
+			member(1)
+		)
+		_ = try validate(
+			[(.groupContextExtensions, member(0)), updated], tree: tree,
+			requirements: required)
+		for other in [
+			MLS.RequiredCapabilities(extensionTypes: [
+				MLS.ExtensionType(rawValue: 0xF001)
+			]),
+			MLS.RequiredCapabilities(credentialTypes: [x509]),
+		] {
+			#expect(throws: MLS.GroupError.requiredCapabilitiesNotMet) {
+				try validate(
+					[(.groupContextExtensions, member(0))], tree: tree,
+					requirements: other)
+			}
+		}
 	}
 
 	@Test
