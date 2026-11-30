@@ -128,7 +128,7 @@ extension MLS.TreeKEM.RatchetTree {
 	}
 }
 
-extension MLS.TreeKEM.RatchetTree where Slot == MLS.HpkePublicKey {
+extension MLS.TreeKEM.RatchetTree {
 	/// Encap step 5: encrypt each unfiltered path secret to every member
 	/// of its copath resolution, and derive `commit_secret` one step past
 	/// the last path secret in the chain. RFC 9420 §7.6:
@@ -142,42 +142,64 @@ extension MLS.TreeKEM.RatchetTree where Slot == MLS.HpkePublicKey {
 	/// the profile computes that between `beginCommitPath` and this call
 	/// (encap step 4) and encodes the `GroupContext` used here as
 	/// `EncryptWithLabel`'s context.
+	///
+	/// The tree holds slots, which may be commitments rather than keys, so
+	/// `keyFor` supplies the HPKE public key for each recipient from the
+	/// caller's own store. A candidate is used only if the commitment to it
+	/// equals the recipient's slot. If any recipient has no verified key,
+	/// nothing is sealed and `TreeError.unresolvedEncryptionKeys` lists all
+	/// of them: resolve those keys (dropping any cached candidate first)
+	/// and call again.
 	public func finishCommitPath(
 		_ stage: MLS.TreeKEM.CommitPathStage, groupContext: Data,
 		excluding: Set<MLS.LeafIndex>,
+		keyFor: (_ node: UInt32, _ slot: Slot) -> MLS.HpkePublicKey?,
 		_ provider: any MLS.CipherSuiteProvider
 	) throws -> (pathNodes: [MLS.TreeKEM.PathNode<Slot>], commitSecret: SecretBytes) {
 		let excludedNodeIndices = Set(excluding.map { 2 * $0.value })
-		var pathNodes: [MLS.TreeKEM.PathNode<Slot>] = []
-		var pathIndex = 0
+		var levels: [(recipients: [MLS.HpkePublicKey], slot: Slot)] = []
+		var unresolved: [UInt32] = []
 
 		for (step, isFiltered) in zip(stage.path, stage.filtered) where !isFiltered {
-			let pathSecret = stage.unfilteredPathSecrets[pathIndex]
-			// `beginCommitPath` already installed this exact key into the
-			// tree via `setParent` -- reading it back avoids re-deriving
-			// an HPKE key pair from the path secret a second time.
-			guard let publicKey = parent(at: step.path)?.encryptionKey else {
+			// `beginCommitPath` already installed this node's slot into the
+			// tree via `setParent`.
+			guard let slot = parent(at: step.path)?.encryptionKey else {
 				throw MLS.TreeKEM.TreeError.notAMember
 			}
-			let recipients = resolution(of: step.sibling).filter {
-				!excludedNodeIndices.contains($0)
+			var keys: [MLS.HpkePublicKey] = []
+			for node in resolution(of: step.sibling)
+			where !excludedNodeIndices.contains(node) {
+				let recipientSlot = try slotOf(node)
+				if let key = keyFor(node, recipientSlot),
+					try Slot.commitment(to: key, provider) == recipientSlot
+				{
+					keys.append(key)
+				} else {
+					unresolved.append(node)
+				}
 			}
+			levels.append((keys, slot))
+		}
+		guard unresolved.isEmpty else {
+			throw MLS.TreeKEM.TreeError.unresolvedEncryptionKeys(
+				nodes: unresolved.sorted())
+		}
+
+		var pathNodes: [MLS.TreeKEM.PathNode<Slot>] = []
+		for (pathSecret, level) in zip(stage.unfilteredPathSecrets, levels) {
 			// Custody exit: the path secret is HPKE-sealed to the wire here,
 			// so it is copied out of zeroizing storage into the plaintext
 			// every recipient's seal needs — once per path secret, not once
 			// per recipient.
 			let plaintext = pathSecret.withUnsafeBytes { Data($0) }
-			let ciphertexts = try recipients.map {
-				recipientNode -> MLS.HpkeCiphertext in
-				let recipientKey = try recipientKey(at: recipientNode)
+			let ciphertexts = try level.recipients.map { key -> MLS.HpkeCiphertext in
 				let (enc, ciphertext) = try MLS.encryptWithLabel(
-					provider, publicKey: recipientKey, label: "UpdatePathNode",
+					provider, publicKey: key, label: "UpdatePathNode",
 					context: groupContext, plaintext: plaintext)
 				return MLS.HpkeCiphertext(kemOutput: enc, ciphertext: ciphertext)
 			}
 			pathNodes.append(
-				.init(encryptionKey: publicKey, encryptedPathSecrets: ciphertexts))
-			pathIndex += 1
+				.init(encryptionKey: level.slot, encryptedPathSecrets: ciphertexts))
 		}
 
 		// One step past the last path secret actually used. When every
@@ -196,7 +218,7 @@ extension MLS.TreeKEM.RatchetTree where Slot == MLS.HpkePublicKey {
 		return (pathNodes, commitSecret)
 	}
 
-	private func recipientKey(at nodeIndex: UInt32) throws -> MLS.HpkePublicKey {
+	private func slotOf(_ nodeIndex: UInt32) throws -> Slot {
 		if MLS.TreeMath.isLeaf(nodeIndex) {
 			guard let record = leaf(at: .init(value: nodeIndex / 2)) else {
 				throw MLS.TreeKEM.TreeError.notAMember

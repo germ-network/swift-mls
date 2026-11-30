@@ -63,7 +63,7 @@ struct UpdatePathTests {
 		let groupContext = try tree.treeHash(provider)
 
 		let (pathNodes, commitSecret) = try tree.finishCommitPath(
-			stage, groupContext: groupContext, excluding: [], provider)
+			stage, groupContext: groupContext, excluding: [], keyFor: { $1 }, provider)
 
 		try tree.validatePathStructure(
 			sender: sender,
@@ -115,7 +115,7 @@ struct UpdatePathTests {
 				encoded: Data([0xFF])))
 
 		let (_, commitSecret) = try tree.finishCommitPath(
-			stage, groupContext: Data(), excluding: [], provider)
+			stage, groupContext: Data(), excluding: [], keyFor: { $1 }, provider)
 
 		#expect(commitSecret == firstPathSecret)
 	}
@@ -165,7 +165,7 @@ struct UpdatePathTests {
 
 		let groupContext = try committerTree.treeHash(provider)
 		let (pathNodes, _) = try committerTree.finishCommitPath(
-			stage, groupContext: groupContext, excluding: [], provider)
+			stage, groupContext: groupContext, excluding: [], keyFor: { $1 }, provider)
 
 		try receiverTree.applyUpdatePath(
 			sender: sender, leaf: newLeaf, pathNodes: pathNodes, provider)
@@ -218,7 +218,7 @@ struct UpdatePathTests {
 
 		let groupContext = try tree.treeHash(provider)
 		let (pathNodes, _) = try tree.finishCommitPath(
-			stage, groupContext: groupContext, excluding: [], provider)
+			stage, groupContext: groupContext, excluding: [], keyFor: { $1 }, provider)
 
 		// Tamper: reseal the sole path-node entry (encrypted to the
 		// receiver's own leaf key) so it HPKE-opens to zero bytes -- exactly

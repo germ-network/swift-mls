@@ -68,7 +68,7 @@ struct DirectPathBlankingTests {
 		try tree.setLeaf(sender, to: newLeaf)
 		let context = try tree.treeHash(provider)
 		let (pathNodes, _) = try tree.finishCommitPath(
-			stage, groupContext: context, excluding: [], provider)
+			stage, groupContext: context, excluding: [], keyFor: { $1 }, provider)
 		return (newLeaf, pathNodes)
 	}
 

@@ -803,7 +803,7 @@ struct CredentialRotationAuthoringTests {
 					leafIndex: committerLeaf)))
 
 		let (pathNodes, _) = try newTree.finishCommitPath(
-			pathStage, groupContext: Data(), excluding: [], provider)
+			pathStage, groupContext: Data(), excluding: [], keyFor: { $1 }, provider)
 		let updatePath = MLS.RFC9420.UpdatePath(
 			leafNode: forgedLeaf,
 			nodes: pathNodes.map(MLS.RFC9420.UpdatePathNode.init))

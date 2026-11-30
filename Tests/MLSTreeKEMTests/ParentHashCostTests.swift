@@ -28,7 +28,7 @@ struct ParentHashCostTests {
 	@Test("unmerged_leaves entries no leaf's walk reaches are rejected with zero hash calls")
 	func unreachedUnmergedLeavesRejectedWithoutHashing() throws {
 		let tree = try Self.fourLeafTree(rootUnmerged: (0..<UInt32(1 << 16)).map { $0 })
-		let provider = HashCountingProvider()
+		let provider = RecordingProvider()
 		#expect(throws: MLS.TreeKEM.TreeError.unmergedLeafNotAtExpectedPosition) {
 			try tree.validateParentHashChain(provider)
 		}
@@ -38,7 +38,7 @@ struct ParentHashCostTests {
 	@Test("an unsorted unmerged_leaves list is rejected with zero hash calls")
 	func unsortedUnmergedLeavesRejectedWithoutHashing() throws {
 		let tree = try Self.fourLeafTree(rootUnmerged: [1, 0])
-		let provider = HashCountingProvider()
+		let provider = RecordingProvider()
 		#expect(throws: MLS.TreeKEM.TreeError.unmergedLeavesNotSorted) {
 			try tree.validateParentHashChain(provider)
 		}
@@ -126,7 +126,7 @@ struct ParentHashCostTests {
 		try builder.setParent(5, unmerged: [3])
 		try builder.commit(2)
 		try builder.commit(0)
-		try builder.tree.validateParentHashChain(HashCountingProvider())
+		try builder.tree.validateParentHashChain(RecordingProvider())
 	}
 
 	@Test("a subtree hashed filtered for one ancestor and unfiltered for another validates")
@@ -137,7 +137,7 @@ struct ParentHashCostTests {
 		try builder.setParent(5, unmerged: [])
 		try builder.commit(0)
 		try builder.commit(2)
-		try builder.tree.validateParentHashChain(HashCountingProvider())
+		try builder.tree.validateParentHashChain(RecordingProvider())
 	}
 
 	@Test(
@@ -151,7 +151,7 @@ struct ParentHashCostTests {
 		for leaf in 5...7 { try builder.blankLeaf(UInt32(leaf)) }
 		try builder.setParent(7, unmerged: [2])
 		try builder.commit(4)
-		try builder.tree.validateParentHashChain(HashCountingProvider())
+		try builder.tree.validateParentHashChain(RecordingProvider())
 	}
 
 	@Test("a parent whose two children both carry its matching parent_hash is rejected")
@@ -161,7 +161,7 @@ struct ParentHashCostTests {
 		try builder.commit(0)
 		try builder.commit(1)
 		#expect(throws: MLS.TreeKEM.TreeError.parentHashCoveredTwice) {
-			try builder.tree.validateParentHashChain(HashCountingProvider())
+			try builder.tree.validateParentHashChain(RecordingProvider())
 		}
 	}
 
@@ -170,7 +170,7 @@ struct ParentHashCostTests {
 	private func countedValidation(_ tree: MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>) throws
 		-> Int
 	{
-		let provider = HashCountingProvider()
+		let provider = RecordingProvider()
 		try tree.validateParentHashChain(provider)
 		return provider.hashCalls
 	}

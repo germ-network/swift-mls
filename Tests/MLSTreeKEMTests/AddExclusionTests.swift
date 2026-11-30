@@ -100,7 +100,8 @@ struct AddExclusionTests {
 
 		let groupContext = try tree.treeHash(provider)
 		let (pathNodes, commitSecret) = try tree.finishCommitPath(
-			stage, groupContext: groupContext, excluding: [joiner], provider)
+			stage, groupContext: groupContext, excluding: [joiner], keyFor: { $1 },
+			provider)
 
 		return Scenario(
 			committerTree: tree, pathNodes: pathNodes, commitSecret: commitSecret,

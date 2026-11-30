@@ -137,30 +137,138 @@ struct CommitmentSlotHashTests {
 /// after the key's commitment equals the recipient's slot.
 @Suite("Commitment slot: sealing resolves keys by verified lookup")
 struct CommitmentSlotSealTests {
-	@Test(
-		"an unresolved copath leaf throws unresolvedEncryptionKeys and seals nothing",
-		.disabled("contract skeleton"))
-	func unresolvedCopathLeafThrowsAndNeverSeals() throws {}
+	/// A four-leaf tree whose leaves hold real X25519 keys, keyed by node index.
+	private struct Members<Slot: MLS.TreeKEM.NodeKeySlot> {
+		var tree: MLS.TreeKEM.RatchetTree<Slot>
+		var secrets: [UInt32: MLS.HpkeSecretKey] = [:]
+		var publics: [UInt32: MLS.HpkePublicKey] = [:]
+
+		init(_ provider: RecordingProvider) throws {
+			var nodes: [MLS.TreeKEM.TreeNode<Slot>?] = []
+			for leaf in 0..<4 {
+				let node = UInt32(2 * leaf)
+				let (secret, key) = try provider.hpkeGenerateKeyPair()
+				secrets[node] = secret
+				publics[node] = key
+				nodes.append(
+					.leaf(
+						.init(
+							encryptionKey: try .commitment(
+								to: key, provider),
+							parentHash: nil,
+							encoded: Data([UInt8(leaf)]))))
+				if leaf < 3 { nodes.append(nil) }
+			}
+			tree = try .init(nodes: nodes)
+		}
+	}
+
+	private func commit<Slot: MLS.TreeKEM.NodeKeySlot>(
+		_ members: inout Members<Slot>, sender: UInt32, excluding: Set<MLS.LeafIndex> = [],
+		_ provider: RecordingProvider,
+		keyFor: (UInt32, Slot) -> MLS.HpkePublicKey?
+	) throws -> (pathNodes: [MLS.TreeKEM.PathNode<Slot>], commitSecret: SecretBytes) {
+		let stage = try members.tree.beginCommitPath(
+			sender: .init(value: sender),
+			firstPathSecret: try SecretBytes(bytes: Data(repeating: 0x42, count: 32)),
+			provider)
+		return try members.tree.finishCommitPath(
+			stage, groupContext: Data([7]), excluding: excluding, keyFor: keyFor,
+			provider)
+	}
+
+	@Test("an unresolved copath leaf throws unresolvedEncryptionKeys and seals nothing")
+	func unresolvedCopathLeafThrowsAndNeverSeals() throws {
+		let provider = RecordingProvider()
+		var members = try Members<HashOfKeySlot>(provider)
+		let publics = members.publics
+		#expect(throws: MLS.TreeKEM.TreeError.unresolvedEncryptionKeys(nodes: [2])) {
+			_ = try commit(&members, sender: 0, provider) { node, _ in
+				node == 2 ? nil : publics[node]
+			}
+		}
+		#expect(provider.seals.entries.isEmpty)
+	}
+
+	@Test("a lookup returning another member's real key throws unresolved and seals nothing")
+	func lookupReturningAnotherMembersKeyThrowsUnresolvedAndNeverSeals() throws {
+		let provider = RecordingProvider()
+		var members = try Members<HashOfKeySlot>(provider)
+		let publics = members.publics
+		#expect(throws: MLS.TreeKEM.TreeError.unresolvedEncryptionKeys(nodes: [2])) {
+			_ = try commit(&members, sender: 0, provider) { node, _ in
+				node == 2 ? publics[6] : publics[node]
+			}
+		}
+		#expect(provider.seals.entries.isEmpty)
+	}
+
+	@Test("unresolvedEncryptionKeys lists every missing node in one error")
+	func unresolvedListsEveryMissingNodeAtOnce() throws {
+		let provider = RecordingProvider()
+		var members = try Members<HashOfKeySlot>(provider)
+		// Leaf 3 commits: its copath is leaf 2 (node 4), then the
+		// resolution of the left subtree (nodes 0 and 2). Collecting
+		// leaf-to-root would list 4 before 0 and 2.
+		#expect(throws: MLS.TreeKEM.TreeError.unresolvedEncryptionKeys(nodes: [0, 2, 4])) {
+			_ = try commit(&members, sender: 3, provider) { _, _ in nil }
+		}
+		#expect(provider.seals.entries.isEmpty)
+	}
+
+	@Test("a leaf added in this commit is neither looked up nor sealed to")
+	func excludedLeafIsNeverLookedUp() throws {
+		let provider = RecordingProvider()
+		var members = try Members<HashOfKeySlot>(provider)
+		let publics = members.publics
+		let (pathNodes, _) = try commit(
+			&members, sender: 0, excluding: [.init(value: 1)], provider
+		) { node, _ in node == 2 ? nil : publics[node] }
+		#expect(pathNodes.map { $0.encryptedPathSecrets.count } == [0, 2])
+		#expect(provider.seals.entries.count == 2)
+	}
+
+	@Test("with every key resolved, sealing succeeds and each recipient decaps")
+	func resolvedLookupSealsAndRecipientDecaps() throws {
+		let provider = RecordingProvider()
+		var members = try Members<HashOfKeySlot>(provider)
+		let publics = members.publics
+		let (pathNodes, commitSecret) = try commit(&members, sender: 0, provider) {
+			node, _ in publics[node]
+		}
+		for receiver: UInt32 in [2, 4, 6] {
+			let result = try members.tree.decapCommitPath(
+				heldSecretKeys: [receiver: members.secrets[receiver]!],
+				sender: .init(value: 0), pathNodes: pathNodes,
+				groupContext: Data([7]),
+				provider)
+			#expect(result.commitSecret == commitSecret)
+		}
+	}
 
 	@Test(
-		"a lookup returning another member's real key throws unresolved and seals nothing",
-		.disabled("contract skeleton"))
-	func lookupReturningAnotherMembersKeyThrowsUnresolvedAndNeverSeals() throws {}
+		"with the RFC 9420 identity slot, each seal goes to the tree's own key, in resolution order"
+	)
+	func rfcIdentitySlotSealsToTreeKeysInResolutionOrder() throws {
+		let provider = RecordingProvider()
+		var members = try Members<MLS.HpkePublicKey>(provider)
+		let (pathNodes, _) = try commit(&members, sender: 0, provider) { $1 }
 
-	@Test(
-		"unresolvedEncryptionKeys lists every missing node in one error",
-		.disabled("contract skeleton"))
-	func unresolvedListsEveryMissingNodeAtOnce() throws {}
-
-	@Test(
-		"with every key resolved, sealing succeeds and each recipient decaps",
-		.disabled("contract skeleton"))
-	func resolvedLookupSealsAndRecipientDecaps() throws {}
-
-	@Test(
-		"with the RFC 9420 identity slot, each seal goes to the tree's own key, in resolution order",
-		.disabled("contract skeleton"))
-	func rfcIdentitySlotSealsToTreeKeysInResolutionOrder() throws {}
+		// Level 0's copath is leaf 1; level 1's is the blank parent 5, whose
+		// resolution is leaves 2 and 3.
+		let resolutions: [[UInt32]] = [[2], [4, 6]]
+		#expect(pathNodes.map { $0.encryptedPathSecrets.count } == [1, 2])
+		for (level, resolution) in resolutions.enumerated() {
+			for (position, node) in resolution.enumerated() {
+				let ciphertext = pathNodes[level].encryptedPathSecrets[position]
+				let seal = provider.seals.entries.first {
+					$0.enc == ciphertext.kemOutput
+				}
+				#expect(seal?.publicKey == members.publics[node])
+				#expect(seal?.ciphertext == ciphertext.ciphertext)
+			}
+		}
+	}
 }
 
 /// A member with only basic-processing state holds commitments, not keys,
