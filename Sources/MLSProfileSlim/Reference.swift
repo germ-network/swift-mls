@@ -20,7 +20,14 @@ extension MLS.Slim {
 
 		/// The kind's -01 §4 Table 1 RefHash label.
 		public var label: String {
-			fatalError("unimplemented")
+			switch self {
+			case .hpkePublicKey: Draft.RefHashLabel.hpkePublicKey
+			case .signaturePublicKey: Draft.RefHashLabel.signaturePublicKey
+			case .credential: Draft.RefHashLabel.credential
+			case .hpkeCiphertext: Draft.RefHashLabel.hpkeCiphertext
+			case .signature: Draft.RefHashLabel.signature
+			case .keyPackage: Draft.RefHashLabel.keyPackage
+			}
 		}
 	}
 
@@ -56,7 +63,10 @@ extension MLS.Slim {
 		public static func compute(
 			for object: Object, using provider: any MLS.CipherSuiteProvider
 		) throws -> Ref {
-			fatalError("unimplemented")
+			try Ref(
+				MLS.refHash(
+					provider, label: Object.referenceKind.label,
+					value: try object.mlsEncoded()))
 		}
 	}
 
@@ -69,11 +79,11 @@ extension MLS.Slim {
 
 extension MLS.Slim.Ref: MLSCodable {
 	public func encode(to writer: inout MLS.Writer) throws {
-		fatalError("unimplemented")
+		try writer.writeOpaque(value)
 	}
 
 	public init(from reader: inout MLS.Reader) throws {
-		fatalError("unimplemented")
+		value = Data(try reader.readOpaque())
 	}
 }
 

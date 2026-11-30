@@ -9,7 +9,7 @@ import Testing
 struct ReferenceTests {
 	typealias Slim = MLS.Slim
 
-	@Test("each kind's label is -01 §4 Table 1's, verbatim", .pending)
+	@Test("each kind's label is -01 §4 Table 1's, verbatim")
 	func labelsMatchTable1() {
 		let expected: [Slim.ReferenceKind: String] = [
 			.hpkePublicKey: "MLS 1.0 SlimMLS HPKEPublicKey",
@@ -29,7 +29,7 @@ struct ReferenceTests {
 	/// digests were computed independently (Python hashlib) over
 	/// `0x1d ‖ label ‖ 0x21 ‖ 0x20 ‖ 00…1f`.
 	@Test(
-		"HPKEPublicKeyRef known answer, length-prefixed input", .pending,
+		"HPKEPublicKeyRef known answer, length-prefixed input",
 		arguments: [
 			(
 				UInt16(0x0001),
@@ -49,7 +49,7 @@ struct ReferenceTests {
 	}
 
 	@Test(
-		"every ref is RefHash(kind label, Encode(object))", .pending,
+		"every ref is RefHash(kind label, Encode(object))",
 		arguments: Fixture.suites)
 	func refIsRefHashOfEncoding(suite: MLS.CipherSuite) throws {
 		let provider = try Fixture.provider(suite)
@@ -81,7 +81,7 @@ struct ReferenceTests {
 					value: signatureKey.mlsEncoded()))
 	}
 
-	@Test("a ref is Nh bytes for its suite", .pending, arguments: Fixture.suites)
+	@Test("a ref is Nh bytes for its suite", arguments: Fixture.suites)
 	func refLengthIsHashSize(suite: MLS.CipherSuite) throws {
 		let provider = try Fixture.provider(suite)
 		let ref = try Slim.HPKEPublicKeyRef.compute(
@@ -104,14 +104,14 @@ struct ReferenceTests {
 		#expect(resolver.resolve(ref, using: provider) == .resolved(key))
 	}
 
-	@Test("Ref encodes as opaque<V> and round-trips", .pending)
+	@Test("Ref encodes as opaque<V> and round-trips")
 	func refWireForm() throws {
 		let ref = Slim.SignatureRef(Data([0xAB, 0xCD]))
 		#expect(try ref.mlsEncoded() == Data([0x02, 0xAB, 0xCD]))
 		#expect(try Slim.SignatureRef(mlsEncoded: ref.mlsEncoded()) == ref)
 	}
 
-	@Test("Signature encodes as opaque<V>", .pending)
+	@Test("Signature encodes as opaque<V>")
 	func signatureWireForm() throws {
 		let signature = Slim.Signature(Data([0x01, 0x02, 0x03]))
 		#expect(try signature.mlsEncoded() == Data([0x03, 0x01, 0x02, 0x03]))

@@ -55,11 +55,11 @@ extension MLS.Slim.Signature: MLS.Slim.Referenceable {
 	public static var referenceKind: MLS.Slim.ReferenceKind { .signature }
 
 	public func encode(to writer: inout MLS.Writer) throws {
-		fatalError("unimplemented")
+		try writer.writeOpaque(data)
 	}
 
 	public init(from reader: inout MLS.Reader) throws {
-		fatalError("unimplemented")
+		data = Data(try reader.readOpaque())
 	}
 }
 
