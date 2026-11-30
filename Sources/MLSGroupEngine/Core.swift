@@ -53,7 +53,10 @@ extension MLS.GroupEngine {
 		/// Drops resumption PSKs older than `retention.resumptionPskDepth`
 		/// epochs behind `currentEpoch`, saturating at epoch 0.
 		package mutating func pruneResumptionPsks(currentEpoch: UInt64) {
-			fatalError("unimplemented")
+			// Saturating: at epochs below the depth, everything survives.
+			let depth = UInt64(max(0, retention.resumptionPskDepth))
+			let floor = currentEpoch >= depth ? currentEpoch - depth : 0
+			resumptionPsks = resumptionPsks.filter { $0.key >= floor }
 		}
 
 		/// Drops message secrets older than `retention.messageSecretsDepth`
