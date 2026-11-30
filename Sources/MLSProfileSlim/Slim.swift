@@ -7,7 +7,7 @@ import MLSCodec
 ///
 /// Tracked revision: **draft-robert-mls-slim-01**, marked *tracking*: there is
 /// no wire- or state-stability guarantee across draft revisions, and every
-/// draft-assigned label and code point lives in ``MLS/Slim/Draft`` so a
+/// draft-assigned label and code point lives in ``MLS/Slim/Draft01`` so a
 /// revision bump touches one place.
 ///
 /// Wire form vs resolved form: a slim structure carries a ``MLS/Slim/Ref`` —

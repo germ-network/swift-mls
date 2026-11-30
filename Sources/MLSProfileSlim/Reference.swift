@@ -21,12 +21,12 @@ extension MLS.Slim {
 		/// The kind's -01 §4 Table 1 RefHash label.
 		public var label: String {
 			switch self {
-			case .hpkePublicKey: Draft.RefHashLabel.hpkePublicKey
-			case .signaturePublicKey: Draft.RefHashLabel.signaturePublicKey
-			case .credential: Draft.RefHashLabel.credential
-			case .hpkeCiphertext: Draft.RefHashLabel.hpkeCiphertext
-			case .signature: Draft.RefHashLabel.signature
-			case .keyPackage: Draft.RefHashLabel.keyPackage
+			case .hpkePublicKey: Draft01.RefHashLabel.hpkePublicKey
+			case .signaturePublicKey: Draft01.RefHashLabel.signaturePublicKey
+			case .credential: Draft01.RefHashLabel.credential
+			case .hpkeCiphertext: Draft01.RefHashLabel.hpkeCiphertext
+			case .signature: Draft01.RefHashLabel.signature
+			case .keyPackage: Draft01.RefHashLabel.keyPackage
 			}
 		}
 	}
