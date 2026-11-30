@@ -803,10 +803,9 @@ struct CredentialRotationAuthoringTests {
 					leafIndex: committerLeaf)))
 
 		let (pathNodes, _) = try newTree.finishCommitPath(
-			pathStage, groupContext: Data(), excluding: [], provider)
-		let updatePath = MLS.RFC9420.UpdatePath(
-			leafNode: forgedLeaf,
-			nodes: pathNodes.map(MLS.RFC9420.UpdatePathNode.init))
+			pathStage, groupContext: Data(), excluding: [], keyFor: { $1 }, provider)
+		let updatePath = try MLS.RFC9420.UpdatePath(
+			leafNode: forgedLeaf, pathNodes: pathNodes)
 
 		let framed = MLS.RFC9420.FramedContent(
 			groupID: t.aliceView.context.groupID, epoch: t.aliceView.context.epoch,

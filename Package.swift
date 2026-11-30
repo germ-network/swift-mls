@@ -127,10 +127,11 @@ let package = Package(
             // from it.
             //
             // Does not depend on MLSProfileRFC9420 either: the ratchet tree
-            // stores a leaf *projection* (encryption key, parent hash, and
-            // the leaf's encoded bytes), not MLS.RFC9420.LeafNode itself,
-            // so MLS.Slim can reuse the tree unchanged. See
-            // Sources/MLSTreeKEM/LeafRecord.swift.
+            // stores a leaf *projection* (encryption-key slot, parent hash,
+            // and the leaf's encoded bytes), not MLS.RFC9420.LeafNode
+            // itself, and is generic over what a node's key slot holds. The
+            // tree types are package-access: a profile specializes them.
+            // See Sources/MLSTreeKEM/LeafRecord.swift.
             name: "MLSTreeKEM",
             dependencies: [
                 "MLSCodec", "MLSCrypto", "MLSTreeMath",

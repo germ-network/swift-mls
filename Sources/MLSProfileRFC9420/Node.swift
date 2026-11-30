@@ -9,10 +9,13 @@ extension MLS.RFC9420 {
 	/// comment) — the tree hash needs to re-encode a *filtered* copy of it,
 	/// so the encoder has to live where that filtering happens. This
 	/// typealias means nothing here ever has to say `MLS.TreeKEM.ParentNode`.
-	public typealias ParentNode = MLS.TreeKEM.ParentNode
+	package typealias ParentNode = MLS.TreeKEM.ParentNode<MLS.HpkePublicKey>
+	package typealias RatchetTree = MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>
+	package typealias LeafRecord = MLS.TreeKEM.LeafRecord<MLS.HpkePublicKey>
+	package typealias PathNode = MLS.TreeKEM.PathNode<MLS.HpkePublicKey>
 
 	/// `enum { reserved(0), leaf(1), parent(2), (255) } NodeType;`
-	public enum NodeType: UInt8, MLSClosedEnum {
+	package enum NodeType: UInt8, MLSClosedEnum {
 		case leaf = 1
 		case parent = 2
 	}
@@ -36,7 +39,7 @@ extension MLS.RFC9420 {
 	/// `indirect` so that an optional node is one word wide: a node array
 	/// then costs one word per slot, blank or not; each non-blank node lives in
 	/// its own heap box.
-	public indirect enum Node: Sendable, Equatable {
+	package indirect enum Node: Sendable, Equatable {
 		case leaf(LeafNode)
 		case parent(ParentNode)
 	}

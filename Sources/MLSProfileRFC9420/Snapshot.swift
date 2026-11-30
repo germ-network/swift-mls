@@ -752,7 +752,7 @@ extension MLS.RFC9420.Group {
 	private static func restoreCore(
 		_ core: CoreArchive, _ provider: any MLS.CipherSuiteProvider
 	) throws -> (
-		core: MLS.RFC9420.GroupCore, tree: MLS.TreeKEM.RatchetTree,
+		core: MLS.RFC9420.GroupCore, tree: MLS.RFC9420.RatchetTree,
 		context: MLS.RFC9420.GroupContext
 	) {
 		guard core.config == nil else {
@@ -780,7 +780,7 @@ extension MLS.RFC9420.Group {
 
 		let nodes = try MLS.RFC9420.decodeRatchetTree(core.ratchetTree)
 		try MLS.RFC9420.validateNoTrailingBlank(nodes)
-		let tree = try MLS.TreeKEM.RatchetTree(nodes)
+		let tree = try MLS.RFC9420.RatchetTree(nodes)
 		try tree.validateNodeKinds()
 
 		let epoch = MLS.RFC9420.Group.EpochSecrets(
@@ -889,7 +889,7 @@ extension MLS.RFC9420.Group {
 	/// pending self-Update. `leafKey` is the map key (format 2) or `my_leaf_index`
 	/// (format 1).
 	private static func restoreMembership(
-		leafKey: UInt64, archive: MembershipArchive, tree: MLS.TreeKEM.RatchetTree,
+		leafKey: UInt64, archive: MembershipArchive, tree: MLS.RFC9420.RatchetTree,
 		currentEpoch: UInt64, _ provider: any MLS.CipherSuiteProvider
 	) throws -> MLS.RFC9420.Membership {
 		// A leaf index ≥ leaf_count (or ≥ 2^32) names no leaf. Guard BEFORE
@@ -992,7 +992,7 @@ extension MLS.RFC9420.Group {
 	/// annotates the field `(Nsk)`).
 	private static func restoreTreeSecretKeys(
 		_ map: MLS.RFC9420.IntegerKeyedMap<SecretField<SecretBytes>>,
-		myLeafIndex: MLS.LeafIndex, tree: MLS.TreeKEM.RatchetTree, nsk: Int?
+		myLeafIndex: MLS.LeafIndex, tree: MLS.RFC9420.RatchetTree, nsk: Int?
 	) throws -> [UInt32: MLS.HpkeSecretKey] {
 		guard !map.entries.isEmpty else {
 			throw MLS.RFC9420.SnapshotError.unexpectedlyEmpty(field: "tree_secret_keys")

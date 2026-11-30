@@ -51,7 +51,7 @@ extension MLS.RFC9420 {
 			get { core.context }
 			set { core.context = newValue }
 		}
-		public internal(set) var tree: MLS.TreeKEM.RatchetTree {
+		package internal(set) var tree: MLS.RFC9420.RatchetTree {
 			get { core.tree }
 			set { core.tree = newValue }
 		}
@@ -131,7 +131,7 @@ extension MLS.RFC9420 {
 		/// `core` and a single `Membership`, so `create`/`join`/`restore` need no
 		/// change.
 		init(
-			context: GroupContext, tree: MLS.TreeKEM.RatchetTree,
+			context: GroupContext, tree: MLS.RFC9420.RatchetTree,
 			interimTranscriptHash: Data, myLeafIndex: MLS.LeafIndex,
 			epoch: EpochSecrets, retention: RetentionPolicy = RetentionPolicy(),
 			secretKeys: [UInt32: MLS.HpkeSecretKey],
@@ -205,7 +205,7 @@ extension MLS.RFC9420.Group {
 	/// `create` caller discards it.
 	@discardableResult
 	static func validateLeaves(
-		_ tree: MLS.TreeKEM.RatchetTree, groupID: Data,
+		_ tree: MLS.RFC9420.RatchetTree, groupID: Data,
 		groupExtensions: [MLS.RFC9420.Extension],
 		_ provider: any MLS.CipherSuiteProvider
 	) throws -> [MLS.RFC9420.RosterEntry] {
@@ -262,7 +262,9 @@ extension MLS.RFC9420.Group {
 	/// signature can be checked at all). Each step below names the RFC
 	/// bullet it corresponds to.
 	///
-	/// `externalTree` is the out-of-band ratchet tree; preferred over the
+	/// `externalTree` is the out-of-band TLS-encoded `ratchet_tree`, decoded
+	/// strictly (no trailing bytes; empty bytes are a malformed tree, not an
+	/// absent one); preferred over the
 	/// `ratchet_tree` extension when both are present, an error when
 	/// neither is.
 	///
@@ -289,7 +291,7 @@ extension MLS.RFC9420.Group {
 		_ provider: any MLS.CipherSuiteProvider,
 		welcome: MLS.RFC9420.Welcome,
 		credentials: JoinerCredentials,
-		externalTree: [MLS.RFC9420.Node?]? = nil,
+		externalTree: Data? = nil,
 		psk: (MLS.RFC9420.PreSharedKeyIdentifier) throws -> SecretBytes?
 	) throws -> MLS.RFC9420.PendingJoin {
 		// bullet 1
@@ -352,14 +354,14 @@ extension MLS.RFC9420.Group {
 		// tree decode, ahead of the RFC's own ordering (see doc comment)
 		let nodes: [MLS.RFC9420.Node?]
 		if let externalTree {
-			nodes = externalTree
+			nodes = try MLS.RFC9420.decodeRatchetTree(externalTree)
 		} else if let extensionTree = try groupInfo.ratchetTreeExtension() {
 			nodes = extensionTree
 		} else {
 			throw MLS.RFC9420.GroupError.missingRatchetTree
 		}
 		try MLS.RFC9420.validateNoTrailingBlank(nodes)
-		let tree = try MLS.TreeKEM.RatchetTree(nodes)
+		let tree = try MLS.RFC9420.RatchetTree(nodes)
 
 		// bullet 8 (tree-integrity sub-bullets, plus every non-blank
 		// leaf's own signature -- §7.3's authenticity half, plus, since

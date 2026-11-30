@@ -70,7 +70,7 @@ extension MLS.RFC9420.Group {
 		// repeated type here (§13.4); the leaf's own list is checked when it is
 		// encoded below.
 		try extensions.checkUniqueTypes()
-		let tree = MLS.TreeKEM.RatchetTree(singleLeaf: try leafNode.record)
+		let tree = MLS.RFC9420.RatchetTree(singleLeaf: try leafNode.record)
 		let context = MLS.RFC9420.GroupContext(
 			version: .mls10, cipherSuite: provider.cipherSuite,
 			groupID: groupID, epoch: 0,
@@ -493,10 +493,9 @@ extension MLS.RFC9420.Group {
 			provisionalContextEncoded = encodedProvisional
 			let (pathNodes, derivedCommitSecret) = try newTree.finishCommitPath(
 				pathStage, groupContext: encodedProvisional,
-				excluding: applied.addedLeaves, provider)
-			updatePath = MLS.RFC9420.UpdatePath(
-				leafNode: newLeaf,
-				nodes: pathNodes.map(MLS.RFC9420.UpdatePathNode.init))
+				excluding: applied.addedLeaves, keyFor: { $1 }, provider)
+			updatePath = try MLS.RFC9420.UpdatePath(
+				leafNode: newLeaf, pathNodes: pathNodes)
 			commitSecret = derivedCommitSecret
 			stage = pathStage
 		} else {
@@ -723,7 +722,7 @@ extension MLS.RFC9420.Group {
 		resolved: [MLS.RFC9420.StoredProposal],
 		applied: AppliedProposals,
 		stage: MLS.TreeKEM.CommitPathStage?,
-		newTree: MLS.TreeKEM.RatchetTree,
+		newTree: MLS.RFC9420.RatchetTree,
 		newContext: MLS.RFC9420.GroupContext,
 		confirmationTag: MLS.ConfirmationTag,
 		newEpoch: MLS.KeySchedule.Epoch,
@@ -735,10 +734,10 @@ extension MLS.RFC9420.Group {
 
 		var groupInfoExtensions: [MLS.RFC9420.Extension] = []
 		if includeRatchetTreeExtension {
-			var writer = MLS.Writer()
-			try writer.encodeVector(newTree.nodes)
 			groupInfoExtensions.append(
-				.init(type: .init(.ratchetTree), data: Data(writer.bytes)))
+				.init(
+					type: .init(.ratchetTree),
+					data: try newTree.encodedRatchetTree()))
 		}
 		var groupInfo = MLS.RFC9420.GroupInfo(
 			groupContext: newContext, extensions: groupInfoExtensions,

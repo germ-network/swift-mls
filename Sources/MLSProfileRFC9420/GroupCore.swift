@@ -19,7 +19,7 @@ extension MLS.RFC9420 {
 	/// `Membership`, leaving only remote chains + the secret tree here.
 	public struct GroupCore: Sendable {
 		public internal(set) var context: GroupContext
-		public internal(set) var tree: MLS.TreeKEM.RatchetTree
+		package internal(set) var tree: MLS.RFC9420.RatchetTree
 		public internal(set) var interimTranscriptHash: Data
 		public internal(set) var epoch: Group.EpochSecrets
 
@@ -53,7 +53,7 @@ extension MLS.RFC9420 {
 		}
 
 		init(
-			context: GroupContext, tree: MLS.TreeKEM.RatchetTree,
+			context: GroupContext, tree: MLS.RFC9420.RatchetTree,
 			interimTranscriptHash: Data, epoch: Group.EpochSecrets,
 			retention: Group.RetentionPolicy = Group.RetentionPolicy(),
 			resumptionPsks: [UInt64: SecretBytes],

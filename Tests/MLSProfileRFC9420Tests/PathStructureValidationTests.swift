@@ -18,21 +18,22 @@ struct PathStructureValidationTests {
 	static let provider = SwiftCryptoProvider()
 
 	private static func loadRecord() throws -> (
-		tree: MLS.TreeKEM.RatchetTree, sender: MLS.LeafIndex,
+		tree: MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>, sender: MLS.LeafIndex,
 		wirePath: MLS.RFC9420.UpdatePath
 	) {
 		let records = try VectorFile.load("treekem", as: [TreeKemVector].self)
 
 		var best:
 			(
-				tree: MLS.TreeKEM.RatchetTree, sender: MLS.LeafIndex,
+				tree: MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>,
+				sender: MLS.LeafIndex,
 				wirePath: MLS.RFC9420.UpdatePath
 			)?
 		for record in records where record.cipherSuite == 1 {
 			var treeReader = MLS.Reader(record.ratchetTree.bytes)
 			let nodes: [MLS.RFC9420.Node?] = try treeReader.decodeVector()
 			try treeReader.finish()
-			let tree = try MLS.TreeKEM.RatchetTree(nodes)
+			let tree = try MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>(nodes)
 
 			for update in record.updatePaths {
 				var pathReader = MLS.Reader(update.updatePath.bytes)
@@ -59,6 +60,28 @@ struct PathStructureValidationTests {
 				nodeCiphertextCounts: wirePath.nodes.map(
 					\.encryptedPathSecret.count),
 				excluding: [])
+		}
+	}
+
+	@Test("encoding a path with an undelivered ciphertext throws its index and position")
+	func encodingMissingCiphertextThrows() throws {
+		let (_, _, wirePath) = try Self.loadRecord()
+		var nodes = wirePath.nodes.map(\.pathNode)
+		#expect(
+			try MLS.RFC9420.UpdatePath(leafNode: wirePath.leafNode, pathNodes: nodes)
+				== wirePath)
+
+		let (i, j) = try #require(
+			nodes.indices.lazy.flatMap { i in
+				nodes[i].encryptedPathSecrets.indices.map { (i, $0) }
+			}.first { $0 != $1 })
+		nodes[i].encryptedPathSecrets[j] = nil
+		#expect(
+			throws: MLS.TreeKEM.TreeError.unresolvedPathSecretCiphertext(
+				pathIndex: i, position: j)
+		) {
+			_ = try MLS.RFC9420.UpdatePath(
+				leafNode: wirePath.leafNode, pathNodes: nodes)
 		}
 	}
 

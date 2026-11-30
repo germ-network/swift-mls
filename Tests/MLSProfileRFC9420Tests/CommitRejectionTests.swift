@@ -192,12 +192,7 @@ struct CommitRejectionTests {
 			return try SecretBytes(bytes: bytes)
 		}
 
-		var externalTree: [MLS.RFC9420.Node?]?
-		if let ratchetTree = record.ratchetTree {
-			var treeReader = MLS.Reader(ratchetTree.bytes)
-			externalTree = try treeReader.decodeVector()
-			try treeReader.finish()
-		}
+		let externalTree = record.ratchetTree?.bytes
 
 		let joined = try MLS.RFC9420.Group.join(
 			provider, welcome: welcome,
