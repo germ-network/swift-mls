@@ -60,38 +60,10 @@ extension MLS.RFC9420.Group {
 		tree: MLS.RFC9420.RatchetTree,
 		_ provider: any MLS.CipherSuiteProvider
 	) throws -> (store: MessageSecrets, exporter: MLS.Extensions.ExporterTree) {
-		var signatureKeys: [MLS.LeafIndex: MLS.SignaturePublicKey] = [:]
-		// Two decodes per touched leaf: commit processing already decoded the
-		// added/updated/committer LeafNodes for validation, and this decodes
-		// every non-blank leaf again purely for `signatureKey` -- plus unchanged
-		// leaves are re-decoded each epoch though their key is stable. Kept eager
-		// because the snapshot persists decoded keys (spec/snapshot.md 4.3
-		// `signature_keys`), not leaf bytes, so a future incremental build (carry
-		// the prior epoch's map forward, patch only the commit's changed leaves)
-		// is a pure in-memory change needing no snapshot-format change.
-		for (leafIndex, record) in tree.nonBlankLeaves() {
-			signatureKeys[leafIndex] =
-				try MLS.RFC9420.LeafNode(mlsEncoded: record.encoded).signatureKey
-		}
-		let store = try MessageSecrets(
-			groupContext: context,
-			// Held zeroizing for the epoch's life: `senderDataSecret` seeds
-			// every message's sender-data key, so it is retained the whole
-			// epoch, not consumed in-flight.
-			senderDataSecret: SecretBytes(bytes: senderDataSecret),
-			signatureKeys: signatureKeys,
-			tree: MLS.SecretTree.ConsumingSecretTree(
-				encryptionSecret: encryptionSecret, leafCount: tree.leafCount))
-		// draft-ietf-mls-extensions-08 §4.4: build this epoch's Exporter Tree from
-		// application_export_secret and hold the *consuming tree* — never the raw
-		// root. The first export splits and deletes the root, and each export
-		// deletes its component's root-to-leaf path (RFC 9420 §9.2, which §4.4
-		// invokes); retaining the root would re-derive consumed components and
-		// defeat forward secrecy. Matches the deployed fork, which holds
-		// `ExporterTree(SecretTree)`, not the root.
-		let exporter = try MLS.Extensions.ExporterTree(
-			applicationExportSecret: applicationExportSecret)
-		return (store, exporter)
+		try MLS.GroupEngine.Core<MLS.RFC9420.EngineProjection>.makeEpochMessageState(
+			context: context, senderDataSecret: senderDataSecret,
+			encryptionSecret: encryptionSecret,
+			applicationExportSecret: applicationExportSecret, tree: tree)
 	}
 
 	/// Install the new epoch's message state into `self` and prune to the
@@ -105,17 +77,10 @@ extension MLS.RFC9420.Group {
 		tree: MLS.RFC9420.RatchetTree,
 		_ provider: any MLS.CipherSuiteProvider
 	) throws {
-		let (store, exporter) = try Self.makeEpochMessageState(
+		try core.state.installMessageSecrets(
 			context: context, senderDataSecret: senderDataSecret,
 			encryptionSecret: encryptionSecret,
-			applicationExportSecret: applicationExportSecret, tree: tree, provider)
-		messageSecrets[context.epoch] = store
-		let depth = UInt64(retention.messageSecretsDepth)
-		let floor = context.epoch >= depth ? context.epoch - depth : 0
-		messageSecrets = messageSecrets.filter { $0.key >= floor }
-		// Single-epoch (past epochs' seeds aren't retained), so this drops any
-		// prior epoch's tree.
-		exporterTrees = [context.epoch: exporter]
+			applicationExportSecret: applicationExportSecret, tree: tree)
 	}
 
 	/// Key/nonce for `(leaf, generation, kind)` in `epoch`, plus the

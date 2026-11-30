@@ -2,6 +2,7 @@ import Foundation
 import MLSCodec
 import MLSCrypto
 import MLSExtensions
+import MLSSecretTree
 import MLSTreeKEM
 import MLSTreeMath
 import MLSVocabulary
@@ -62,7 +63,10 @@ extension MLS.GroupEngine {
 		/// Drops message secrets older than `retention.messageSecretsDepth`
 		/// epochs behind `currentEpoch`, saturating at epoch 0.
 		package mutating func pruneMessageSecrets(currentEpoch: UInt64) {
-			fatalError("unimplemented")
+			// Saturating: at epochs below the depth, everything survives.
+			let depth = UInt64(max(0, retention.messageSecretsDepth))
+			let floor = currentEpoch >= depth ? currentEpoch - depth : 0
+			messageSecrets = messageSecrets.filter { $0.key >= floor }
 		}
 
 		/// Builds, without installing, an epoch's message-secret store and
@@ -76,7 +80,26 @@ extension MLS.GroupEngine {
 			applicationExportSecret: some ContiguousBytes,
 			tree: MLS.TreeKEM.RatchetTree<P.Slot>
 		) throws -> (store: MessageSecrets, exporter: MLS.Extensions.ExporterTree) {
-			fatalError("unimplemented")
+			var signatureKeys: [MLS.LeafIndex: MLS.SignaturePublicKey] = [:]
+			for (leafIndex, record) in tree.nonBlankLeaves() {
+				signatureKeys[leafIndex] = try P.view(decoding: record).signatureKey
+			}
+			let store = try MessageSecrets(
+				groupContext: context,
+				// Held zeroizing for the epoch's life: `senderDataSecret` seeds
+				// every message's sender-data key, so it is retained the whole
+				// epoch, not consumed in-flight.
+				senderDataSecret: SecretBytes(bytes: senderDataSecret),
+				signatureKeys: signatureKeys,
+				tree: MLS.SecretTree.ConsumingSecretTree(
+					encryptionSecret: encryptionSecret,
+					leafCount: tree.leafCount))
+			// draft-ietf-mls-extensions-08 §4.4: build this epoch's consuming
+			// Exporter Tree from `application_export_secret` rather than
+			// retaining the raw root (RFC 9420 §9.2 forward secrecy).
+			let exporter = try MLS.Extensions.ExporterTree(
+				applicationExportSecret: applicationExportSecret)
+			return (store, exporter)
 		}
 
 		/// Installs an epoch's message state, prunes message secrets to the
@@ -88,7 +111,15 @@ extension MLS.GroupEngine {
 			applicationExportSecret: some ContiguousBytes,
 			tree: MLS.TreeKEM.RatchetTree<P.Slot>
 		) throws {
-			fatalError("unimplemented")
+			let (store, exporter) = try Self.makeEpochMessageState(
+				context: context, senderDataSecret: senderDataSecret,
+				encryptionSecret: encryptionSecret,
+				applicationExportSecret: applicationExportSecret, tree: tree)
+			messageSecrets[context.epoch] = store
+			pruneMessageSecrets(currentEpoch: context.epoch)
+			// Single-epoch (past epochs' seeds aren't retained), so this drops any
+			// prior epoch's tree.
+			exporterTrees = [context.epoch: exporter]
 		}
 	}
 }
