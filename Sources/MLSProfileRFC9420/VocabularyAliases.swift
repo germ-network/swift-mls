@@ -15,6 +15,7 @@ extension MLS.RFC9420 {
 	public typealias GroupError = MLS.GroupError
 	public typealias GroupContext = MLS.GroupContext
 	public typealias LeafNodeSource = MLS.LeafNodeSource
+	public typealias GroupSecrets = MLS.GroupSecrets
 	public typealias PSKType = MLS.PSKType
 	public typealias ResumptionPSKUsage = MLS.ResumptionPSKUsage
 	public typealias ResumptionPSK = MLS.ResumptionPSK
