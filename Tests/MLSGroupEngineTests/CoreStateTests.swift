@@ -205,14 +205,6 @@ import Testing
 			applicationExportSecret: Data(repeating: 0x77, count: 32), tree: newTree)
 		#expect(Set(core.messageSecrets.keys) == [6])
 
-		// Negative depth assigned after init clamps to 0 rather than trapping.
-		core.retention.messageSecretsDepth = -1
-		try core.installMessageSecrets(
-			context: makeContext(epoch: 7), senderDataSecret: newSenderData,
-			encryptionSecret: Data(repeating: 0x66, count: 32),
-			applicationExportSecret: Data(repeating: 0x77, count: 32), tree: newTree)
-		#expect(Set(core.messageSecrets.keys) == [7])
-
 		// Below depth, pruning saturates at 0 and keeps every epoch.
 		var shallow = try makeCore(
 			epoch: 2, retention: MLS.RetentionPolicy(messageSecretsDepth: 5),

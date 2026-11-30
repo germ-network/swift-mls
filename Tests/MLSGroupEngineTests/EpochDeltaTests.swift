@@ -170,6 +170,14 @@ import Testing
 				removedMemberships: leaf)
 			_ = try delta.apply(onto: core, memberships: memberships)
 		}
+
+		// When both base context and memberships mismatch, staleBase wins.
+		#expect(throws: MLS.GroupError.staleBase) {
+			let delta = try makeDelta(
+				base: makeContext(epoch: 1),
+				baseMemberships: [MLS.LeafIndex(value: 9)])
+			_ = try delta.apply(onto: core, memberships: memberships)
+		}
 	}
 
 	/// A delta applies only onto exactly its base membership leaves.

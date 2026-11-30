@@ -18,7 +18,7 @@ extension MLS.GroupEngine {
 		package var interimTranscriptHash: Data
 		package var epoch: MLS.EpochSecrets
 
-		package var retention: MLS.RetentionPolicy = MLS.RetentionPolicy() {
+		package var retention: MLS.RetentionPolicy {
 			didSet { pruneResumptionPsks(currentEpoch: context.epoch) }
 		}
 
@@ -28,10 +28,10 @@ extension MLS.GroupEngine {
 
 		/// Keyed by epoch; holds no epoch below `retention.messageSecretsDepth`
 		/// behind the current one.
-		package var messageSecrets: [UInt64: MessageSecrets] = [:]
+		package var messageSecrets: [UInt64: MessageSecrets]
 
 		/// The current epoch's consuming exporter tree only.
-		package var exporterTrees: [UInt64: MLS.Extensions.ExporterTree] = [:]
+		package var exporterTrees: [UInt64: MLS.Extensions.ExporterTree]
 
 		package init(
 			context: MLS.GroupContext, tree: MLS.TreeKEM.RatchetTree<P.Slot>,
@@ -55,7 +55,7 @@ extension MLS.GroupEngine {
 		/// epochs behind `currentEpoch`, saturating at epoch 0.
 		package mutating func pruneResumptionPsks(currentEpoch: UInt64) {
 			// Saturating: at epochs below the depth, everything survives.
-			let depth = UInt64(max(0, retention.resumptionPskDepth))
+			let depth = UInt64(retention.resumptionPskDepth)
 			let floor = currentEpoch >= depth ? currentEpoch - depth : 0
 			resumptionPsks = resumptionPsks.filter { $0.key >= floor }
 		}
@@ -64,7 +64,7 @@ extension MLS.GroupEngine {
 		/// epochs behind `currentEpoch`, saturating at epoch 0.
 		package mutating func pruneMessageSecrets(currentEpoch: UInt64) {
 			// Saturating: at epochs below the depth, everything survives.
-			let depth = UInt64(max(0, retention.messageSecretsDepth))
+			let depth = UInt64(retention.messageSecretsDepth)
 			let floor = currentEpoch >= depth ? currentEpoch - depth : 0
 			messageSecrets = messageSecrets.filter { $0.key >= floor }
 		}
