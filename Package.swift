@@ -75,6 +75,14 @@ let package = Package(
         ),
         .target(name: "MLSTreeMath", dependencies: ["MLSCodec"]),
         .target(
+            // RFC 9420 vocabulary that more than one profile uses unchanged
+            // (SlimMLS replaces a Credential's position with a reference but
+            // keeps the Credential itself). No library product: each profile
+            // re-exports what it uses under its own namespace via typealias.
+            name: "MLSVocabulary",
+            dependencies: ["MLSCodec"]
+        ),
+        .target(
             // RFC 9420 §9's deletion-schedule secret tree as a generic
             // mechanism (ConsumingSecretTree + splitTreeNode). Homed below both
             // MLSKeySchedule (its message secret tree) and MLSExtensions (its
@@ -143,9 +151,20 @@ let package = Package(
             name: "MLSProfileRFC9420",
             dependencies: [
                 "MLSCodec", "MLSCrypto", "MLSTreeMath", "MLSFraming", "MLSTreeKEM",
-                "MLSKeySchedule", "MLSExtensions", "MLSSecretTree",
+                "MLSKeySchedule", "MLSExtensions", "MLSSecretTree", "MLSVocabulary",
                 .product(name: "SecretBytes", package: "swift-secret-bytes"),
             ]
+        ),
+        .target(
+            // SlimMLS (draft-robert-mls-slim, tracking -01): references, the
+            // large-object carrier and the resolver. Depends on NEITHER
+            // MLSProfileRFC9420 NOR MLSFraming: refs are RefHash over the
+            // shared MLSCrypto and MLSVocabulary types, so the Slim profile
+            // shares RFC 9420 vocabulary only through components below both
+            // profiles. No library product yet -- the profile is incomplete
+            // and its draft code points will churn.
+            name: "MLSProfileSlim",
+            dependencies: ["MLSCodec", "MLSCrypto", "MLSVocabulary"]
         ),
         .target(
             // draft-ietf-mls-combiner-02's generic APQ combiner: the {classical,
@@ -252,6 +271,13 @@ let package = Package(
                 "MLSExtensions", "MLSSecretTree", "MLSVectorSupport",
                 .product(name: "SecretBytes", package: "swift-secret-bytes"),
             ]
+        ),
+        .testTarget(
+            // Deliberately does not link MLSProfileRFC9420: the Slim profile
+            // must stand without it, and a test target that linked it would
+            // hide an accidental dependency.
+            name: "MLSProfileSlimTests",
+            dependencies: ["MLSProfileSlim", "MLSCodec", "MLSCrypto", "MLSVocabulary"]
         ),
         .testTarget(
             name: "MLSCombinerTests",
