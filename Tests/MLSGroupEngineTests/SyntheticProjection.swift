@@ -194,11 +194,20 @@ let syntheticGroupID = Data("group".utf8)
 
 func syntheticLeaf(
 	_ key: String, sigKey: String? = nil, at index: UInt32 = 0,
-	credential: MLS.Credential = .basic(identity: Data("id".utf8))
+	credential: MLS.Credential = .basic(identity: Data("id".utf8)),
+	capabilityProposals: [MLS.ProposalType] = [],
+	capabilityExtensions: [MLS.ExtensionType] = [],
+	credentials: [MLS.CredentialType] = [ownCredential],
+	source: MLS.LeafNodeSource = .keyPackage(MLS.Lifetime(notBefore: 0, notAfter: .max)),
+	signedGroupID: Data = syntheticGroupID, signedLeafIndex: UInt32? = nil
 ) -> SyntheticLeaf {
 	SyntheticLeaf(
-		view: syntheticView(key: key, sigKey: sigKey, credential: credential),
-		signedGroupID: syntheticGroupID, signedLeafIndex: MLS.LeafIndex(value: index))
+		view: syntheticView(
+			key: key, sigKey: sigKey, credential: credential, credentials: credentials,
+			capabilityExtensions: capabilityExtensions,
+			capabilityProposals: capabilityProposals, source: source),
+		signedGroupID: signedGroupID,
+		signedLeafIndex: MLS.LeafIndex(value: signedLeafIndex ?? index))
 }
 
 func syntheticKeyPackage(_ leaf: SyntheticLeaf) -> SyntheticKeyPackage {
