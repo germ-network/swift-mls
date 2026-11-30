@@ -734,10 +734,10 @@ extension MLS.RFC9420.Group {
 
 		var groupInfoExtensions: [MLS.RFC9420.Extension] = []
 		if includeRatchetTreeExtension {
-			var writer = MLS.Writer()
-			try writer.encodeVector(newTree.nodes)
 			groupInfoExtensions.append(
-				.init(type: .init(.ratchetTree), data: Data(writer.bytes)))
+				.init(
+					type: .init(.ratchetTree),
+					data: try newTree.encodedRatchetTree()))
 		}
 		var groupInfo = MLS.RFC9420.GroupInfo(
 			groupContext: newContext, extensions: groupInfoExtensions,

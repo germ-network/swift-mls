@@ -296,12 +296,19 @@ extension MLS.RFC9420 {
 		// provisional, not group state until `apply(onto:)`. Both are public wire
 		// data the committer transmits anyway (the `ratchet_tree` extension /
 		// GroupInfo). `newContext` is inspectable before adopting — the strongest
-		// form of the "inspect before apply" seam the effects begin; `newTree` is
-		// package-access, for the harness and tests. The rest of
+		// form of the "inspect before apply" seam the effects begin; the tree is
+		// exposed as its encoding, `encodedRatchetTree()`. The rest of
 		// the delta (epoch secrets, installed keys, message store, exporter tree,
 		// resumption PSK) is secret and stays internal.
 		public let newContext: GroupContext
 		package let newTree: MLS.RFC9420.RatchetTree
+
+		/// The TLS-encoded `optional<Node> ratchet_tree<V>` of the tree this
+		/// commit will install, for delivery out of band: pass it to
+		/// `Group.joining(_:welcome:credentials:externalTree:psk:)`.
+		public func encodedRatchetTree() throws -> Data {
+			try newTree.encodedRatchetTree()
+		}
 		let newEpoch: Group.EpochSecrets
 		/// The new-epoch HPKE secret keys **per local membership**, keyed by that
 		/// membership's leaf index (slice 4a). Each membership decaps the commit's

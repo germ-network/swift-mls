@@ -473,9 +473,7 @@
 			if request.externalTree {
 				// The tree this commit will install, delivered out of band — the
 				// delta's provisional ratchet tree, read without consuming the pending.
-				var writer = MLS.Writer()
-				try writer.encodeVector(pending.newTree.nodes)
-				r.ratchetTree = Data(writer.bytes)
+				r.ratchetTree = try pending.encodedRatchetTree()
 			}
 			state.pendingCommit.pending = .some(pending)
 			entries[request.stateID] = .group(state)

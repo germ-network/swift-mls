@@ -87,6 +87,31 @@ struct PendingJoinTests {
 		#expect(data == Data("hi bob".utf8))
 	}
 
+	@Test("a commit's encodedRatchetTree lets a joiner join without the extension")
+	func encodedRatchetTreeJoinsOutOfBand() throws {
+		let provider = Self.provider
+		let alice = try SelfInteropTests.member("alice")
+		let bob = try SelfInteropTests.member("bob")
+		let groupA = try SelfInteropTests.createGroup(alice)
+		let commit = try groupA.committing(
+			provider, proposals: [.proposal(.add(bob.keyPackage))],
+			signingKey: alice.signingKey, randomness: .generate(provider),
+			lifetimeCheck: .unchecked, includeRatchetTreeExtension: false,
+			framing: .publicMessage)
+		let welcome = try #require(commit.output.welcome as MLS.RFC9420.Welcome?)
+		let tree = try commit.output.pending.encodedRatchetTree()
+
+		#expect(throws: MLS.RFC9420.GroupError.missingRatchetTree) {
+			_ = try MLS.RFC9420.Group.joining(
+				provider, welcome: welcome, credentials: bob.joinCredentials,
+				psk: { _ in nil })
+		}
+		let joined = try MLS.RFC9420.Group.joining(
+			provider, welcome: welcome, credentials: bob.joinCredentials,
+			externalTree: tree, psk: { _ in nil })
+		#expect(joined.myLeafIndex == MLS.LeafIndex(value: 1))
+	}
+
 	@Test("the eager join shim equals joining then apply")
 	func joinShimEqualsJoiningThenApply() throws {
 		let provider = Self.provider

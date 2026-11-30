@@ -81,6 +81,13 @@ extension MLS.TreeKEM.RatchetTree where Slot == MLS.HpkePublicKey {
 	/// emitting `0..<serializedNodeCount` drops the padding, so the bytes match
 	/// what a well-formed peer sent (RFC 9420 §12.4.3.3, the byte-exact
 	/// `tree_after` gate).
+	/// The TLS-encoded `optional<Node> ratchet_tree<V>`.
+	package func encodedRatchetTree() throws -> Data {
+		var writer = MLS.Writer()
+		try writer.encodeVector(try nodes)
+		return Data(writer.bytes)
+	}
+
 	package var nodes: [MLS.RFC9420.Node?] {
 		get throws {
 			try (0..<serializedNodeCount).map { i in

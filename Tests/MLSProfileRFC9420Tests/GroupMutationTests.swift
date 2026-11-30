@@ -21,9 +21,8 @@ struct GroupMutationTests {
 	static let provider = SwiftCryptoProvider()
 
 	static func encodeTree(_ nodes: [MLS.RFC9420.Node?]) throws -> Data {
-		var writer = MLS.Writer()
-		try writer.encodeVector(nodes)
-		return Data(writer.bytes)
+		let tree = try MLS.RFC9420.RatchetTree(nodes)
+		return try tree.encodedRatchetTree()
 	}
 
 	struct Scenario {
