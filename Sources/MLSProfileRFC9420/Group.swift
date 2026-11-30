@@ -51,7 +51,7 @@ extension MLS.RFC9420 {
 			get { core.context }
 			set { core.context = newValue }
 		}
-		public internal(set) var tree: MLS.RFC9420.RatchetTree {
+		package internal(set) var tree: MLS.RFC9420.RatchetTree {
 			get { core.tree }
 			set { core.tree = newValue }
 		}
@@ -262,7 +262,9 @@ extension MLS.RFC9420.Group {
 	/// signature can be checked at all). Each step below names the RFC
 	/// bullet it corresponds to.
 	///
-	/// `externalTree` is the out-of-band ratchet tree; preferred over the
+	/// `externalTree` is the out-of-band TLS-encoded `ratchet_tree`, decoded
+	/// strictly (no trailing bytes; empty bytes are a malformed tree, not an
+	/// absent one); preferred over the
 	/// `ratchet_tree` extension when both are present, an error when
 	/// neither is.
 	///
@@ -289,7 +291,7 @@ extension MLS.RFC9420.Group {
 		_ provider: any MLS.CipherSuiteProvider,
 		welcome: MLS.RFC9420.Welcome,
 		credentials: JoinerCredentials,
-		externalTree: [MLS.RFC9420.Node?]? = nil,
+		externalTree: Data? = nil,
 		psk: (MLS.RFC9420.PreSharedKeyIdentifier) throws -> SecretBytes?
 	) throws -> MLS.RFC9420.PendingJoin {
 		// bullet 1
@@ -352,7 +354,7 @@ extension MLS.RFC9420.Group {
 		// tree decode, ahead of the RFC's own ordering (see doc comment)
 		let nodes: [MLS.RFC9420.Node?]
 		if let externalTree {
-			nodes = externalTree
+			nodes = try MLS.RFC9420.decodeRatchetTree(externalTree)
 		} else if let extensionTree = try groupInfo.ratchetTreeExtension() {
 			nodes = extensionTree
 		} else {

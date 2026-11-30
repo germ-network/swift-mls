@@ -22,7 +22,7 @@ extension MLS.TreeKEM.RatchetTree {
 	/// tree hash `GroupContext.tree_hash` carries (`nil`, no filtering).
 	/// The byte layout lives only in `leafHash` and `parentNodeHash`, which
 	/// this and the memoised traversal in `validateParentHashChain` share.
-	public func treeHash(
+	package func treeHash(
 		at index: UInt32, filteredUnmergedLeaves: Set<MLS.LeafIndex>? = nil,
 		_ provider: any MLS.CipherSuiteProvider
 	) throws -> Data {
@@ -74,7 +74,7 @@ extension MLS.TreeKEM.RatchetTree {
 	}
 
 	/// The whole tree's hash — `GroupContext.tree_hash`'s value.
-	public func treeHash(_ provider: any MLS.CipherSuiteProvider) throws -> Data {
+	package func treeHash(_ provider: any MLS.CipherSuiteProvider) throws -> Data {
 		try treeHash(at: MLS.TreeMath.root(leafCount: leafCount), provider)
 	}
 }

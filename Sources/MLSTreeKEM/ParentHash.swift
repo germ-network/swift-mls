@@ -36,7 +36,7 @@ extension MLS.TreeKEM.RatchetTree {
 	/// is nothing stale for `original_sibling_tree_hash` to filter out —
 	/// this is the *build* direction; filtering only matters when
 	/// *validating* an existing chain, in `validateParentHashChain` below.
-	public mutating func parentHashForLeaf(
+	package mutating func parentHashForLeaf(
 		_ leafIndex: MLS.LeafIndex, _ provider: any MLS.CipherSuiteProvider
 	) throws -> Data {
 		var hash = Data()
@@ -81,7 +81,7 @@ extension MLS.TreeKEM.RatchetTree {
 	/// invalid `unmerged_leaves` list is rejected before any hash is computed,
 	/// and the filtered subtree hashes below can rely on every list being
 	/// ascending and naming only leaves under its own parent.
-	public func validateParentHashChain(_ provider: any MLS.CipherSuiteProvider) throws {
+	package func validateParentHashChain(_ provider: any MLS.CipherSuiteProvider) throws {
 		try validateUnmergedLeaves()
 		var toValidate = Set<UInt32>()
 		for i in stride(from: UInt32(1), to: serializedNodeCount, by: 2) {

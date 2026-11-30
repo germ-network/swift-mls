@@ -53,7 +53,7 @@ extension MLS.TreeKEM.RatchetTree {
 	/// position lookup below is computed identically, so an inconsistent
 	/// `excluding` fails structurally (`wrongCiphertextCount` or
 	/// `notAMember`) rather than producing a wrong secret.
-	public func decapCommitPath(
+	package func decapCommitPath(
 		heldSecretKeys: [UInt32: MLS.HpkeSecretKey], sender: MLS.LeafIndex,
 		pathNodes: [MLS.TreeKEM.PathNode<Slot>], groupContext: Data,
 		excluding: Set<MLS.LeafIndex> = [],

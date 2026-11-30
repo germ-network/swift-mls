@@ -15,12 +15,12 @@ extension MLS.TreeKEM {
 	/// its own encoder either way, and a second one in the profile would
 	/// be a byte-exactness hazard against this one. `MLSProfileRFC9420`
 	/// aliases it at its own slot type so callers there never notice.
-	public struct ParentNode<Slot: NodeKeySlot>: Sendable, Equatable, MLSCodable {
-		public var encryptionKey: Slot
-		public var parentHash: Data
-		public var unmergedLeaves: [MLS.LeafIndex]
+	package struct ParentNode<Slot: NodeKeySlot>: Sendable, Equatable, MLSCodable {
+		package var encryptionKey: Slot
+		package var parentHash: Data
+		package var unmergedLeaves: [MLS.LeafIndex]
 
-		public init(
+		package init(
 			encryptionKey: Slot, parentHash: Data,
 			unmergedLeaves: [MLS.LeafIndex]
 		) {
@@ -29,13 +29,13 @@ extension MLS.TreeKEM {
 			self.unmergedLeaves = unmergedLeaves
 		}
 
-		public func encode(to writer: inout MLS.Writer) throws {
+		package func encode(to writer: inout MLS.Writer) throws {
 			try encryptionKey.encode(to: &writer)
 			try writer.writeOpaque(parentHash)
 			try writer.encodeVector(unmergedLeaves)
 		}
 
-		public init(from reader: inout MLS.Reader) throws {
+		package init(from reader: inout MLS.Reader) throws {
 			encryptionKey = try Slot(from: &reader)
 			parentHash = Data(try reader.readOpaque())
 			unmergedLeaves = try reader.decodeVector()

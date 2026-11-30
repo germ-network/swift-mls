@@ -2,7 +2,7 @@ import MLSCodec
 import MLSTreeKEM
 
 extension MLS.RFC9420.UpdatePathNode {
-	public var pathNode: MLS.RFC9420.PathNode {
+	package var pathNode: MLS.RFC9420.PathNode {
 		.init(encryptionKey: encryptionKey, encryptedPathSecrets: encryptedPathSecret)
 	}
 }

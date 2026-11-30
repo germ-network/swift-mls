@@ -8,7 +8,7 @@ extension MLS.TreeKEM {
 	/// key itself, so the tree never holds a value that can be sealed to:
 	/// a real key enters only through `finishCommitPath`'s lookup, and is
 	/// used only after `commitment(to:)` of it equals the slot.
-	public protocol NodeKeySlot: MLSCodable, Hashable, Sendable {
+	package protocol NodeKeySlot: MLSCodable, Hashable, Sendable {
 		static func commitment(
 			to key: MLS.HpkePublicKey, _ provider: any MLS.CipherSuiteProvider
 		) throws -> Self
@@ -17,7 +17,7 @@ extension MLS.TreeKEM {
 
 /// RFC 9420 commits to a node key by the key itself.
 extension MLS.HpkePublicKey: MLS.TreeKEM.NodeKeySlot {
-	public static func commitment(
+	package static func commitment(
 		to key: MLS.HpkePublicKey, _ provider: any MLS.CipherSuiteProvider
 	) throws -> MLS.HpkePublicKey {
 		key

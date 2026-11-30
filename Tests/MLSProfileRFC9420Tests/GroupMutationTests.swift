@@ -20,12 +20,21 @@ import Testing
 struct GroupMutationTests {
 	static let provider = SwiftCryptoProvider()
 
+	static func encodeTree(_ nodes: [MLS.RFC9420.Node?]) throws -> Data {
+		var writer = MLS.Writer()
+		try writer.encodeVector(nodes)
+		return Data(writer.bytes)
+	}
+
 	struct Scenario {
 		var provider: any MLS.CipherSuiteProvider
 		var keyPackage: MLS.RFC9420.KeyPackage
 		var welcome: MLS.RFC9420.Welcome
 		var credentials: MLS.RFC9420.Group.JoinerCredentials
-		var externalTree: [MLS.RFC9420.Node?]
+		var externalTree: Data
+		var externalNodes: [MLS.RFC9420.Node?] {
+			get throws { try MLS.RFC9420.decodeRatchetTree(externalTree) }
+		}
 		var groupInfo: MLS.RFC9420.GroupInfo
 	}
 
@@ -55,9 +64,7 @@ struct GroupMutationTests {
 		}
 		try welcomeReader.finish()
 
-		var treeReader = MLS.Reader(try #require(record.ratchetTree).bytes)
-		let externalTree: [MLS.RFC9420.Node?] = try treeReader.decodeVector()
-		try treeReader.finish()
+		let externalTree = try #require(record.ratchetTree).bytes
 
 		let credentials = try MLS.RFC9420.Group.JoinerCredentials(
 			keyPackage: keyPackage,
@@ -176,6 +183,19 @@ struct GroupMutationTests {
 			externalTree: scenario.externalTree, psk: { _ in nil })
 	}
 
+	@Test("a malformed external tree (trailing bytes, or empty) is rejected inside joining")
+	func malformedExternalTreeRejected() throws {
+		let scenario = try Self.buildScenario()
+		for bytes in [scenario.externalTree + Data([0]), Data()] {
+			#expect(throws: (any Error).self) {
+				_ = try MLS.RFC9420.Group.join(
+					scenario.provider, welcome: scenario.welcome,
+					credentials: scenario.credentials,
+					externalTree: bytes, psk: { _ in nil })
+			}
+		}
+	}
+
 	/// S1: a `Welcome.secrets` entry that doesn't match our own
 	/// `KeyPackageRef` must fail with `noMatchingWelcomeSecret`, not
 	/// surface as an HPKE decrypt failure further down.
@@ -246,7 +266,7 @@ struct GroupMutationTests {
 	func blankSignerLeafRejected() throws {
 		let scenario = try Self.buildScenario()
 
-		var mutatedNodes = scenario.externalTree
+		var mutatedNodes = try scenario.externalNodes
 		mutatedNodes[2 * Int(scenario.groupInfo.signer.value)] = nil
 		let mutatedTree = try MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>(mutatedNodes)
 
@@ -258,7 +278,7 @@ struct GroupMutationTests {
 			_ = try MLS.RFC9420.Group.join(
 				scenario.provider, welcome: welcome,
 				credentials: scenario.credentials,
-				externalTree: mutatedNodes, psk: { _ in nil })
+				externalTree: try Self.encodeTree(mutatedNodes), psk: { _ in nil })
 		}
 	}
 
@@ -382,7 +402,7 @@ struct GroupMutationTests {
 	@Test("S7: tree hash mismatch reports treeHashMismatch, not a different tree error")
 	func treeHashMismatch() throws {
 		let scenario = try Self.buildScenario()
-		var tree = scenario.externalTree
+		var tree = try scenario.externalNodes
 		// Flip a byte inside the first non-blank leaf's encoded LeafNode --
 		// changes its content (and therefore the tree hash) without
 		// touching node kind/parity, so this can't accidentally trip a
@@ -404,7 +424,7 @@ struct GroupMutationTests {
 			_ = try MLS.RFC9420.Group.join(
 				scenario.provider, welcome: scenario.welcome,
 				credentials: scenario.credentials,
-				externalTree: tree, psk: { _ in nil })
+				externalTree: try Self.encodeTree(tree), psk: { _ in nil })
 		}
 	}
 

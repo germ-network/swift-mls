@@ -21,16 +21,16 @@ extension MLS.TreeKEM {
 	/// through `init(_:)`, so a profile builds exactly one of these per
 	/// leaf, always from its own already-signed `LeafNode`'s three
 	/// matching fields.
-	public struct LeafRecord<Slot: NodeKeySlot>: Sendable, Equatable {
-		public let encryptionKey: Slot
+	package struct LeafRecord<Slot: NodeKeySlot>: Sendable, Equatable {
+		package let encryptionKey: Slot
 		/// nil iff the leaf's `leaf_node_source != commit` — a leaf that
 		/// didn't just author a path has nothing to check its parent hash
 		/// against yet.
-		public let parentHash: Data?
+		package let parentHash: Data?
 		/// The profile's encoded `LeafNode`, byte-for-byte.
-		public let encoded: Data
+		package let encoded: Data
 
-		public init(encryptionKey: Slot, parentHash: Data?, encoded: Data) {
+		package init(encryptionKey: Slot, parentHash: Data?, encoded: Data) {
 			self.encryptionKey = encryptionKey
 			self.parentHash = parentHash
 			self.encoded = encoded
@@ -45,7 +45,7 @@ extension MLS.TreeKEM {
 	/// `indirect` so that an optional node is one word wide: a node array
 	/// then costs one word per slot, blank or not; each non-blank node lives in
 	/// its own heap box.
-	public indirect enum TreeNode<Slot: NodeKeySlot>: Sendable, Equatable {
+	package indirect enum TreeNode<Slot: NodeKeySlot>: Sendable, Equatable {
 		case leaf(LeafRecord<Slot>)
 		case parent(ParentNode<Slot>)
 	}

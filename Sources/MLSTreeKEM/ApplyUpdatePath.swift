@@ -25,7 +25,7 @@ extension MLS.TreeKEM.RatchetTree {
 	/// on, independent of whether (or how) this receiver could decrypt
 	/// anything. Callers run both — order doesn't matter, neither reads
 	/// what the other wrote.
-	public mutating func applyUpdatePath(
+	package mutating func applyUpdatePath(
 		sender: MLS.LeafIndex, leaf: MLS.TreeKEM.LeafRecord<Slot>,
 		pathNodes: [MLS.TreeKEM.PathNode<Slot>], _ provider: any MLS.CipherSuiteProvider
 	) throws {

@@ -14,7 +14,7 @@ extension MLS.TreeKEM.RatchetTree {
 	/// its node ordering — resolution order isn't cosmetic, it's what a
 	/// sender's copath-resolution encryption and a receiver's ciphertext-
 	/// position lookup both have to agree on.
-	public func resolution(of index: UInt32) -> [UInt32] {
+	package func resolution(of index: UInt32) -> [UInt32] {
 		var stack = [index]
 		var result: [UInt32] = []
 		while let current = stack.popLast() {
@@ -39,7 +39,7 @@ extension MLS.TreeKEM.RatchetTree {
 	/// direct-path entry is omitted from the wire `UpdatePath` entirely
 	/// (§7.6), since encrypting a path secret to zero recipients has
 	/// nothing to encrypt to.
-	public func filteredDirectPath(from leafIndex: MLS.LeafIndex) throws -> [Bool] {
+	package func filteredDirectPath(from leafIndex: MLS.LeafIndex) throws -> [Bool] {
 		MLS.TreeMath.directPath(from: 2 * leafIndex.value, leafCount: leafCount)
 			.map { resolution(of: $0.sibling).isEmpty }
 	}

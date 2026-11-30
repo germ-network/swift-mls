@@ -30,7 +30,7 @@ extension MLS.TreeKEM.RatchetTree where Slot == MLS.HpkePublicKey {
 	/// never re-derive it by content matching, which is only sound while
 	/// leaves are unique and the uniqueness sweep runs later.
 	@discardableResult
-	public mutating func apply(_ proposal: MLS.RFC9420.Proposal, sender: MLS.LeafIndex)
+	package mutating func apply(_ proposal: MLS.RFC9420.Proposal, sender: MLS.LeafIndex)
 		throws -> MLS.LeafIndex?
 	{
 		var addedIndex: MLS.LeafIndex?

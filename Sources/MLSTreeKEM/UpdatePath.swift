@@ -10,14 +10,14 @@ extension MLS.TreeKEM {
 	/// in the profile keeps encap's actual encryption step (which produces
 	/// exactly this shape) inside `MLSTreeKEM`, with no wire-format
 	/// dependency either direction.
-	public struct PathNode<Slot: NodeKeySlot>: Sendable, Equatable {
-		public var encryptionKey: Slot
+	package struct PathNode<Slot: NodeKeySlot>: Sendable, Equatable {
+		package var encryptionKey: Slot
 		/// One entry per copath-resolution position, as on the wire; nil
 		/// where the ciphertext was not delivered. Decap needs only the one
 		/// it decrypts.
-		public var encryptedPathSecrets: [MLS.HpkeCiphertext?]
+		package var encryptedPathSecrets: [MLS.HpkeCiphertext?]
 
-		public init(
+		package init(
 			encryptionKey: Slot, encryptedPathSecrets: [MLS.HpkeCiphertext?]
 		) {
 			self.encryptionKey = encryptionKey
@@ -95,7 +95,7 @@ extension MLS.TreeKEM.RatchetTree {
 	/// parameter keeps encap fully deterministic and testable — the
 	/// caller owns randomness, matching how `MLSFraming`'s `ReuseGuard`
 	/// takes bytes rather than generating them.
-	public mutating func beginCommitPath(
+	package mutating func beginCommitPath(
 		sender: MLS.LeafIndex, firstPathSecret: SecretBytes,
 		_ provider: any MLS.CipherSuiteProvider
 	) throws -> MLS.TreeKEM.CommitPathStage {
@@ -153,7 +153,7 @@ extension MLS.TreeKEM.RatchetTree {
 	/// nothing is sealed and `TreeError.unresolvedEncryptionKeys` lists all
 	/// of them: resolve those keys (dropping any cached candidate first)
 	/// and call again.
-	public func finishCommitPath(
+	package func finishCommitPath(
 		_ stage: MLS.TreeKEM.CommitPathStage, groupContext: Data,
 		excluding: Set<MLS.LeafIndex>,
 		keyFor: (_ node: UInt32, _ slot: Slot) -> MLS.HpkePublicKey?,
