@@ -63,6 +63,28 @@ struct PathStructureValidationTests {
 		}
 	}
 
+	@Test("encoding a path with an undelivered ciphertext throws its index and position")
+	func encodingMissingCiphertextThrows() throws {
+		let (_, _, wirePath) = try Self.loadRecord()
+		var nodes = wirePath.nodes.map(\.pathNode)
+		#expect(
+			try MLS.RFC9420.UpdatePath(leafNode: wirePath.leafNode, pathNodes: nodes)
+				== wirePath)
+
+		let (i, j) = try #require(
+			nodes.indices.lazy.flatMap { i in
+				nodes[i].encryptedPathSecrets.indices.map { (i, $0) }
+			}.first { $0 != $1 })
+		nodes[i].encryptedPathSecrets[j] = nil
+		#expect(
+			throws: MLS.TreeKEM.TreeError.unresolvedPathSecretCiphertext(
+				pathIndex: i, position: j)
+		) {
+			_ = try MLS.RFC9420.UpdatePath(
+				leafNode: wirePath.leafNode, pathNodes: nodes)
+		}
+	}
+
 	/// S9: dropping the last `UpdatePathNode` must be rejected — the
 	/// exact case mls-rs itself doesn't check eagerly (a short path is a
 	/// bare out-of-bounds index at the point it's used), so this is

@@ -131,52 +131,52 @@ struct CommitmentSlotHashTests {
 	}
 }
 
+/// A four-leaf tree whose leaves hold real X25519 keys, keyed by node index.
+private struct Members<Slot: MLS.TreeKEM.NodeKeySlot> {
+	var tree: MLS.TreeKEM.RatchetTree<Slot>
+	var secrets: [UInt32: MLS.HpkeSecretKey] = [:]
+	var publics: [UInt32: MLS.HpkePublicKey] = [:]
+
+	init(_ provider: RecordingProvider) throws {
+		var nodes: [MLS.TreeKEM.TreeNode<Slot>?] = []
+		for leaf in 0..<4 {
+			let node = UInt32(2 * leaf)
+			let (secret, key) = try provider.hpkeGenerateKeyPair()
+			secrets[node] = secret
+			publics[node] = key
+			nodes.append(
+				.leaf(
+					.init(
+						encryptionKey: try .commitment(
+							to: key, provider),
+						parentHash: nil,
+						encoded: Data([UInt8(leaf)]))))
+			if leaf < 3 { nodes.append(nil) }
+		}
+		tree = try .init(nodes: nodes)
+	}
+}
+
+private func commit<Slot: MLS.TreeKEM.NodeKeySlot>(
+	_ members: inout Members<Slot>, sender: UInt32, excluding: Set<MLS.LeafIndex> = [],
+	_ provider: RecordingProvider,
+	keyFor: (UInt32, Slot) -> MLS.HpkePublicKey?
+) throws -> (pathNodes: [MLS.TreeKEM.PathNode<Slot>], commitSecret: SecretBytes) {
+	let stage = try members.tree.beginCommitPath(
+		sender: .init(value: sender),
+		firstPathSecret: try SecretBytes(bytes: Data(repeating: 0x42, count: 32)),
+		provider)
+	return try members.tree.finishCommitPath(
+		stage, groupContext: Data([7]), excluding: excluding, keyFor: keyFor,
+		provider)
+}
+
 /// On suite 0x0001 an X25519 key and a SHA-256 commitment are both 32
 /// bytes, so a commitment mistaken for a key could seal without error.
 /// Sealing therefore takes a key only from the caller's lookup, and only
 /// after the key's commitment equals the recipient's slot.
 @Suite("Commitment slot: sealing resolves keys by verified lookup")
 struct CommitmentSlotSealTests {
-	/// A four-leaf tree whose leaves hold real X25519 keys, keyed by node index.
-	private struct Members<Slot: MLS.TreeKEM.NodeKeySlot> {
-		var tree: MLS.TreeKEM.RatchetTree<Slot>
-		var secrets: [UInt32: MLS.HpkeSecretKey] = [:]
-		var publics: [UInt32: MLS.HpkePublicKey] = [:]
-
-		init(_ provider: RecordingProvider) throws {
-			var nodes: [MLS.TreeKEM.TreeNode<Slot>?] = []
-			for leaf in 0..<4 {
-				let node = UInt32(2 * leaf)
-				let (secret, key) = try provider.hpkeGenerateKeyPair()
-				secrets[node] = secret
-				publics[node] = key
-				nodes.append(
-					.leaf(
-						.init(
-							encryptionKey: try .commitment(
-								to: key, provider),
-							parentHash: nil,
-							encoded: Data([UInt8(leaf)]))))
-				if leaf < 3 { nodes.append(nil) }
-			}
-			tree = try .init(nodes: nodes)
-		}
-	}
-
-	private func commit<Slot: MLS.TreeKEM.NodeKeySlot>(
-		_ members: inout Members<Slot>, sender: UInt32, excluding: Set<MLS.LeafIndex> = [],
-		_ provider: RecordingProvider,
-		keyFor: (UInt32, Slot) -> MLS.HpkePublicKey?
-	) throws -> (pathNodes: [MLS.TreeKEM.PathNode<Slot>], commitSecret: SecretBytes) {
-		let stage = try members.tree.beginCommitPath(
-			sender: .init(value: sender),
-			firstPathSecret: try SecretBytes(bytes: Data(repeating: 0x42, count: 32)),
-			provider)
-		return try members.tree.finishCommitPath(
-			stage, groupContext: Data([7]), excluding: excluding, keyFor: keyFor,
-			provider)
-	}
-
 	@Test("an unresolved copath leaf throws unresolvedEncryptionKeys and seals nothing")
 	func unresolvedCopathLeafThrowsAndNeverSeals() throws {
 		let provider = RecordingProvider()
@@ -260,7 +260,8 @@ struct CommitmentSlotSealTests {
 		#expect(pathNodes.map { $0.encryptedPathSecrets.count } == [1, 2])
 		for (level, resolution) in resolutions.enumerated() {
 			for (position, node) in resolution.enumerated() {
-				let ciphertext = pathNodes[level].encryptedPathSecrets[position]
+				let ciphertext = try #require(
+					pathNodes[level].encryptedPathSecrets[position])
 				let seal = provider.seals.entries.first {
 					$0.enc == ciphertext.kemOutput
 				}
@@ -275,20 +276,85 @@ struct CommitmentSlotSealTests {
 /// and may be delivered only the one ciphertext it decrypts.
 @Suite("Commitment slot: partial trees and single-ciphertext decap")
 struct CommitmentSlotPartialTreeTests {
-	@Test(
-		"a commitment-only tree passes the tree hash and parent-hash chain after encap and apply",
-		.disabled("contract skeleton"))
-	func refOnlyPartialTreeValidatesTreeHashAndParentHashChain() throws {}
+	private struct Commit {
+		var before: MLS.TreeKEM.RatchetTree<HashOfKeySlot>
+		var committer: MLS.TreeKEM.RatchetTree<HashOfKeySlot>
+		var members: Members<HashOfKeySlot>
+		var newLeaf: MLS.TreeKEM.LeafRecord<HashOfKeySlot>
+		var pathNodes: [MLS.TreeKEM.PathNode<HashOfKeySlot>]
+		var commitSecret: SecretBytes
+		let context = Data([7])
+	}
+
+	/// Leaf 0 commits over the four-leaf tree. Its level 0 resolution is
+	/// node 2; level 1's is nodes 4 and 6.
+	private func committed(_ provider: RecordingProvider) throws -> Commit {
+		var members = try Members<HashOfKeySlot>(provider)
+		let before = members.tree
+		let publics = members.publics
+		let stage = try members.tree.beginCommitPath(
+			sender: .init(value: 0),
+			firstPathSecret: try SecretBytes(bytes: Data(repeating: 0x42, count: 32)),
+			provider)
+		let (_, newKey) = try provider.hpkeGenerateKeyPair()
+		let newLeaf = MLS.TreeKEM.LeafRecord<HashOfKeySlot>(
+			encryptionKey: try .commitment(to: newKey, provider),
+			parentHash: stage.leafParentHash, encoded: Data([0xF0]))
+		try members.tree.setLeaf(.init(value: 0), to: newLeaf)
+		let (pathNodes, commitSecret) = try members.tree.finishCommitPath(
+			stage, groupContext: Data([7]), excluding: [],
+			keyFor: { node, _ in publics[node] },
+			provider)
+		return Commit(
+			before: before, committer: members.tree, members: members, newLeaf: newLeaf,
+			pathNodes: pathNodes, commitSecret: commitSecret)
+	}
 
 	@Test(
-		"decap succeeds given only the one needed ciphertext and no path public keys",
-		.disabled("contract skeleton"))
-	func decapWithOneCiphertextAndNoPathPublicKeys() throws {}
+		"a commitment-only tree passes the tree hash and parent-hash chain after encap and apply"
+	)
+	func refOnlyPartialTreeValidatesTreeHashAndParentHashChain() throws {
+		let provider = RecordingProvider()
+		let commit = try committed(provider)
+		var receiver = commit.before
+		try receiver.applyUpdatePath(
+			sender: .init(value: 0), leaf: commit.newLeaf, pathNodes: commit.pathNodes,
+			provider)
+		#expect(try receiver.treeHash(provider) == commit.committer.treeHash(provider))
+		try receiver.validateParentHashChain(provider)
+		try commit.committer.validateParentHashChain(provider)
+	}
 
-	@Test(
-		"a missing needed ciphertext throws unresolvedPathSecretCiphertext",
-		.disabled("contract skeleton"))
-	func missingNeededCiphertextThrowsUnresolved() throws {}
+	@Test("decap succeeds given only the one needed ciphertext and no path public keys")
+	func decapWithOneCiphertextAndNoPathPublicKeys() throws {
+		let provider = RecordingProvider()
+		let commit = try committed(provider)
+		// Node 6 decrypts position 1 of level 1; everything else is withheld.
+		var pathNodes = commit.pathNodes
+		pathNodes[0].encryptedPathSecrets = [nil]
+		pathNodes[1].encryptedPathSecrets[0] = nil
+		let result = try commit.before.decapCommitPath(
+			heldSecretKeys: [6: commit.members.secrets[6]!], sender: .init(value: 0),
+			pathNodes: pathNodes, groupContext: commit.context, provider)
+		#expect(result.commitSecret == commit.commitSecret)
+	}
+
+	@Test("a missing needed ciphertext throws unresolvedPathSecretCiphertext")
+	func missingNeededCiphertextThrowsUnresolved() throws {
+		let provider = RecordingProvider()
+		let commit = try committed(provider)
+		var pathNodes = commit.pathNodes
+		pathNodes[1].encryptedPathSecrets[1] = nil
+		#expect(
+			throws: MLS.TreeKEM.TreeError.unresolvedPathSecretCiphertext(
+				pathIndex: 1, position: 1)
+		) {
+			_ = try commit.before.decapCommitPath(
+				heldSecretKeys: [6: commit.members.secrets[6]!],
+				sender: .init(value: 0),
+				pathNodes: pathNodes, groupContext: commit.context, provider)
+		}
+	}
 }
 
 /// A key derived from a path secret is accepted only when its commitment

@@ -494,9 +494,8 @@ extension MLS.RFC9420.Group {
 			let (pathNodes, derivedCommitSecret) = try newTree.finishCommitPath(
 				pathStage, groupContext: encodedProvisional,
 				excluding: applied.addedLeaves, keyFor: { $1 }, provider)
-			updatePath = MLS.RFC9420.UpdatePath(
-				leafNode: newLeaf,
-				nodes: pathNodes.map(MLS.RFC9420.UpdatePathNode.init))
+			updatePath = try MLS.RFC9420.UpdatePath(
+				leafNode: newLeaf, pathNodes: pathNodes)
 			commitSecret = derivedCommitSecret
 			stage = pathStage
 		} else {

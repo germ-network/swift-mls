@@ -12,10 +12,13 @@ extension MLS.TreeKEM {
 	/// dependency either direction.
 	public struct PathNode<Slot: NodeKeySlot>: Sendable, Equatable {
 		public var encryptionKey: Slot
-		public var encryptedPathSecrets: [MLS.HpkeCiphertext]
+		/// One entry per copath-resolution position, as on the wire; nil
+		/// where the ciphertext was not delivered. Decap needs only the one
+		/// it decrypts.
+		public var encryptedPathSecrets: [MLS.HpkeCiphertext?]
 
 		public init(
-			encryptionKey: Slot, encryptedPathSecrets: [MLS.HpkeCiphertext]
+			encryptionKey: Slot, encryptedPathSecrets: [MLS.HpkeCiphertext?]
 		) {
 			self.encryptionKey = encryptionKey
 			self.encryptedPathSecrets = encryptedPathSecrets

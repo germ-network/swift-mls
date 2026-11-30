@@ -98,7 +98,11 @@ extension MLS.TreeKEM.RatchetTree {
 				pathIndex: decryptLevel, expected: position + 1,
 				actual: pathNodes[decryptLevel].encryptedPathSecrets.count)
 		}
-		let ciphertext = pathNodes[decryptLevel].encryptedPathSecrets[position]
+		guard let ciphertext = pathNodes[decryptLevel].encryptedPathSecrets[position]
+		else {
+			throw MLS.TreeKEM.TreeError.unresolvedPathSecretCiphertext(
+				pathIndex: decryptLevel, position: position)
+		}
 		// Custody ingress: the path secret arrives HPKE-opened from the wire
 		// as plaintext `Data` here — the terminal transient the HPKE-open
 		// boundary produces — and is copied into zeroizing storage
