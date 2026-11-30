@@ -1,6 +1,7 @@
 import Foundation
 import MLSCodec
 import MLSCrypto
+import MLSGroupEngine
 import MLSTreeMath
 
 extension MLS.RFC9420.LeafNode {
@@ -51,85 +52,31 @@ extension MLS.RFC9420.LeafNode {
 		currentTime: UInt64? = nil,
 		maxTotalLifetime: UInt64? = nil
 	) throws {
-		// §7.3: "Verify that the extensions in the LeafNode are supported
-		// by checking that the ID for each extension in the extensions
-		// field is listed in the capabilities.extensions field" — with
-		// §7.2's default types exempt (see `defaultExtensionTypes`).
-		for ext in extensions {
-			guard
-				MLS.defaultExtensionTypes.contains(ext.type)
-					|| capabilities.extensions.contains(ext.type)
-			else {
-				throw MLS.RFC9420.GroupError.unsupportedExtensionInLeaf(ext.type)
-			}
+		let engineContext: MLS.GroupEngine.LeafPolicyContext<MLS.HpkePublicKey>
+		switch context {
+		case .keyPackage: engineContext = .keyPackage
+		case .updateProposal(let replaced):
+			engineContext = .updateProposal(replacedKey: replaced.encryptionKey)
+		case .commitUpdatePath: engineContext = .commitUpdatePath
+		case .treeWalk: engineContext = .treeWalk
 		}
+		try MLS.GroupEngine.validateLeafPolicy(
+			engineView,
+			in: engineContext,
+			roster: MLS.GroupEngine.LeafPolicyRoster(
+				groupRequirements: groupRequirements,
+				memberCredentialTypes: Set(memberCredentialTypes),
+				memberCapabilities: Array(memberCapabilities)),
+			currentTime: currentTime,
+			maxTotalLifetime: maxTotalLifetime)
+	}
 
-		// §7.3: the leaf's own credential type must be in its own
-		// capabilities (a leaf that doesn't support its own credential is
-		// incoherent), and — mutual support — supported by every member,
-		// while this leaf supports every credential type in use.
-		let ownType = credential.credentialType
-		guard capabilities.credentials.contains(ownType) else {
-			throw MLS.RFC9420.GroupError.credentialTypeNotInOwnCapabilities
-		}
-		for member in memberCapabilities where !member.credentials.contains(ownType) {
-			throw MLS.RFC9420.GroupError.credentialTypeUnsupportedByMember
-		}
-		for inUse in memberCredentialTypes where !capabilities.credentials.contains(inUse) {
-			throw MLS.RFC9420.GroupError.memberCredentialUnsupportedByLeaf
-		}
-
-		// §7.3: required_capabilities. Default extension/proposal types
-		// exempt per §11.1; credential types never exempt.
-		if let required = groupRequirements {
-			for type in required.extensionTypes
-			where
-				!MLS.defaultExtensionTypes.contains(type)
-				&& !capabilities.extensions.contains(type)
-			{
-				throw MLS.RFC9420.GroupError.requiredCapabilitiesNotMet
-			}
-			for type in required.proposalTypes
-			where
-				!MLS.defaultProposalTypes.contains(type)
-				&& !capabilities.proposals.contains(type)
-			{
-				throw MLS.RFC9420.GroupError.requiredCapabilitiesNotMet
-			}
-			for type in required.credentialTypes
-			where !capabilities.credentials.contains(type) {
-				throw MLS.RFC9420.GroupError.requiredCapabilitiesNotMet
-			}
-		}
-
-		// §7.3: the source discriminator, and Update's changed-key rule.
-		switch (context, source) {
-		case (.keyPackage, .keyPackage), (.commitUpdatePath, .commit), (.treeWalk, _):
-			break
-		case (.updateProposal(let replaced), .update):
-			guard encryptionKey != replaced.encryptionKey else {
-				throw MLS.RFC9420.GroupError.updateDidNotChangeEncryptionKey
-			}
-		case (.keyPackage, _), (.commitUpdatePath, _), (.updateProposal, _):
-			throw MLS.RFC9420.GroupError.wrongLeafNodeSource
-		}
-
-		// §7.3 lifetime bullets — see the doc comment for why both
-		// bounds are optional.
-		if case .keyPackage(let lifetime) = source {
-			if let now = currentTime {
-				guard lifetime.notBefore <= now, now <= lifetime.notAfter else {
-					throw MLS.RFC9420.GroupError.leafNodeLifetimeOutOfRange
-				}
-			}
-			if let maxTotal = maxTotalLifetime {
-				let total = lifetime.notAfter.subtractingReportingOverflow(
-					lifetime.notBefore)
-				guard !total.overflow, total.partialValue <= maxTotal else {
-					throw MLS.RFC9420.GroupError.leafNodeLifetimeTooLong
-				}
-			}
-		}
+	/// The fields §7.3 policy reads, as they are in memory.
+	var engineView: MLS.GroupEngine.LeafView<MLS.HpkePublicKey> {
+		MLS.GroupEngine.LeafView(
+			encryptionKey: encryptionKey, signatureKey: signatureKey,
+			credential: credential, capabilities: capabilities, source: source,
+			extensions: extensions)
 	}
 }
 
