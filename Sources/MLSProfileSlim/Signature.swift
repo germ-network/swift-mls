@@ -46,7 +46,10 @@ extension MLS.Slim {
 		case signatureRef(SignatureRef)
 
 		public var signatureType: SignatureOrRefType {
-			fatalError("unimplemented")
+			switch self {
+			case .signature: .signature
+			case .signatureRef: .signatureRef
+			}
 		}
 	}
 }
@@ -65,10 +68,17 @@ extension MLS.Slim.Signature: MLS.Slim.Referenceable {
 
 extension MLS.Slim.SignatureOrRef: MLSCodable {
 	public func encode(to writer: inout MLS.Writer) throws {
-		fatalError("unimplemented")
+		try writer.encode(signatureType)
+		switch self {
+		case .signature(let signature): try writer.encode(signature)
+		case .signatureRef(let ref): try writer.encode(ref)
+		}
 	}
 
 	public init(from reader: inout MLS.Reader) throws {
-		fatalError("unimplemented")
+		switch try MLS.Slim.SignatureOrRefType(from: &reader) {
+		case .signature: self = .signature(try reader.decode())
+		case .signatureRef: self = .signatureRef(try reader.decode())
+		}
 	}
 }
