@@ -218,12 +218,21 @@ import Testing
 
 	@Test
 	func treeLeavesRejectDuplicateSignatureKey() throws {
-		#expect(throws: MLS.GroupError.duplicateSignatureKey(leaf: MLS.LeafIndex(value: 1)))
+		#expect(throws: MLS.GroupError.duplicateSignatureKey(leaf: MLS.LeafIndex(value: 5)))
 		{
-			try roster([
-				syntheticLeaf("a", sigKey: "x", at: 0),
-				syntheticLeaf("b", sigKey: "x", at: 1),
-			])
+			try SyntheticProjection.validatedRoster(
+				[
+					(
+						MLS.LeafIndex(value: 2),
+						syntheticLeaf("a", sigKey: "x", at: 2)
+					),
+					(
+						MLS.LeafIndex(value: 5),
+						syntheticLeaf("b", sigKey: "x", at: 5)
+					),
+				],
+				groupID: syntheticGroupID, groupRequirements: nil,
+				provider: Self.suite)
 		}
 	}
 
@@ -345,6 +354,11 @@ import Testing
 		#expect(
 			membership.secretKeys[2].map { bytes($0.data) }
 				== bytes(fixture.leafSecretKey.data))
+		let rootKey = try MLS.TreeKEM.nodeKeyPair(Self.suite, pathSecret: pathSecret)
+			.secretKey
+		#expect(
+			membership.secretKeys[1].map { bytes($0.data) }
+				== bytes(rootKey.data))
 	}
 
 	@Test
