@@ -205,6 +205,26 @@ struct SelfInteropTests {
 		Self.assertConverged(groupA, groupB)
 	}
 
+	@Test("a joiner holds the committer's shared direct-path keys from the Welcome")
+	func joinerInstallsPathSecretKeys() throws {
+		let provider = Self.provider
+		let alice = try Self.member("alice")
+		let bob = try Self.member("bob")
+		var groupA = try Self.createGroup(alice)
+		let add = try groupA.commit(
+			provider,
+			proposals: [.proposal(.add(bob.keyPackage))],
+			signingKey: alice.signingKey,
+			randomness: .generate(provider))
+		let groupB = try MLS.RFC9420.Group.join(
+			provider, welcome: try #require(add.welcome),
+			credentials: bob.joinCredentials, psk: { _ in nil })
+
+		let root = try #require(groupB.secretKeys[1])
+		#expect(root.data == add.group.secretKeys[1]?.data)
+		#expect(Set(groupB.secretKeys.keys) == [1, 2 * groupB.myLeafIndex.value])
+	}
+
 	/// The stage-5 review's three-member repro, as a regression test: a
 	/// pathless commit must not prune the committer's own direct-path
 	/// keys. Pre-fix, Alice dropped every parent key (nothing re-keyed
