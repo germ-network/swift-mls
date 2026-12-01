@@ -88,7 +88,16 @@ extension MLS.GroupEngine.Core {
 		for id: MLS.PreSharedKeyIdentifier,
 		external: (MLS.PreSharedKeyIdentifier) throws -> SecretBytes?
 	) throws -> SecretBytes? {
-		fatalError("unimplemented")
+		guard case .resumption(let resumption, _) = id else {
+			return try external(id)
+		}
+		guard resumption.usage == .application else {
+			throw MLS.GroupError.unsupportedResumptionUsage
+		}
+		guard resumption.groupID == context.groupID else {
+			throw MLS.GroupError.wrongGroup
+		}
+		return resumptionPsks[resumption.epoch]
 	}
 
 	/// Decaps the committer's path for one local membership, against that
@@ -105,7 +114,34 @@ extension MLS.GroupEngine.Core {
 		migratedUpdateSecrets: [P.Slot: MLS.HpkeSecretKey],
 		provider: any MLS.CipherSuiteProvider
 	) throws -> (keys: [UInt32: MLS.HpkeSecretKey], commitSecret: SecretBytes) {
-		fatalError("unimplemented")
+		// Stale keys go before the fresh ones arrive (prune-before-merge prevents a
+		// stale entry from overwriting a fresh one at the same node; §7.5's MUST is
+		// the deletion itself), pruned against this membership's own path.
+		var keys = MLS.GroupEngine.prunedSecretKeys(
+			heldSecretKeys: membership.secretKeys, ownLeaf: membership.leafIndex,
+			blankedNodes: blankedNodes, senderIndex: committer,
+			leafCount: provisionalTree.leafCount)
+		// Seed this membership's committed self-Update leaf key: retain every
+		// proposed secret, install the one whose commitment matches what the
+		// provisional tree actually placed at this leaf. A group-held
+		// `pendingUpdate` entry wins; otherwise fall back to a migration-supplied
+		// secret attached to the resolved entry for that Update.
+		let installedSlot = provisionalTree.leaf(at: membership.leafIndex)?.encryptionKey
+		if let pending = membership.pendingUpdate, pending.epoch == context.epoch,
+			let installedSlot,
+			let match = try pending.updates.first(where: {
+				try P.Slot.commitment(to: $0.publicKey, provider) == installedSlot
+			})
+		{
+			keys[pending.node] = match.secret
+		} else if let installedSlot, let secret = migratedUpdateSecrets[installedSlot] {
+			keys[2 * membership.leafIndex.value] = secret
+		}
+		let result = try provisionalTree.decapCommitPath(
+			heldSecretKeys: keys, sender: committer, pathNodes: pathNodes,
+			groupContext: provisionalContextEncoded, excluding: addedLeaves, provider)
+		for (node, secretKey) in result.nodeSecretKeys { keys[node] = secretKey }
+		return (keys, result.commitSecret)
 	}
 }
 
@@ -131,7 +167,39 @@ extension MLS.GroupEngine {
 		appDataUpdates: [MLS.Extensions.AppDataUpdate],
 		customProposals: [(type: MLS.ProposalType, body: Data)]
 	) -> MLS.CommitEffects {
-		fatalError("unimplemented")
+		// Emitted in §12.3 application order — update, then remove, then add — so
+		// the stream is replayable against a leaf-indexed roster: an Add fills the
+		// leftmost blank, which a Remove in the SAME commit may have just freed, so
+		// `removed` MUST precede `added` for that leaf, or a replay would delete the
+		// member it just added.
+		var events: [MLS.CommitEffect] = []
+		if let epochAdvanced { events.append(epochAdvanced) }
+		for change in updateChanges + (committerChange.map { [$0] } ?? []) {
+			events.append(
+				change.old == change.new
+					? .updated(leaf: change.leaf)
+					: .credentialReplaced(
+						leaf: change.leaf, old: change.old, new: change.new)
+			)
+		}
+		for leaf in removedLeaves {
+			events.append(.removed(leaf: leaf))
+			if localMembershipLeaves.contains(leaf) {
+				events.append(.membershipRemoved(leaf: leaf, committer: committer))
+			}
+		}
+		for entry in added {
+			events.append(.added(leaf: entry.leaf, presentation: entry.presentation))
+		}
+		// App-data effects follow the membership stream, in proposal-list order —
+		// they touch no roster slot, so they carry no §12.3 replay ordering.
+		for update in appDataUpdates {
+			events.append(.appDataUpdate(update))
+		}
+		for custom in customProposals {
+			events.append(.customProposal(type: custom.type, body: custom.body))
+		}
+		return MLS.CommitEffects(events)
 	}
 
 	/// RFC 9420 §7.5: "After processing the update, each recipient MUST
@@ -141,7 +209,26 @@ extension MLS.GroupEngine {
 		heldSecretKeys: [UInt32: MLS.HpkeSecretKey], ownLeaf: MLS.LeafIndex,
 		blankedNodes: Set<UInt32>, senderIndex: MLS.LeafIndex?, leafCount: MLS.LeafCount
 	) -> [UInt32: MLS.HpkeSecretKey] {
-		fatalError("unimplemented")
+		// Three-step order: drop keys at blanked nodes, drop keys on the committer's
+		// direct path, then keep only what is still on our own path. Steps 1-2 must
+		// precede the merge of fresh keys, or a stale entry overwrites a fresh one.
+		var stale = blankedNodes
+		if let senderIndex {
+			stale.formUnion(
+				MLS.TreeMath.directPath(
+					from: 2 * senderIndex.value, leafCount: leafCount
+				).map(\.path))
+		}
+
+		var ownNodes: Set<UInt32> = [2 * ownLeaf.value]
+		ownNodes.formUnion(
+			MLS.TreeMath.directPath(
+				from: 2 * ownLeaf.value, leafCount: leafCount
+			).map(\.path))
+
+		return heldSecretKeys.filter { node, _ in
+			!stale.contains(node) && ownNodes.contains(node)
+		}
 	}
 
 	/// RFC 9420 §12.4.2: "Verify that none of the public keys in the
@@ -150,14 +237,39 @@ extension MLS.GroupEngine {
 	package static func checkUpdatePathKeysAreFresh<Slot: MLS.TreeKEM.NodeKeySlot>(
 		_ keys: [Slot], in tree: MLS.TreeKEM.RatchetTree<Slot>
 	) throws {
-		fatalError("unimplemented")
+		var existing: Set<Slot> = []
+		for i in 0..<tree.serializedNodeCount {
+			if MLS.TreeMath.isLeaf(i) {
+				if let record = tree.leaf(at: .init(value: i / 2)) {
+					existing.insert(record.encryptionKey)
+				}
+			} else if let parent = tree.parent(at: i) {
+				existing.insert(parent.encryptionKey)
+			}
+		}
+
+		// A key repeated within the path itself is refused with the same error.
+		// This is this implementation's choice (§16.7's distinctness), checked
+		// here because it must be refused before the path is signed or merged.
+		var seen = Set<Slot>()
+		for key in keys where existing.contains(key) || !seen.insert(key).inserted {
+			throw MLS.GroupError.updatePathReusesEncryptionKey
+		}
 	}
 
 	/// The decoded `required_capabilities` extension, or nil if absent.
 	package static func requiredCapabilities(
 		in extensions: [MLS.Extension]
 	) throws -> MLS.RequiredCapabilities? {
-		fatalError("unimplemented")
+		guard
+			let ext = extensions.first(where: {
+				$0.type == MLS.ExtensionType(.requiredCapabilities)
+			})
+		else { return nil }
+		var reader = MLS.Reader(ext.data)
+		let parsed = try MLS.RequiredCapabilities(from: &reader)
+		try reader.finish()
+		return parsed
 	}
 }
 

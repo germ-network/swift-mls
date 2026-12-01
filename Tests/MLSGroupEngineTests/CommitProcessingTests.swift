@@ -23,6 +23,39 @@ import Testing
 			extensions: [])
 	}
 
+	private func presentation(
+		_ id: String, sigKey: String? = nil
+	) -> MLS.CredentialPresentation {
+		MLS.CredentialPresentation(
+			credential: .basic(identity: Data(id.utf8)),
+			signatureKey: MLS.SignaturePublicKey(Data((sigKey ?? "sig-\(id)").utf8)))
+	}
+
+	private func makeSecretKey(_ tag: UInt8) throws -> MLS.HpkeSecretKey {
+		try MLS.HpkeSecretKey(Data(repeating: tag, count: 32))
+	}
+
+	private func makeSecret(_ tag: UInt8) throws -> SecretBytes {
+		try SecretBytes(bytes: Data(repeating: tag, count: 32))
+	}
+
+	private func makeCore(
+		epoch: UInt64 = 1,
+		tree: MLS.TreeKEM.RatchetTree<TagSlot>? = nil,
+		resumptionPsks: [UInt64: SecretBytes] = [:]
+	) throws -> MLS.GroupEngine.Core<SyntheticProjection> {
+		let resolvedTree = try tree ?? syntheticTree([syntheticLeaf("a", at: 0)])
+		let epochSecrets = MLS.EpochSecrets(
+			restoringInitSecret: try makeSecret(0x01),
+			exporterSecret: try makeSecret(0x02),
+			epochAuthenticator: Data(repeating: 0x03, count: 32),
+			membershipKey: try makeSecret(0x04))
+		return MLS.GroupEngine.Core(
+			context: groupContext(epoch: epoch), tree: resolvedTree,
+			interimTranscriptHash: Data(), epoch: epochSecrets,
+			resumptionPsks: resumptionPsks)
+	}
+
 	private static func expectInvalidPublicKey(
 		sourceLocation: SourceLocation = #_sourceLocation,
 		_ body: () throws -> Void
@@ -100,25 +133,138 @@ import Testing
 	/// Effects follow §12.3 application order — update, remove, add — so a
 	/// leaf a Remove frees and an Add refills replays correctly.
 	@Test func effectsFollowUpdateRemoveAddOrder() throws {
-		Issue.record("pending")
+		let p0 = presentation("zero")
+		let p1 = presentation("one")
+		let p2 = presentation("two")
+		let p3old = presentation("three-old")
+		let p3new = presentation("three-new")
+		let appUpdate = MLS.Extensions.AppDataUpdate(
+			componentID: MLS.Extensions.ComponentID(rawValue: 0x0042),
+			operation: .update(Data([0x01, 0x02])))
+		let customType = MLS.ProposalType(rawValue: 0xF100)
+		let customBody = Data([0xAA, 0xBB])
+		let effects = MLS.GroupEngine.commitEffects(
+			committer: index(0),
+			epochAdvanced: .epochAdvanced(from: 1, to: 2, committer: index(0)),
+			added: [(leaf: index(1), presentation: p1)],
+			updateChanges: [
+				(leaf: index(2), old: p2, new: p2),
+				(leaf: index(3), old: p3old, new: p3new),
+			],
+			committerChange: (leaf: index(0), old: p0, new: p0),
+			removedLeaves: [index(1)],
+			localMembershipLeaves: [index(0)],
+			appDataUpdates: [appUpdate],
+			customProposals: [(type: customType, body: customBody)])
+		#expect(
+			effects.events == [
+				.epochAdvanced(from: 1, to: 2, committer: index(0)),
+				.updated(leaf: index(2)),
+				.credentialReplaced(leaf: index(3), old: p3old, new: p3new),
+				.updated(leaf: index(0)),
+				.removed(leaf: index(1)),
+				.added(leaf: index(1), presentation: p1),
+				.appDataUpdate(appUpdate),
+				.customProposal(type: customType, body: customBody),
+			])
 	}
 
 	@Test func removedLocalMembershipEmitsMembershipRemoved() throws {
-		Issue.record("pending")
+		let effects = MLS.GroupEngine.commitEffects(
+			committer: index(0),
+			epochAdvanced: .epochAdvanced(from: 1, to: 2, committer: index(0)),
+			added: [], updateChanges: [], committerChange: nil,
+			removedLeaves: [index(1), index(2)],
+			localMembershipLeaves: [index(0), index(1)],
+			appDataUpdates: [], customProposals: [])
+		#expect(
+			effects.events == [
+				.epochAdvanced(from: 1, to: 2, committer: index(0)),
+				.removed(leaf: index(1)),
+				.membershipRemoved(leaf: index(1), committer: index(0)),
+				.removed(leaf: index(2)),
+			])
+
+		let fullEviction = MLS.GroupEngine.commitEffects(
+			committer: index(0),
+			epochAdvanced: nil,
+			added: [], updateChanges: [], committerChange: nil,
+			removedLeaves: [index(1)],
+			localMembershipLeaves: [index(1)],
+			appDataUpdates: [], customProposals: [])
+		#expect(
+			fullEviction.events == [
+				.removed(leaf: index(1)),
+				.membershipRemoved(leaf: index(1), committer: index(0)),
+			])
 	}
 
 	// MARK: PSKs
 
 	@Test func resumptionPskResolvesFromRetainedEpoch() throws {
-		Issue.record("pending")
+		let psk1 = try makeSecret(0x11)
+		let psk2 = try makeSecret(0x22)
+		let extSecret = try makeSecret(0x33)
+		let core = try makeCore(epoch: 3, resumptionPsks: [1: psk1, 2: psk2])
+
+		let resolved = try core.resolvedPsk(
+			for: .resumption(
+				MLS.ResumptionPSK(
+					usage: .application, groupID: syntheticGroupID, epoch: 2),
+				nonce: Data()),
+			external: { _ in
+				Issue.record(
+					"external resolver must not be called for resumption PSK")
+				return nil
+			})
+		#expect(resolved == psk2)
+
+		let missing = try core.resolvedPsk(
+			for: .resumption(
+				MLS.ResumptionPSK(
+					usage: .application, groupID: syntheticGroupID, epoch: 0),
+				nonce: Data()),
+			external: { _ in
+				Issue.record(
+					"external resolver must not be called for unretained epoch")
+				return nil
+			})
+		#expect(missing == nil)
+
+		let external = try core.resolvedPsk(
+			for: .external(pskID: Data("ext".utf8), nonce: Data()),
+			external: { _ in extSecret })
+		#expect(external == extSecret)
 	}
 
 	@Test func resumptionPskRejectsNonApplicationUsage() throws {
-		Issue.record("pending")
+		let psk = try makeSecret(0x11)
+		let core = try makeCore(epoch: 2, resumptionPsks: [1: psk])
+		for usage: MLS.ResumptionPSKUsage in [.reinit, .branch] {
+			#expect(throws: MLS.GroupError.unsupportedResumptionUsage) {
+				_ = try core.resolvedPsk(
+					for: .resumption(
+						MLS.ResumptionPSK(
+							usage: usage, groupID: syntheticGroupID,
+							epoch: 1),
+						nonce: Data()),
+					external: { _ in psk })
+			}
+		}
 	}
 
 	@Test func resumptionPskRejectsForeignGroup() throws {
-		Issue.record("pending")
+		let psk = try makeSecret(0x11)
+		let core = try makeCore(epoch: 2, resumptionPsks: [1: psk])
+		#expect(throws: MLS.GroupError.wrongGroup) {
+			_ = try core.resolvedPsk(
+				for: .resumption(
+					MLS.ResumptionPSK(
+						usage: .application, groupID: Data("foreign".utf8),
+						epoch: 1),
+					nonce: Data()),
+				external: { _ in psk })
+		}
 	}
 
 	// MARK: Keys
@@ -126,15 +272,58 @@ import Testing
 	/// §7.5: keys at blanked nodes and on the committer's path are deleted,
 	/// and only the member's own path is kept.
 	@Test func prunedKeysDropBlankedAndSenderPathNodes() throws {
-		Issue.record("pending")
+		// 8-leaf tree: leaf 0's direct path is [1, 3, 7] (own nodes = {0, 1, 3, 7});
+		// leaf 2's direct path is [5, 3, 7].
+		let leafCount = try MLS.LeafCount(validating: 8)
+		let held: [UInt32: MLS.HpkeSecretKey] = [
+			0: try makeSecretKey(0x01),
+			1: try makeSecretKey(0x02),
+			3: try makeSecretKey(0x03),
+			5: try makeSecretKey(0x04),
+			7: try makeSecretKey(0x05),
+		]
+		let pruned = MLS.GroupEngine.prunedSecretKeys(
+			heldSecretKeys: held, ownLeaf: index(0),
+			blankedNodes: [1], senderIndex: index(2), leafCount: leafCount)
+		#expect(Set(pruned.keys) == [0])
+
+		// Pathless commit (senderIndex == nil) keeps non-blanked nodes on own path.
+		let pathlessPruned = MLS.GroupEngine.prunedSecretKeys(
+			heldSecretKeys: held, ownLeaf: index(0),
+			blankedNodes: [1], senderIndex: nil, leafCount: leafCount)
+		#expect(Set(pathlessPruned.keys) == [0, 3, 7])
 	}
 
 	@Test func pathKeyAlreadyInTreeIsRejected() throws {
-		Issue.record("pending")
+		var tree = try syntheticTree([syntheticLeaf("a"), syntheticLeaf("b")])
+		try tree.setParent(
+			1,
+			to: MLS.TreeKEM.ParentNode(
+				encryptionKey: TagSlot(Data("p1".utf8)), parentHash: Data(),
+				unmergedLeaves: []))
+
+		// Collision with a leaf node key.
+		#expect(throws: MLS.GroupError.updatePathReusesEncryptionKey) {
+			try MLS.GroupEngine.checkUpdatePathKeysAreFresh(
+				[TagSlot(Data("b".utf8)), TagSlot(Data("fresh".utf8))], in: tree)
+		}
+		// Collision with a parent node key.
+		#expect(throws: MLS.GroupError.updatePathReusesEncryptionKey) {
+			try MLS.GroupEngine.checkUpdatePathKeysAreFresh(
+				[TagSlot(Data("fresh".utf8)), TagSlot(Data("p1".utf8))], in: tree)
+		}
+		// Distinct fresh keys succeed.
+		try MLS.GroupEngine.checkUpdatePathKeysAreFresh(
+			[TagSlot(Data("fresh1".utf8)), TagSlot(Data("fresh2".utf8))], in: tree)
 	}
 
 	@Test func pathKeyRepeatedWithinPathIsRejected() throws {
-		Issue.record("pending")
+		let tree = try syntheticTree([syntheticLeaf("a"), syntheticLeaf("b")])
+		let repeated = TagSlot(Data("fresh".utf8))
+		#expect(throws: MLS.GroupError.updatePathReusesEncryptionKey) {
+			try MLS.GroupEngine.checkUpdatePathKeysAreFresh(
+				[repeated, repeated], in: tree)
+		}
 	}
 
 	// MARK: Commits

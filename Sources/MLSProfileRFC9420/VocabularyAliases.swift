@@ -1,5 +1,6 @@
 import Foundation
 import MLSCodec
+import MLSGroupEngine
 import MLSVocabulary
 
 extension MLS.RFC9420 {
@@ -56,14 +57,6 @@ extension MLS.RFC9420.Credential {
 extension [MLS.RFC9420.Extension] {
 	/// The decoded `required_capabilities` extension, or nil if absent.
 	public func requiredCapabilities() throws -> MLS.RFC9420.RequiredCapabilities? {
-		guard
-			let ext = first(where: {
-				$0.type == MLS.RFC9420.ExtensionType(.requiredCapabilities)
-			})
-		else { return nil }
-		var reader = MLS.Reader(ext.data)
-		let parsed = try MLS.RFC9420.RequiredCapabilities(from: &reader)
-		try reader.finish()
-		return parsed
+		try MLS.GroupEngine.requiredCapabilities(in: self)
 	}
 }

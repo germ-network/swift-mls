@@ -497,39 +497,11 @@ extension MLS.RFC9420.Group {
 		appDataUpdates: [MLS.Extensions.AppDataUpdate],
 		customProposals: [(type: MLS.RFC9420.ProposalType, body: Data)]
 	) -> MLS.RFC9420.CommitEffects {
-		// Emitted in §12.3 application order — update, then remove, then add — so
-		// the stream is replayable against a leaf-indexed roster: an Add fills the
-		// leftmost blank, which a Remove in the SAME commit may have just freed, so
-		// `removed` MUST precede `added` for that leaf, or a replay would delete the
-		// member it just added.
-		var events: [MLS.RFC9420.CommitEffect] = []
-		if let epochAdvanced { events.append(epochAdvanced) }
-		for change in updateChanges + (committerChange.map { [$0] } ?? []) {
-			events.append(
-				change.old == change.new
-					? .updated(leaf: change.leaf)
-					: .credentialReplaced(
-						leaf: change.leaf, old: change.old, new: change.new)
-			)
-		}
-		for leaf in removedLeaves {
-			events.append(.removed(leaf: leaf))
-			if localMembershipLeaves.contains(leaf) {
-				events.append(.membershipRemoved(leaf: leaf, committer: committer))
-			}
-		}
-		for entry in added {
-			events.append(.added(leaf: entry.leaf, presentation: entry.presentation))
-		}
-		// App-data effects follow the membership stream, in proposal-list order —
-		// they touch no roster slot, so they carry no §12.3 replay ordering.
-		for update in appDataUpdates {
-			events.append(.appDataUpdate(update))
-		}
-		for custom in customProposals {
-			events.append(.customProposal(type: custom.type, body: custom.body))
-		}
-		return MLS.RFC9420.CommitEffects(events)
+		MLS.GroupEngine.commitEffects(
+			committer: committer, epochAdvanced: epochAdvanced, added: added,
+			updateChanges: updateChanges, committerChange: committerChange,
+			removedLeaves: removedLeaves, localMembershipLeaves: localMembershipLeaves,
+			appDataUpdates: appDataUpdates, customProposals: customProposals)
 	}
 
 	/// Internal: the public entries are the `validating(commit:)` overloads,
@@ -1116,64 +1088,17 @@ extension MLS.RFC9420.Group {
 		_ id: MLS.RFC9420.PreSharedKeyIdentifier,
 		_ external: (MLS.RFC9420.PreSharedKeyIdentifier) throws -> SecretBytes?
 	) throws -> SecretBytes? {
-		guard case .resumption(let resumption, _) = id else {
-			return try external(id)
-		}
-		guard resumption.usage == .application else {
-			throw MLS.RFC9420.GroupError.unsupportedResumptionUsage
-		}
-		guard resumption.groupID == context.groupID else {
-			throw MLS.RFC9420.GroupError.wrongGroup
-		}
-		return resumptionPsks[resumption.epoch]
+		try core.state.resolvedPsk(for: id, external: external)
 	}
 
-	/// RFC 9420 §7.5: "After processing the update, each recipient MUST
-	/// delete outdated key material" — §6 is Message Framing and was a
-	/// mis-citation. The three-step order below is this implementation's
-	/// own construction, not the section's text: drop keys at nodes this
-	/// commit blanked, drop keys on the committer's direct path (which
-	/// `applyUpdatePath` just re-keyed), then keep only what is still on
-	/// our own path. Steps 1-2 must precede the merge of fresh keys, or a
-	/// stale entry overwrites a fresh one at the same index.
-	///
-	/// Under-pruning is functionally invisible — a re-keyed node this
-	/// member still covers gets overwritten by the same commit's decap,
-	/// and blanked nodes never appear in a resolution — so it breaks no
-	/// test while still violating §7.5's forward-secrecy MUST. That is
-	/// exactly why the rule is written out here rather than left implicit.
-	func prunedSecretKeys(
-		blankedNodes: Set<UInt32>, senderIndex: MLS.LeafIndex?, leafCount: MLS.LeafCount
-	) -> [UInt32: MLS.HpkeSecretKey] {
-		prunedSecretKeys(
-			heldSecretKeys: secretKeys, ownLeaf: myLeafIndex,
-			blankedNodes: blankedNodes, senderIndex: senderIndex, leafCount: leafCount)
-	}
-
-	/// The per-membership form (slice 4a): prunes `heldSecretKeys` (that
-	/// membership's own keys) against `ownLeaf`'s direct path, so each local
-	/// membership prunes its own key set — never another's.
+	/// RFC 9420 §7.5: forwarder to the shared engine.
 	func prunedSecretKeys(
 		heldSecretKeys: [UInt32: MLS.HpkeSecretKey], ownLeaf: MLS.LeafIndex,
 		blankedNodes: Set<UInt32>, senderIndex: MLS.LeafIndex?, leafCount: MLS.LeafCount
 	) -> [UInt32: MLS.HpkeSecretKey] {
-		var stale = blankedNodes
-		if let senderIndex {
-			stale.formUnion(
-				MLS.TreeMath.directPath(
-					from: 2 * senderIndex.value, leafCount: leafCount
-				).map(\.path))
-		}
-
-		var ownNodes: Set<UInt32> = [2 * ownLeaf.value]
-		ownNodes.formUnion(
-			MLS.TreeMath.directPath(
-				from: 2 * ownLeaf.value, leafCount: leafCount
-			).map(\.path))
-
-		return heldSecretKeys.filter { node, _ in
-			!stale.contains(node) && ownNodes.contains(node)
-		}
+		MLS.GroupEngine.prunedSecretKeys(
+			heldSecretKeys: heldSecretKeys, ownLeaf: ownLeaf,
+			blankedNodes: blankedNodes, senderIndex: senderIndex, leafCount: leafCount)
 	}
 
 	/// Resolved Updates that carry a migration-supplied leaf secret
@@ -1200,13 +1125,8 @@ extension MLS.RFC9420.Group {
 			}, uniquingKeysWith: { first, _ in first })
 	}
 
-	/// Decap the committer's path for one **local membership** (slice 4a),
-	/// returning that membership's installed new-epoch keys and the
-	/// `commit_secret` it derives. Each membership prunes and decaps against its
-	/// own held keys and its own pending self-Update, so no membership's key
-	/// material crosses into another's. The `commit_secret` is a whole-group
-	/// value (the path secret converges at the root); the caller checks that
-	/// every local membership derives the same one.
+	/// Decap the committer's path for one local membership, returning that
+	/// membership's installed new-epoch keys and derived `commit_secret`.
 	func installKeysForMembership(
 		_ membership: MLS.RFC9420.Membership,
 		path: MLS.RFC9420.UpdatePath,
@@ -1218,64 +1138,18 @@ extension MLS.RFC9420.Group {
 		migratedUpdateSecrets: [MLS.HpkePublicKey: MLS.HpkeSecretKey],
 		_ provider: any MLS.CipherSuiteProvider
 	) throws -> (keys: [UInt32: MLS.HpkeSecretKey], commitSecret: SecretBytes) {
-		// Stale keys go before the fresh ones arrive (the prune-before-merge order
-		// is this layer's — a stale entry would otherwise overwrite a fresh one at
-		// the same node; §7.5's MUST is the deletion itself, see `prunedSecretKeys`),
-		// pruned against this membership's own path.
-		var keys = prunedSecretKeys(
-			heldSecretKeys: membership.secretKeys, ownLeaf: membership.leafIndex,
-			blankedNodes: blankedNodes, senderIndex: senderIndex,
-			leafCount: provisionalTree.leafCount)
-		// Seed this membership's committed self-Update leaf key (see the N = 1
-		// path's own comment): retain every proposed secret, install the one whose
-		// public key the provisional tree actually placed at this leaf. A
-		// group-held `pendingUpdate` entry wins; if none covers the installed
-		// key, fall back to a migration-supplied secret attached to the
-		// resolved store entry for that same Update (`@_spi(Migration)
-		// Group.insertMigratedOwnUpdate`, when it wasn't already in
-		// `pendingUpdate`).
-		let installedKey = provisionalTree.leaf(at: membership.leafIndex)?.encryptionKey
-		if let pending = membership.pendingUpdate, pending.epoch == context.epoch,
-			let installedKey,
-			let match = pending.updates.first(where: { $0.publicKey == installedKey })
-		{
-			keys[pending.node] = match.secret
-		} else if let installedKey, let secret = migratedUpdateSecrets[installedKey] {
-			keys[2 * membership.leafIndex.value] = secret
-		}
-		let result = try provisionalTree.decapCommitPath(
-			heldSecretKeys: keys, sender: senderIndex,
-			pathNodes: path.nodes.map(\.pathNode),
-			groupContext: provisionalContextEncoded, excluding: addedLeaves, provider)
-		for (node, secretKey) in result.nodeSecretKeys { keys[node] = secretKey }
-		return (keys, result.commitSecret)
+		try core.state.decappedKeys(
+			for: membership, pathNodes: path.nodes.map(\.pathNode),
+			provisionalTree: provisionalTree, committer: senderIndex,
+			provisionalContextEncoded: provisionalContextEncoded,
+			blankedNodes: blankedNodes, addedLeaves: addedLeaves,
+			migratedUpdateSecrets: migratedUpdateSecrets, provider: provider)
 	}
 
-	/// §12.4.2: "Verify that none of the public keys in the UpdatePath
-	/// appear in any node of the new ratchet tree."
-	///
-	/// `keys` are the UpdatePath's leaf and node encryption keys; the sender checks
-	/// the keys it is about to send with the same function the receiver runs.
+	/// Forwarder to the shared engine's UpdatePath freshness check.
 	func checkUpdatePathKeysAreFresh(
 		_ keys: [MLS.HpkePublicKey], in tree: MLS.RFC9420.RatchetTree
 	) throws {
-		var existing: Set<MLS.HpkePublicKey> = []
-		for i in 0..<tree.serializedNodeCount {
-			if MLS.TreeMath.isLeaf(i) {
-				if let record = tree.leaf(at: .init(value: i / 2)) {
-					existing.insert(record.encryptionKey)
-				}
-			} else if let parent = tree.parent(at: i) {
-				existing.insert(parent.encryptionKey)
-			}
-		}
-
-		// A key repeated within the path itself is refused with the same error.
-		// This is this implementation's choice (§16.7's distinctness), checked
-		// here because it must be refused before the path is signed or merged.
-		var seen = Set<MLS.HpkePublicKey>()
-		for key in keys where existing.contains(key) || !seen.insert(key).inserted {
-			throw MLS.RFC9420.GroupError.updatePathReusesEncryptionKey
-		}
+		try MLS.GroupEngine.checkUpdatePathKeysAreFresh(keys, in: tree)
 	}
 }
