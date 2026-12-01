@@ -60,3 +60,7 @@ extension [MLS.RFC9420.Extension] {
 		try MLS.GroupEngine.requiredCapabilities(in: self)
 	}
 }
+
+extension MLS.RFC9420 {
+	public typealias RosterEntry = MLS.RosterEntry
+}

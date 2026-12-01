@@ -67,8 +67,8 @@ extension MLS.RFC9420.Group {
 	}
 
 	/// Install the new epoch's message state into `self` and prune to the
-	/// retention window. Only `create` and `join` install directly (they build a
-	/// group, not a delta); every commit — receive and send alike — composes the
+	/// retention window. Only `create` installs directly (it builds a group, not a
+	/// delta); every commit — receive and send alike — composes the
 	/// new epoch via the D17 delta's `apply(onto:)` instead.
 	mutating func installMessageSecrets(
 		context: MLS.RFC9420.GroupContext,
