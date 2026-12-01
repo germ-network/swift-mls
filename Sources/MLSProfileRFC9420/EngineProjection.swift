@@ -23,11 +23,12 @@ extension MLS.RFC9420 {
 			case .update(let leaf): .update(leaf)
 			case .remove(let removed): .remove(removed)
 			case .preSharedKey(let id): .preSharedKey(id)
-			case .groupContextExtensions: .groupContextExtensions
+			case .groupContextExtensions(let extensions):
+				.groupContextExtensions(extensions)
 			case .appDataUpdate(let update): .appDataUpdate(update)
 			case .reInit: .reInit
 			case .externalInit: .externalInit
-			case .custom: .custom
+			case .custom(_, let body): .custom(body: body)
 			}
 		}
 
@@ -58,6 +59,10 @@ extension MLS.RFC9420 {
 				placement: .inGroup(groupID: groupID, leafIndex: leafIndex))
 			// Validate the Update's HPKE key after its signature (library policy).
 			try provider.validateHpkePublicKey(leaf.encryptionKey)
+		}
+
+		package static func encryptionKey(of leaf: Leaf) -> MLS.HpkePublicKey {
+			leaf.encryptionKey
 		}
 
 		package static func validateKeyPackage(

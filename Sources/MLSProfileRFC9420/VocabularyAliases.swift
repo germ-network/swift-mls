@@ -34,6 +34,9 @@ extension MLS.RFC9420 {
 	/// A local client's membership in a group; a `Group` holds its core plus one
 	/// or more memberships.
 	public typealias Membership = MLS.Membership
+	public typealias CredentialPresentation = MLS.CredentialPresentation
+	public typealias CommitEffect = MLS.CommitEffect
+	public typealias CommitEffects = MLS.CommitEffects
 }
 
 extension MLS.RFC9420.Group {

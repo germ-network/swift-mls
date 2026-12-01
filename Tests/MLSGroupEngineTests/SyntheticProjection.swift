@@ -8,7 +8,8 @@ import MLSTreeMath
 import MLSVocabulary
 
 /// A key slot no profile uses, so the engine is exercised over a tree type
-/// no profile instantiates.
+/// no profile instantiates. Its tag is the key's bytes, so a leaf's key is
+/// recoverable from its slot.
 struct TagSlot: MLS.TreeKEM.NodeKeySlot {
 	let tag: Data
 
@@ -17,7 +18,7 @@ struct TagSlot: MLS.TreeKEM.NodeKeySlot {
 	static func commitment(
 		to key: MLS.HpkePublicKey, _ provider: any MLS.CipherSuiteProvider
 	) throws -> TagSlot {
-		TagSlot(try key.mlsEncoded())
+		TagSlot(key.data)
 	}
 
 	func encode(to writer: inout MLS.Writer) throws { try writer.writeOpaque(tag) }
@@ -50,9 +51,9 @@ enum SyntheticProposal {
 	case update(SyntheticLeaf)
 	case remove(MLS.LeafIndex)
 	case preSharedKey(MLS.PreSharedKeyIdentifier)
-	case groupContextExtensions
+	case groupContextExtensions([MLS.Extension])
 	case externalInit
-	case opaque(MLS.ProposalType)
+	case opaque(MLS.ProposalType, body: Data = Data())
 	/// Maps to an add: applied in the add pass, judged as a non-default type.
 	case leafAdd(SyntheticKeyPackage)
 	/// Maps to an update of the sender's leaf.
@@ -82,9 +83,9 @@ enum SyntheticProjection: MLS.GroupEngine.GroupProjection {
 		case .update(let leaf), .leafReplace(let leaf): .update(leaf)
 		case .remove(let leaf): .remove(leaf)
 		case .preSharedKey(let id): .preSharedKey(id)
-		case .groupContextExtensions: .groupContextExtensions
+		case .groupContextExtensions(let extensions): .groupContextExtensions(extensions)
 		case .externalInit: .externalInit
-		case .opaque: .custom
+		case .opaque(_, let body): .custom(body: body)
 		}
 	}
 
@@ -96,7 +97,7 @@ enum SyntheticProjection: MLS.GroupEngine.GroupProjection {
 		case .preSharedKey: MLS.ProposalType(.preSharedKey)
 		case .groupContextExtensions: MLS.ProposalType(.groupContextExtensions)
 		case .externalInit: MLS.ProposalType(.externalInit)
-		case .opaque(let type): type
+		case .opaque(let type, _): type
 		case .leafAdd: SyntheticProposal.leafAddType
 		case .leafReplace: SyntheticProposal.leafReplaceType
 		}
@@ -141,6 +142,10 @@ enum SyntheticProjection: MLS.GroupEngine.GroupProjection {
 		guard leaf.signedGroupID == groupID, leaf.signedLeafIndex == leafIndex else {
 			throw SyntheticError.badLeafSignature
 		}
+	}
+
+	static func encryptionKey(of leaf: SyntheticLeaf) -> MLS.HpkePublicKey {
+		MLS.HpkePublicKey(leaf.view.encryptionKey.tag)
 	}
 
 	static func validateKeyPackage(

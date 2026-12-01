@@ -39,11 +39,16 @@ extension MLS.GroupEngine {
 		static func view(decoding record: MLS.TreeKEM.LeafRecord<Slot>) throws
 			-> LeafView<Slot>
 
-		/// The leaf's signature, for a leaf proposed at `leafIndex` of `groupID`.
+		/// The leaf's signature only, for a leaf proposed at `leafIndex` of
+		/// `groupID`. The engine validates the leaf's key itself, after this.
 		static func verifyLeaf(
 			_ leaf: Leaf, groupID: Data, leafIndex: MLS.LeafIndex,
 			provider: any MLS.CipherSuiteProvider
 		) throws
+
+		/// The HPKE key a proposed or path leaf's slot commits to, as the
+		/// profile resolved it.
+		static func encryptionKey(of leaf: Leaf) -> MLS.HpkePublicKey
 
 		/// Every check RFC 9420 §10.1 asks of a KeyPackage in an Add proposal.
 		static func validateKeyPackage(
@@ -59,13 +64,14 @@ extension MLS.GroupEngine {
 		case update(Leaf)
 		case remove(MLS.LeafIndex)
 		case preSharedKey(MLS.PreSharedKeyIdentifier)
-		case groupContextExtensions
+		case groupContextExtensions([MLS.Extension])
 		case appDataUpdate(MLS.Extensions.AppDataUpdate)
 		/// No list rule here; commit processing rejects it separately.
 		case reInit
 		case externalInit
-		/// A body the engine neither validates nor applies.
-		case custom
+		/// A body the engine neither validates nor applies; its type is
+		/// `proposalType(of:)`.
+		case custom(body: Data)
 	}
 
 	/// The fields of a leaf that RFC 9420 §7.3 policy and the roster read,
