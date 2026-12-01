@@ -241,24 +241,10 @@ extension MLS.RFC9420.Group {
 		// already window-pruned on the policy change; filtering it here is a
 		// defensive no-op for uniformity. The current epoch is always ≥ floor, so
 		// the never-empty / current-epoch-present invariants hold.
-		let resumptionFloor = Self.retentionFloor(
-			epoch: context.epoch, depth: UInt64(retention.resumptionPskDepth))
-		let messageFloor = Self.retentionFloor(
-			epoch: context.epoch, depth: UInt64(retention.messageSecretsDepth))
-		let resumptionPsksMap = MLS.RFC9420.IntegerKeyedMap(
-			Dictionary(
-				uniqueKeysWithValues: self.resumptionPsks
-					.filter { $0.key >= resumptionFloor }
-					.map {
-						(
-							UInt64($0.key),
-							SecretField(wrappedValue: $0.value)
-						)
-					}))
-		let messageSecretsMap = MLS.RFC9420.IntegerKeyedMap(
-			try self.messageSecrets
-				.filter { $0.key >= messageFloor }
-				.mapValues { try MessageSecretStoreArchive($0) })
+		let resumptionPsksMap = MLS.GroupEngine.resumptionPskArchive(
+			resumptionPsks, epoch: context.epoch, policy: retention)
+		let messageSecretsMap = try MLS.GroupEngine.messageSecretsArchive(
+			messageSecrets, epoch: context.epoch, policy: retention)
 
 		// The current epoch's Exporter Tree, persisted as its surviving frontier
 		// (never the root) — installed on every epoch-entry path, so present here.
@@ -321,13 +307,6 @@ extension MLS.RFC9420.Group {
 	/// (`SecretArchive.seal`) at its own boundary.
 	public func archive() throws -> SecretArchive {
 		try SecretArchive(encoding: makeSnapshot())
-	}
-
-	/// The oldest epoch a `depth`-bounded window retains at `epoch` (saturating
-	/// at 0). Mirrors the live pruning floors (`pruneResumptionPsks`,
-	/// `installMessageSecrets`) so encode, decode, and the live layer agree.
-	private static func retentionFloor(epoch: UInt64, depth: UInt64) -> UInt64 {
-		epoch >= depth ? epoch - depth : 0
 	}
 }
 
@@ -545,53 +524,13 @@ extension MLS.RFC9420.Group {
 		let tree = try MLS.RFC9420.RatchetTree(nodes)
 		try tree.validateNodeKinds()
 
-		// spec/snapshot.md §4.1.1 key 4: resumption_psks within the retention
-		// window, never empty, current epoch always retained.
-		guard !core.resumptionPsks.entries.isEmpty else {
-			throw MLS.RFC9420.SnapshotError.unexpectedlyEmpty(field: "resumption_psks")
-		}
-		let resumptionFloor = retentionFloor(
-			epoch: context.epoch, depth: UInt64(core.retention.resumptionPskDepth))
-		var resumptionPsks: [UInt64: SecretBytes] = [:]
-		for (epochKey, secret) in core.resumptionPsks.entries {
-			try MLS.GroupEngine.requireLength(
-				secret.wrappedValue.byteCount, expected: nh, field: "resumption_psk"
-			)
-			guard epochKey <= context.epoch, epochKey >= resumptionFloor else {
-				throw MLS.RFC9420.SnapshotError.inconsistentStore(
-					"resumption_psk epoch \(epochKey) outside window "
-						+ "[\(resumptionFloor), \(context.epoch)]")
-			}
-			resumptionPsks[epochKey] = secret.wrappedValue
-		}
-		guard resumptionPsks[context.epoch] != nil else {
-			throw MLS.RFC9420.SnapshotError.inconsistentStore(
-				"resumption_psks missing current epoch \(context.epoch)")
-		}
-
-		// spec/snapshot.md §4.1.1 key 5: message_secrets ≤ epoch, within depth,
-		// never empty, current epoch always present.
-		guard !core.messageSecrets.entries.isEmpty else {
-			throw MLS.RFC9420.SnapshotError.unexpectedlyEmpty(field: "message_secrets")
-		}
-		let messageFloor = retentionFloor(
-			epoch: context.epoch, depth: UInt64(core.retention.messageSecretsDepth))
-		var messageSecrets: [UInt64: MessageSecrets] = [:]
-		for (epochKey, storeArchive) in core.messageSecrets.entries {
-			guard epochKey <= context.epoch, epochKey >= messageFloor else {
-				throw MLS.RFC9420.SnapshotError.inconsistentStore(
-					"message_secrets epoch \(epochKey) outside window "
-						+ "[\(messageFloor), \(context.epoch)]")
-			}
-			messageSecrets[epochKey] = try storeArchive.restoredStore(
-				epoch: epochKey, topLevel: context,
-				topLevelContextBytes: core.groupContext, hashSize: nh,
-				aeadKeySize: nk, aeadNonceSize: nn)
-		}
-		guard messageSecrets[context.epoch] != nil else {
-			throw MLS.RFC9420.SnapshotError.inconsistentStore(
-				"message_secrets missing current epoch \(context.epoch)")
-		}
+		let resumptionPsks = try MLS.GroupEngine.restoredResumptionPsks(
+			from: core.resumptionPsks, epoch: context.epoch, retention: core.retention,
+			hashSize: nh)
+		let messageSecrets = try MLS.GroupEngine.restoredMessageSecrets(
+			from: core.messageSecrets, context: context,
+			contextBytes: core.groupContext,
+			retention: core.retention, hashSize: nh, aeadKeySize: nk, aeadNonceSize: nn)
 
 		let retention = core.retention.policy
 

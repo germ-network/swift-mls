@@ -416,5 +416,122 @@ import Testing
 	@Test(
 		"windowed maps keep exactly the epochs the retention policy retains, and restore rejects any outside it"
 	)
-	func windowedMapsHonourRetention() throws {}
+	func windowedMapsHonourRetention() throws {
+		let policy = MLS.RetentionPolicy(resumptionPskDepth: 1, messageSecretsDepth: 2)
+		let retention = try Engine.RetentionArchive(narrowing: policy)
+		let psks = Dictionary(
+			uniqueKeysWithValues: try (0...5).map {
+				($0 as UInt64, try secret(UInt8($0)))
+			})
+
+		// At epoch 5 depth 1 keeps {4, 5}; depth 2 keeps {3, 4, 5}.
+		let pskMap = Engine.resumptionPskArchive(psks, epoch: 5, policy: policy)
+		#expect(Set(pskMap.entries.keys) == [4, 5])
+		#expect(pskMap.entries[4] == (try field(4)))
+
+		let ctx = context(epoch: 5)
+		let bytes = try ctx.mlsEncoded()
+		let stores = Dictionary(
+			uniqueKeysWithValues: try (0...5).map {
+				epoch -> (UInt64, Engine.MessageSecrets) in
+				(
+					UInt64(epoch),
+					Engine.MessageSecrets(
+						groupContext: context(epoch: UInt64(epoch)),
+						senderDataSecret: try secret(0x71),
+						signatureKeys: [
+							MLS.LeafIndex(value: 0):
+								MLS.SignaturePublicKey(Data([0xA0]))
+						],
+						tree: MLS.SecretTree.ConsumingSecretTree(
+							restoringNodeSecrets: [0: try secret(0x81)],
+							leafCount: try MLS.LeafCount(validating: 1))
+					)
+				)
+			})
+		let storeMap = try Engine.messageSecretsArchive(stores, epoch: 5, policy: policy)
+		#expect(Set(storeMap.entries.keys) == [3, 4, 5])
+
+		let restoredPsks = try Engine.restoredResumptionPsks(
+			from: pskMap, epoch: 5, retention: retention, hashSize: 32)
+		#expect(Set(restoredPsks.keys) == [4, 5])
+		let restoredStores = try Engine.restoredMessageSecrets(
+			from: storeMap, context: ctx, contextBytes: bytes, retention: retention,
+			hashSize: 32, aeadKeySize: 16, aeadNonceSize: 12)
+		#expect(Set(restoredStores.keys) == [3, 4, 5])
+
+		// Restore rejects an epoch below the floor, above the current epoch, a
+		// missing current epoch, and an empty map.
+		var tooOld = pskMap
+		tooOld.entries[3] = try field(3)
+		#expect(
+			throws: MLS.SnapshotError.inconsistentStore(
+				"resumption_psk epoch 3 outside window [4, 5]")
+		) {
+			_ = try Engine.restoredResumptionPsks(
+				from: tooOld, epoch: 5, retention: retention, hashSize: 32)
+		}
+		var tooNew = pskMap
+		tooNew.entries[6] = try field(6)
+		#expect(
+			throws: MLS.SnapshotError.inconsistentStore(
+				"resumption_psk epoch 6 outside window [4, 5]")
+		) {
+			_ = try Engine.restoredResumptionPsks(
+				from: tooNew, epoch: 5, retention: retention, hashSize: 32)
+		}
+		var noCurrent = pskMap
+		noCurrent.entries[5] = nil
+		#expect(
+			throws: MLS.SnapshotError.inconsistentStore(
+				"resumption_psks missing current epoch 5")
+		) {
+			_ = try Engine.restoredResumptionPsks(
+				from: noCurrent, epoch: 5, retention: retention, hashSize: 32)
+		}
+		#expect(throws: MLS.SnapshotError.unexpectedlyEmpty(field: "resumption_psks")) {
+			_ = try Engine.restoredResumptionPsks(
+				from: Engine.IntegerKeyedMap([:]), epoch: 5, retention: retention,
+				hashSize: 32)
+		}
+		wrongLength(field: "resumption_psk", expected: 48, actual: 32) {
+			_ = try Engine.restoredResumptionPsks(
+				from: pskMap, epoch: 5, retention: retention, hashSize: 48)
+		}
+
+		var storeTooOld = storeMap
+		storeTooOld.entries[2] = storeMap.entries[3]
+		#expect(
+			throws: MLS.SnapshotError.inconsistentStore(
+				"message_secrets epoch 2 outside window [3, 5]")
+		) {
+			_ = try Engine.restoredMessageSecrets(
+				from: storeTooOld, context: ctx, contextBytes: bytes,
+				retention: retention,
+				hashSize: 32, aeadKeySize: 16, aeadNonceSize: 12)
+		}
+		var storeNoCurrent = storeMap
+		storeNoCurrent.entries[5] = nil
+		#expect(
+			throws: MLS.SnapshotError.inconsistentStore(
+				"message_secrets missing current epoch 5")
+		) {
+			_ = try Engine.restoredMessageSecrets(
+				from: storeNoCurrent, context: ctx, contextBytes: bytes,
+				retention: retention,
+				hashSize: 32, aeadKeySize: 16, aeadNonceSize: 12)
+		}
+		#expect(throws: MLS.SnapshotError.unexpectedlyEmpty(field: "message_secrets")) {
+			_ = try Engine.restoredMessageSecrets(
+				from: Engine.IntegerKeyedMap([:]), context: ctx,
+				contextBytes: bytes, retention: retention,
+				hashSize: 32, aeadKeySize: 16, aeadNonceSize: 12)
+		}
+
+		// A window deeper than the epoch saturates the floor at 0.
+		let deep = MLS.RetentionPolicy(resumptionPskDepth: 10)
+		#expect(
+			Set(Engine.resumptionPskArchive(psks, epoch: 5, policy: deep).entries.keys)
+				== [0, 1, 2, 3, 4, 5])
+	}
 }
