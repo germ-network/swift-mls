@@ -250,7 +250,7 @@ import Testing
 
 	private func makeFixture(
 		tree: MLS.TreeKEM.RatchetTree<TagSlot>? = nil, pathSecret: SecretBytes? = nil,
-		corruptTag: Bool = false
+		corruptTag: Bool = false, myLeaf: UInt32 = 1
 	) throws -> Fixture {
 		let tree =
 			try tree ?? syntheticTree([syntheticLeaf("a"), syntheticLeaf("b", at: 1)])
@@ -272,7 +272,8 @@ import Testing
 		return Fixture(
 			input: MLS.GroupEngine.JoinInput(
 				context: context, tree: tree, signer: MLS.LeafIndex(value: 0),
-				myLeafIndex: MLS.LeafIndex(value: 1), leafSecretKey: leafSecretKey,
+				myLeafIndex: MLS.LeafIndex(value: myLeaf),
+				leafSecretKey: leafSecretKey,
 				pathSecret: pathSecret, epoch: epoch,
 				confirmationTag: MLS.ConfirmationTag(tag)),
 			epoch: epoch, leafSecretKey: leafSecretKey)
@@ -371,6 +372,28 @@ import Testing
 		#expect(
 			membership.secretKeys[1].map { bytes($0.data) }
 				== bytes(rootKey.data))
+	}
+
+	@Test
+	func joinInstallsPathKeysFromCommonAncestorOfNonSiblingSigner() throws {
+		let pathSecret = try makePathSecret(0x42)
+		var tree = try syntheticTree([
+			syntheticLeaf("a"), syntheticLeaf("b", at: 1), syntheticLeaf("c", at: 2),
+		])
+		let publicKey = try MLS.TreeKEM.nodeKeyPair(Self.suite, pathSecret: pathSecret)
+			.publicKey
+		try tree.setParent(
+			3,
+			to: MLS.TreeKEM.ParentNode(
+				encryptionKey: TagSlot(publicKey.data), parentHash: Data(),
+				unmergedLeaves: []))
+		let fixture = try makeFixture(tree: tree, pathSecret: pathSecret, myLeaf: 2)
+		let (_, membership) = try join(fixture)
+		let rootKey = try MLS.TreeKEM.nodeKeyPair(Self.suite, pathSecret: pathSecret)
+			.secretKey
+		#expect(Set(membership.secretKeys.keys) == [3, 4])
+		#expect(
+			membership.secretKeys[3].map { bytes($0.data) } == bytes(rootKey.data))
 	}
 
 	@Test

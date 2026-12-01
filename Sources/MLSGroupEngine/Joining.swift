@@ -43,8 +43,9 @@ extension MLS.GroupEngine {
 		}
 	}
 
-	/// RFC 9420 §12.4.3.1's tree-integrity checks on a joined tree, in this
-	/// order: node kinds, each node key, the parent-hash chain, duplicate
+	/// RFC 9420 §12.4.3.1's tree-integrity checks on a joined tree, with the
+	/// library's per-key validation, in this order: node kinds, each node key
+	/// (library policy, not an RFC step), the parent-hash chain, duplicate
 	/// encryption keys, then the tree hash against `treeHash`.
 	///
 	/// `nodeKeys` are the encryption keys the profile resolved for the tree's

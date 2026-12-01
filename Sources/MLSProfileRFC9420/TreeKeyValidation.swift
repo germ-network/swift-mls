@@ -6,7 +6,7 @@ import MLSTreeMath
 extension MLS.TreeKEM.RatchetTree where Slot == MLS.HpkePublicKey {
 	/// The encryption key of every non-blank node, leaf and parent, in
 	/// node-index order.
-	package func nonBlankNodeKeys() -> [MLS.HpkePublicKey] {
+	func nonBlankNodeKeys() -> [MLS.HpkePublicKey] {
 		(0..<serializedNodeCount).compactMap { i in
 			if MLS.TreeMath.isLeaf(i) {
 				leaf(at: .init(value: i / 2))?.encryptionKey

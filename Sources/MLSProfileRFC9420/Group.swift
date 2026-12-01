@@ -385,6 +385,7 @@ extension MLS.RFC9420.Group {
 			throw MLS.RFC9420.GroupError.ownLeafNotFound
 		}
 
+		// bullets 10, 13 and 14
 		let (core, membership) = try MLS.GroupEngine.Core<MLS.RFC9420.EngineProjection>
 			.makeJoined(
 				MLS.GroupEngine.JoinInput(
