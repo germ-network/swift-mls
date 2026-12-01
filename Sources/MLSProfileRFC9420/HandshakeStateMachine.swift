@@ -264,6 +264,11 @@ extension MLS.RFC9420 {
 				removedMemberships: removedMemberships)
 		}
 
+		init(_ validated: consuming MLS.GroupEngine.ValidatedCommit<EngineProjection>) {
+			self.effects = validated.effects
+			self.delta = validated.takeDelta()
+		}
+
 		/// Compose the epoch advance onto `live` (D17 §4). The new-epoch state
 		/// comes from the delta; the retained **old**-epoch message-secret
 		/// stores and resumption PSKs come from `live` (more consumed than at

@@ -53,6 +53,7 @@ enum SyntheticProposal {
 	case remove(MLS.LeafIndex)
 	case preSharedKey(MLS.PreSharedKeyIdentifier)
 	case groupContextExtensions([MLS.Extension])
+	case reInit
 	case externalInit
 	case opaque(MLS.ProposalType, body: Data = Data())
 	/// Maps to an add: applied in the add pass, judged as a non-default type.
@@ -85,6 +86,7 @@ enum SyntheticProjection: MLS.GroupEngine.GroupProjection {
 		case .remove(let leaf): .remove(leaf)
 		case .preSharedKey(let id): .preSharedKey(id)
 		case .groupContextExtensions(let extensions): .groupContextExtensions(extensions)
+		case .reInit: .reInit
 		case .externalInit: .externalInit
 		case .opaque(_, let body): .custom(body: body)
 		}
@@ -97,6 +99,7 @@ enum SyntheticProjection: MLS.GroupEngine.GroupProjection {
 		case .remove: MLS.ProposalType(.remove)
 		case .preSharedKey: MLS.ProposalType(.preSharedKey)
 		case .groupContextExtensions: MLS.ProposalType(.groupContextExtensions)
+		case .reInit: MLS.ProposalType(.reInit)
 		case .externalInit: MLS.ProposalType(.externalInit)
 		case .opaque(let type, _): type
 		case .leafAdd: SyntheticProposal.leafAddType

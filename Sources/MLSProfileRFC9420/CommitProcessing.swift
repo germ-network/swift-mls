@@ -516,11 +516,6 @@ extension MLS.RFC9420.Group {
 		lifetimeCheck: MLS.RFC9420.LifetimeCheck = .unchecked
 	) throws -> MLS.RFC9420.PendingCommit {
 		let message = verified.content
-		// slice 4a: the delta now installs path keys per local membership — each
-		// decaps the commit's path against its own held keys (see the per-
-		// membership loop below), and `apply` installs each. The N > 1 fence is
-		// gone; `commit_secret` agreement across memberships guards a divergent
-		// decap.
 		guard message.content.epoch == context.epoch else {
 			throw MLS.RFC9420.GroupError.wrongEpoch(
 				expected: context.epoch, actual: message.content.epoch)
@@ -534,14 +529,30 @@ extension MLS.RFC9420.Group {
 		guard case .member(let senderIndex) = message.content.sender else {
 			throw MLS.RFC9420.GroupError.unsupportedSender
 		}
-		guard let senderLeafRecord = tree.leaf(at: senderIndex) else {
+		guard tree.leaf(at: senderIndex) != nil else {
 			throw MLS.RFC9420.GroupError.blankSenderLeaf
 		}
-		let senderLeaf = try MLS.RFC9420.LeafNode(mlsEncoded: senderLeafRecord.encoded)
 
-		// 6: resolve the proposal list in list order. An unresolvable
-		// reference is an error, never a skip -- applying a commit with a
-		// shorter list than its sender used would silently diverge state.
+		// Extract frame-bound transcript bytes and confirmation tag before
+		// delegating validation and epoch derivation to the group engine.
+		let signedContent = MLS.Framing.SignedContent(
+			protocolVersion: .mls10, wireFormat: message.wireFormat,
+			encodedContent: try message.content.mlsEncoded(),
+			encodedGroupContext: nil)
+		guard let signature = message.auth.signature else {
+			throw MLS.FramingError.signatureRequired
+		}
+		var signatureWriter = MLS.Writer()
+		try signatureWriter.encode(signature)
+		let confirmedTranscriptHashInput = try signedContent.confirmedTranscriptHashInput(
+			encodedSignature: Data(signatureWriter.bytes))
+		guard let confirmationTag = message.auth.confirmationTag else {
+			throw MLS.FramingError.confirmationTagMissing
+		}
+
+		// Resolve the proposal list in list order. An unresolvable reference
+		// is an error, never a skip -- applying a commit with a shorter list
+		// than its sender used would silently diverge state.
 		var resolved: [MLS.RFC9420.StoredProposal] = []
 		for entry in commit.proposals {
 			switch entry {
@@ -560,443 +571,20 @@ extension MLS.RFC9420.Group {
 			}
 		}
 
-		// §12.2 list validation and §12.1 per-proposal validity, over the
-		// resolved list -- "decide what's valid to apply", the half phase
-		// 5 explicitly left here. Runs against the *provisional*
-		// extensions per §12.3 ("The new extensions MUST be used when
-		// evaluating other proposals in this list"), so GCE is folded in
-		// before anything is judged. The reinit/branch PSK-usage rejection
-		// stays `resolvePsk`'s (`unsupportedResumptionUsage`, at the
-		// availability step just below) -- this pass checks only what
-		// §12.1.4 adds, the nonce length.
-		var provisionalExtensions = context.extensions
-		for stored in resolved {
-			if case .groupContextExtensions(let extensions) = stored.proposal {
-				provisionalExtensions = extensions
-			}
+		let enginePath = commit.path.map { path in
+			(leaf: path.leafNode, nodes: path.nodes.map(\.pathNode))
 		}
-		let updateChanges = try validateProposalList(
-			resolved, committer: senderIndex,
-			provisionalExtensions: provisionalExtensions,
-			currentTime: lifetimeCheck.unixSeconds,
-			provider: provider)
-
-		// §12.4.2 makes PSK *availability* its own step, five bullets
-		// before the tree is touched: "Verify that all PreSharedKey
-		// proposals in the proposals vector are available." Resolved here,
-		// in RFC order, and reused at the derivation step below -- so a
-		// commit naming a PSK we don't hold dies before any tree work.
-		let pskIDs = resolved.compactMap { stored -> MLS.RFC9420.PreSharedKeyIdentifier? in
-			guard case .preSharedKey(let id) = stored.proposal else { return nil }
-			return id
-		}
-		let resolvedPsks = try pskIDs.map { id -> (encodedID: Data, psk: SecretBytes) in
-			guard let secret = try resolvePsk(id, psk) else {
-				throw MLS.RFC9420.GroupError.unresolvedPreSharedKey
-			}
-			return (try id.mlsEncoded(), secret)
-		}
-
-		// 7: path-required. **The RFC contradicts itself here.** §12.4's
-		// pseudocode and §17.4's "Path Required" registry column both give
-		// four types -- update, remove, external_init,
-		// group_context_extensions -- while §12.4.2's own receive-side
-		// bullet names only "any Update or Remove proposals, or if it's
-		// empty". No erratum is filed. The four-type set wins: it is the
-		// normative registry plus the algorithm, and it is strictly safer.
-		// Do not "fix" this to two types against §12.4.2 alone -- that
-		// would accept a pathless GroupContextExtensions commit §12.4
-		// forbids.
-		let pathRequired =
-			resolved.isEmpty
-			|| resolved.contains { stored in
-				switch stored.proposal {
-				case .update, .remove, .externalInit, .groupContextExtensions: true
-				// app_data_update is Path Required N (§7.2.1) — same class as PSK.
-				case .add, .preSharedKey, .reInit, .appDataUpdate: false
-				// An opaque body: §12.4's "New proposal types MUST state whether
-				// they require a path", but the library cannot read that for a
-				// type it doesn't know — treated as path-not-required (see
-				// `committing`'s twin for the consumer's recourse).
-				case .custom: false
-				}
-			}
-		if pathRequired && commit.path == nil {
-			throw MLS.RFC9420.GroupError.pathRequired
-		}
-
-		// A ReInit-bearing commit is rejected rather than applied, because
-		// the alternative here is uniquely bad: it would *succeed*.
-		//
-		// RFC 9420 §12.4.2: "If the Commit included a ReInit proposal, the
-		// client MUST NOT use the group to send messages anymore. Instead,
-		// it MUST wait for a Welcome message from the committer meeting
-		// the requirements of Section 11.2." ReInit is deferred
-		// project-wide, so there is no state to transition into and no
-		// Welcome path to wait on.
-		//
-		// This rejection lives here, not in `validateProposalList`,
-		// because ReInit is the one deferred type that does not perturb
-		// the key schedule: processing it would silently return a
-		// live-looking `Group` the caller must not send from -- the one
-		// case where "unimplemented" and "succeeded" are indistinguishable
-		// to a caller. Every §12.2 list-validity rule that CAN be caught
-		// in `validateProposalList` is (ExternalInit included -- it is
-		// rejected there, not left to "die at the confirmation tag", which
-		// a malicious committer computes just as the receiver does).
-		if resolved.contains(where: {
-			if case .reInit = $0.proposal { true } else { false }
-		}) {
-			throw MLS.RFC9420.GroupError.unsupportedReInit
-		}
-
-		// 8: apply proposals in §12.3's order, NOT list order.
-		//
-		// GroupContextExtensions is computed first and separately, because
-		// §12.3 says "The new extensions MUST be used when evaluating
-		// other proposals in this list" -- its output is *input* to
-		// everything after it, not merely earlier in sequence.
-		// `validateProposalList` above already judged every proposal
-		// against these provisional extensions; this hoisted copy is what
-		// made that possible.
-		//
-		// GCE is routed here rather than through `RatchetTree.apply`
-		// deliberately: it changes `GroupContext.extensions`, which a
-		// `RatchetTree` does not have and must not learn about. See
-		// `TreeEditError.notATreeEditingProposal`'s own doc comment --
-		// passing one to `apply` is a caller error by design, exactly as
-		// for preSharedKey/reInit/externalInit.
-
-		let applied = try applyProposals(resolved, committer: senderIndex)
-		var provisionalTree = applied.tree
-		let blankedNodes = applied.blankedNodes
-		let addedLeaves = applied.addedLeaves
-
-		// Slice 4b eviction: a commit that removes one of THIS device's local
-		// memberships evicts it rather than throwing (4a's `removedFromGroup`). A
-		// removed member is framing-authenticated (signature + MAC passed above)
-		// but cannot derive the new epoch's key schedule — the commit's fresh path
-		// entropy is not delivered to a removed member (RFC 9420 §3.2) — so it
-		// cannot verify the confirmation tag; §12.4.2 says such a client SHOULD
-		// promptly delete its state. So partition the local memberships:
-		//   - FULL eviction (no survivor): the delta is EMPTY and terminal — no
-		//     member here can derive the new epoch. Package the `membershipRemoved`
-		//     effects (the private-frame consumption is already in `self`); `apply`
-		//     returns the group unchanged and the app tears down.
-		//   - PARTIAL eviction (≥1 survivor): a survivor derives the new epoch
-		//     normally; the delta drops the removed memberships and advances.
-		// Precedence: PSK availability and the ReInit rejection run above (RFC
-		// 9420 §12.4.2 order), so a full-eviction commit that ALSO names a PSK this
-		// member cannot resolve is rejected with that error rather than packaged as
-		// an eviction — an edge, since a removed member has no use for the PSK.
-		let removedLeaves = resolved.compactMap { stored -> MLS.LeafIndex? in
-			if case .remove(let leaf) = stored.proposal { return leaf }
-			return nil
-		}
-		let localLeaves = Set(memberships.map(\.leafIndex))
-		let removedLocal = localLeaves.intersection(removedLeaves)
-		let survivingMemberships = memberships.filter {
-			!removedLocal.contains($0.leafIndex)
-		}
-
-		if !removedLocal.isEmpty, survivingMemberships.isEmpty {
-			// FULL eviction — framing-authenticated, not tag-confirmed. Empty,
-			// terminal delta: no path validation, no decap, no epoch advance. The
-			// advance fields below are placeholders `apply` never reads (it returns
-			// at the terminal branch): the current-epoch store and resumption PSK
-			// are always retained, but the exporter tree can be legitimately absent
-			// on a migration-restored group (predating the snapshot's exporter
-			// key), so fall back rather than requiring state the terminal delta
-			// does not use. Only `removed`/`membershipRemoved` are reported here —
-			// any add/update in the same commit belongs to an epoch this device
-			// never enters, and is not tag-confirmed (likewise any app_data_update
-			// or custom-proposal body: an evicted member cannot tag-confirm it, so
-			// surfacing it would present unverified data as a commit effect).
-			guard let store = core.messageSecrets[context.epoch],
-				let resumption = core.resumptionPsks[context.epoch]
-			else {
-				throw MLS.RFC9420.GroupError.messageFromUnretainedEpoch(
-					epoch: context.epoch)
-			}
-			let exporter =
-				core.exporterTrees[context.epoch]
-				?? MLS.Extensions.ExporterTree(restoringFrontier: [:])
-			let effects = commitMembershipEffects(
-				committer: senderIndex, epochAdvanced: nil, added: [],
-				updateChanges: [],
-				committerChange: nil, removedLeaves: removedLeaves,
-				localMembershipLeaves: localLeaves, appDataUpdates: [],
-				customProposals: [])
-			return MLS.RFC9420.PendingCommit(
-				effects: effects, base: context, baseMemberships: localLeaves,
-				newContext: context, newTree: tree, newEpoch: epoch,
-				newSecretKeysByLeaf: [:],
-				newInterimTranscriptHash: interimTranscriptHash,
-				newMessageStore: store, newExporterTree: exporter,
-				newResumptionPsk: resumption, removedMemberships: removedLocal)
-		}
-
-		// The committer's own path-leaf refresh, for the credential effects
-		// (set inside the path block below once `path.leafNode` is validated).
-		var committerChange:
-			(
-				leaf: MLS.LeafIndex, old: MLS.RFC9420.CredentialPresentation,
-				new: MLS.RFC9420.CredentialPresentation
-			)?
-
-		// 9: merge the UpdatePath (each SURVIVING membership decaps its own path),
-		// or take the pathless commit_secret. `newSecretKeysByLeaf` is the per-
-		// membership install the D17 delta carries.
-		var newSecretKeysByLeaf: [MLS.LeafIndex: [UInt32: MLS.HpkeSecretKey]] = [:]
-		let commitSecret: SecretBytes
-
-		if let path = commit.path {
-			// 9a: §12.4.2's path bullet is two sentences, and both bind:
-			// "Validate the LeafNode as specified in Section 7.3. The
-			// leaf_node_source field MUST be set to commit."
-			//
-			// §7.3 splits into an authenticity half (the leaf's own
-			// signature, over a TBS that binds `(group_id, leaf_index)`
-			// for a commit-sourced leaf) and a policy half (lifetime,
-			// capabilities, required_capabilities). Both halves run here
-			// -- this leaf is the committer's *new* identity binding, and
-			// installing it unverified means every later message from
-			// that member verifies against a key nothing ever proved they
-			// hold. (An earlier revision ran only the authenticity half
-			// and deferred policy "to phase 6"; the stage-5 review found
-			// the deferral had silently outlived its phase.)
-			guard case .commit = path.leafNode.source else {
-				throw MLS.RFC9420.GroupError.updatePathLeafNotCommitSource
-			}
-			try path.leafNode.verifySignature(
-				provider,
-				placement: .inGroup(
-					groupID: context.groupID, leafIndex: senderIndex))
-			var pathMemberCapabilities: [MLS.RFC9420.Capabilities] = []
-			var pathMemberCredentialTypes: Set<MLS.RFC9420.CredentialType> = []
-			for (index, record) in provisionalTree.nonBlankLeaves()
-			where index != senderIndex {
-				let leaf = try MLS.RFC9420.LeafNode(mlsEncoded: record.encoded)
-				pathMemberCapabilities.append(leaf.capabilities)
-				pathMemberCredentialTypes.insert(leaf.credential.credentialType)
-			}
-			try path.leafNode.validatePolicy(
-				.commitUpdatePath,
-				groupRequirements:
-					try provisionalExtensions
-					.requiredCapabilities(),
-				memberCredentialTypes: pathMemberCredentialTypes,
-				memberCapabilities: pathMemberCapabilities)
-			// §12.4.2's own bullet, distinct from the whole-tree freshness
-			// sweep below so each is separately testable -- a crafted leaf
-			// reusing the committer's key necessarily also trips the
-			// sweep, which is what made the earlier shared error case
-			// mutation-invisible.
-			guard path.leafNode.encryptionKey != senderLeaf.encryptionKey else {
-				throw MLS.RFC9420.GroupError.updatePathReusesCommitterKey
-			}
-
-			// 9c: "Verify that none of the public keys in the UpdatePath
-			// appear in any node of the new ratchet tree." "New" means
-			// after §12.3's proposals are applied but BEFORE this path is
-			// merged -- both halves matter. Against the pre-proposal tree
-			// this misses a key a Remove just freed; after the merge it is
-			// vacuous, since merging is what puts these keys in the tree.
-			let pathKeys =
-				[path.leafNode.encryptionKey] + path.nodes.map(\.encryptionKey)
-			try checkUpdatePathKeysAreFresh(pathKeys, in: provisionalTree)
-			// Library policy: validate UpdatePath HPKE keys before merge.
-			for key in pathKeys {
-				try provider.validateHpkePublicKey(key)
-			}
-
-			// The committer's own leaf is refreshed by its path; report the
-			// presentation change (slice 4b). Usually an encryption-key-only
-			// `updated`, but a committer MAY carry a new credential/key here.
-			committerChange = (
-				leaf: senderIndex,
-				old: MLS.RFC9420.CredentialPresentation(
-					credential: senderLeaf.credential,
-					signatureKey: senderLeaf.signatureKey),
-				new: MLS.RFC9420.CredentialPresentation(
-					credential: path.leafNode.credential,
-					signatureKey: path.leafNode.signatureKey)
-			)
-
-			// 9d
-			try provisionalTree.applyUpdatePath(
-				sender: senderIndex, leaf: try path.leafNode.record,
-				pathNodes: path.nodes.map(\.pathNode), provider)
-
-			// §12.4.2/§7.6: "Verify that the following fields are unique among the
-			// members of the group: signature_key" -- the whole-tree half of that
-			// rule for the path leaf specifically. `applyProposals`'s own sweep
-			// (Add/Update leaves, run before this block) cannot see this leaf, since
-			// it does not exist in the tree until `applyUpdatePath` just above
-			// merged it -- so a committer rotating into a signature key some other
-			// leaf already holds would otherwise be accepted here and only wedge a
-			// future join's `validateLeaves`. Checked on the POST-merge tree
-			// deliberately: a commit that removes the colliding member in the same
-			// commit leaves no collision. Harmless on the non-rotating path, where
-			// the committer's kept key was already unique.
-			for (leafIndex, record) in provisionalTree.nonBlankLeaves()
-			where leafIndex != senderIndex {
-				let leaf = try MLS.RFC9420.LeafNode(mlsEncoded: record.encoded)
-				guard leaf.signatureKey != path.leafNode.signatureKey else {
-					throw MLS.RFC9420.GroupError.duplicateSignatureKey(
-						leaf: leafIndex)
-				}
-			}
-
-			// 9e: the provisional GroupContext the sender encrypted path
-			// secrets against -- new epoch, POST-merge tree hash, OLD
-			// confirmed transcript hash, new extensions. Every one of those
-			// four is a distinct way to get this wrong and each produces a
-			// silent decap failure rather than a useful error.
-			let provisionalContext = MLS.RFC9420.GroupContext(
-				version: context.version, cipherSuite: context.cipherSuite,
-				groupID: context.groupID, epoch: try context.nextEpoch(),
-				treeHash: try provisionalTree.treeHash(provider),
-				confirmedTranscriptHash: context.confirmedTranscriptHash,
-				extensions: provisionalExtensions)
-
-			// 10 + 9f + 9g, per local membership: each prunes and decaps against
-			// its OWN held keys and pending self-Update (the pruning-before-decap
-			// ordering, the committer-not-proposer Update seeding, and the decap
-			// are all in `installKeysForMembership`). Every membership recovers the
-			// same whole-group `commit_secret` — the path secret converges at the
-			// root — so a divergence means the memberships decapped inconsistent
-			// path material and the commit is rejected, never applied.
-			let provisionalContextEncoded = try provisionalContext.mlsEncoded()
-			let migratedUpdateSecrets = Self.migratedUpdateSecrets(resolved)
-			var agreedCommitSecret: SecretBytes?
-			for membership in survivingMemberships {
-				let (keys, derived) = try installKeysForMembership(
-					membership, path: path, provisionalTree: provisionalTree,
-					senderIndex: senderIndex,
-					provisionalContextEncoded: provisionalContextEncoded,
-					blankedNodes: blankedNodes, addedLeaves: addedLeaves,
-					migratedUpdateSecrets: migratedUpdateSecrets, provider)
-				if let agreed = agreedCommitSecret {
-					guard derived == agreed else {
-						throw MLS.RFC9420.GroupError.divergentCommitSecret
-					}
-				} else {
-					agreedCommitSecret = derived
-				}
-				newSecretKeysByLeaf[membership.leafIndex] = keys
-			}
-			// The loop always runs (`survivingMemberships` is non-empty here — a
-			// full eviction returned at the terminal branch above), so agreement is
-			// set. Guard rather than fall back to the all-zero pathless secret,
-			// which would be wrong for a path commit.
-			guard let agreed = agreedCommitSecret else {
-				throw MLS.RFC9420.GroupError.membershipMismatch
-			}
-			commitSecret = agreed
-		} else {
-			// S23: §12.4.2 -- a commit without a path contributes an
-			// all-zero commit_secret of the hash's own length, not an
-			// absent one. No decap: each membership only sheds keys for the
-			// nodes this commit blanked, off its own path.
-			commitSecret = try SecretBytes(
-				bytes: Data(repeating: 0, count: provider.hashSize))
-			for membership in survivingMemberships {
-				newSecretKeysByLeaf[membership.leafIndex] = prunedSecretKeys(
-					heldSecretKeys: membership.secretKeys,
-					ownLeaf: membership.leafIndex, blankedNodes: blankedNodes,
-					senderIndex: nil, leafCount: provisionalTree.leafCount)
-			}
-		}
-
-		// 11. The wire format is part of §8.2's confirmed-transcript-hash
-		// input, and a private-framed commit carries `.privateMessage` --
-		// so this must be the frame's actual format, not a constant, or a
-		// private commit's transcript (and thus its confirmation tag)
-		// diverges from its sender's.
-		let signedContent = MLS.Framing.SignedContent(
-			protocolVersion: .mls10, wireFormat: message.wireFormat,
-			encodedContent: try message.content.mlsEncoded(),
-			encodedGroupContext: nil)
-		guard let signature = message.auth.signature else {
-			throw MLS.FramingError.signatureRequired
-		}
-		var signatureWriter = MLS.Writer()
-		try signatureWriter.encode(signature)
-		let confirmedTranscriptHash = try MLS.Framing.confirmedTranscriptHash(
-			provider, interimBefore: interimTranscriptHash,
-			input: try signedContent.confirmedTranscriptHashInput(
-				encodedSignature: Data(signatureWriter.bytes)))
-
-		// 12
-		let newContext = MLS.RFC9420.GroupContext(
-			version: context.version, cipherSuite: context.cipherSuite,
-			groupID: context.groupID, epoch: try context.nextEpoch(),
-			treeHash: try provisionalTree.treeHash(provider),
-			confirmedTranscriptHash: confirmedTranscriptHash,
-			extensions: provisionalExtensions)
-
-		// 13-14
-		let pskSecret = try MLS.KeySchedule.pskSecret(provider, psks: resolvedPsks)
-		let newEpoch = try MLS.KeySchedule.advance(
-			provider, initSecret: epoch.initSecret, commitSecret: commitSecret,
-			pskSecret: pskSecret, groupContext: try newContext.mlsEncoded())
-
-		// 15: constant-time, via MLS.ConfirmationTag's own ==.
-		guard let confirmationTag = message.auth.confirmationTag else {
-			throw MLS.FramingError.confirmationTagMissing
-		}
-		let expectedTag = try MLS.Framing.confirmationTag(
-			provider, confirmationKey: newEpoch.confirmationKey,
-			confirmedTranscriptHash: confirmedTranscriptHash)
-		guard expectedTag == confirmationTag else {
-			throw MLS.RFC9420.GroupError.confirmationTagMismatch
-		}
-
-		// Build the epoch DELTA (D17 §2). The new-epoch message store and
-		// exporter tree are built standalone from the NEW epoch's inputs; the
-		// old-epoch stores and resumption PSKs are deliberately NOT captured —
-		// `apply(onto:)` takes them from the live group (D17 §4), which is what
-		// keeps consumption made while the commit was pending from being rolled
-		// back. `pendingUpdates` clearing likewise happens at apply.
-		let (newStore, newExporter) = try Self.makeEpochMessageState(
-			context: newContext, senderDataSecret: newEpoch.senderDataSecret,
-			encryptionSecret: newEpoch.encryptionSecret,
-			applicationExportSecret: newEpoch.applicationExportSecret,
-			tree: provisionalTree, provider)
-		let newInterim = try MLS.Framing.interimTranscriptHash(
-			provider, confirmed: confirmedTranscriptHash,
-			confirmationTag: confirmationTag)
-		let effects = commitMembershipEffects(
+		let input = MLS.GroupEngine.CommitInput<MLS.RFC9420.EngineProjection>(
 			committer: senderIndex,
-			epochAdvanced: .epochAdvanced(
-				from: context.epoch, to: newContext.epoch, committer: senderIndex),
-			added: applied.added, updateChanges: updateChanges,
-			committerChange: committerChange, removedLeaves: removedLeaves,
-			localMembershipLeaves: localLeaves,
-			appDataUpdates: resolved.compactMap {
-				if case .appDataUpdate(let update) = $0.proposal {
-					update
-				} else {
-					nil
-				}
-			},
-			customProposals: resolved.compactMap {
-				if case .custom(let type, let body) = $0.proposal {
-					(type: type, body: body)
-				} else {
-					nil
-				}
-			})
-		return MLS.RFC9420.PendingCommit(
-			effects: effects, base: context, baseMemberships: localLeaves,
-			newContext: newContext, newTree: provisionalTree,
-			newEpoch: MLS.RFC9420.Group.EpochSecrets(retaining: newEpoch),
-			newSecretKeysByLeaf: newSecretKeysByLeaf,
-			newInterimTranscriptHash: newInterim,
-			newMessageStore: newStore, newExporterTree: newExporter,
-			newResumptionPsk: newEpoch.resumptionPsk,
-			removedMemberships: removedLocal)
+			proposals: resolved.map { ($0.proposal, $0.sender) },
+			path: enginePath,
+			confirmedTranscriptHashInput: confirmedTranscriptHashInput,
+			confirmationTag: confirmationTag,
+			migratedUpdateSecrets: Self.migratedUpdateSecrets(resolved))
+		let validated = try core.state.validatedCommit(
+			input, memberships: memberships, psk: psk,
+			currentTime: lifetimeCheck.unixSeconds, provider: provider)
+		return MLS.RFC9420.PendingCommit(validated)
 	}
 
 	/// What `applyProposals` hands back: the provisional tree plus the two
