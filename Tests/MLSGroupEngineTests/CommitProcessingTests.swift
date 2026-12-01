@@ -14,22 +14,85 @@ import Testing
 /// real HPKE material, so path commits are covered through the RFC profile's
 /// suites; these pin the rules and ordering the engine owns.
 @Suite struct CommitProcessingTests {
+	private func index(_ value: UInt32) -> MLS.LeafIndex { MLS.LeafIndex(value: value) }
+
+	private func groupContext(epoch: UInt64 = 1) -> MLS.GroupContext {
+		MLS.GroupContext(
+			version: .mls10, cipherSuite: .curve25519Aes128, groupID: syntheticGroupID,
+			epoch: epoch, treeHash: Data(), confirmedTranscriptHash: Data(),
+			extensions: [])
+	}
+
+	private static func expectInvalidPublicKey(
+		sourceLocation: SourceLocation = #_sourceLocation,
+		_ body: () throws -> Void
+	) {
+		do {
+			try body()
+			Issue.record(
+				"expected MLS.CryptoError.invalidPublicKey, got no error",
+				sourceLocation: sourceLocation)
+		} catch MLS.CryptoError.invalidPublicKey {
+			// expected
+		} catch {
+			Issue.record(
+				"expected MLS.CryptoError.invalidPublicKey, got \(error)",
+				sourceLocation: sourceLocation)
+		}
+	}
+
 	// MARK: Update proposals
 
 	/// An Update's key is validated after its signature verifies, so a bad
 	/// signature is reported ahead of a bad key.
 	@Test func updateKeyIsValidatedAfterSignature() throws {
-		Issue.record("pending")
+		let tree = try syntheticTree(["a", "b"].map { syntheticLeaf($0) })
+		let badKey = MLS.HpkePublicKey(Data("b2".utf8))
+		let spy = SpyKeyProvider(rejectedKeys: [badKey])
+		let leaf = syntheticLeaf("b2", source: .update, signedLeafIndex: 9)
+		#expect(throws: SyntheticError.badLeafSignature) {
+			try SyntheticProjection.validateProposalList(
+				[(.update(leaf), .member(index(1)))], committer: index(0),
+				tree: tree,
+				groupContext: groupContext(), groupRequirements: nil,
+				currentTime: nil,
+				provider: spy)
+		}
+		#expect(spy.validatedKeys.isEmpty)
 	}
 
 	@Test func updateWithInvalidKeyIsRejected() throws {
-		Issue.record("pending")
+		let tree = try syntheticTree(["a", "b"].map { syntheticLeaf($0) })
+		let badKey = MLS.HpkePublicKey(Data("b2".utf8))
+		let spy = SpyKeyProvider(rejectedKeys: [badKey])
+		let leaf = syntheticLeaf("b2", source: .update, signedLeafIndex: 1)
+		Self.expectInvalidPublicKey {
+			_ = try SyntheticProjection.validateProposalList(
+				[(.update(leaf), .member(index(1)))], committer: index(0),
+				tree: tree,
+				groupContext: groupContext(), groupRequirements: nil,
+				currentTime: nil,
+				provider: spy)
+		}
+		#expect(spy.validatedKeys == [badKey])
 	}
 
 	/// The key check precedes §7.3 leaf policy, so a bad key is reported ahead
 	/// of a policy violation.
 	@Test func updateKeyIsValidatedBeforePolicy() throws {
-		Issue.record("pending")
+		let tree = try syntheticTree(["a", "b"].map { syntheticLeaf($0) })
+		let reusedKey = MLS.HpkePublicKey(Data("b".utf8))
+		let spy = SpyKeyProvider(rejectedKeys: [reusedKey])
+		let leaf = syntheticLeaf("b", source: .update, signedLeafIndex: 1)
+		Self.expectInvalidPublicKey {
+			_ = try SyntheticProjection.validateProposalList(
+				[(.update(leaf), .member(index(1)))], committer: index(0),
+				tree: tree,
+				groupContext: groupContext(), groupRequirements: nil,
+				currentTime: nil,
+				provider: spy)
+		}
+		#expect(spy.validatedKeys == [reusedKey])
 	}
 
 	// MARK: Effects

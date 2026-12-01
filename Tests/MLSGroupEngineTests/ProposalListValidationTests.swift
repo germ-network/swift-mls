@@ -17,7 +17,7 @@ import Testing
 	private let x509 = MLS.CredentialType(.x509)
 
 	private var provider: any MLS.CipherSuiteProvider {
-		SwiftCryptoProvider().cipherSuiteProvider(for: .curve25519Aes128)!
+		SpyKeyProvider()
 	}
 
 	private func index(_ value: UInt32) -> MLS.LeafIndex { MLS.LeafIndex(value: value) }

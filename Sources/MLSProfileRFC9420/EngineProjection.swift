@@ -57,8 +57,6 @@ extension MLS.RFC9420 {
 			try leaf.verifySignature(
 				provider,
 				placement: .inGroup(groupID: groupID, leafIndex: leafIndex))
-			// Validate the Update's HPKE key after its signature (library policy).
-			try provider.validateHpkePublicKey(leaf.encryptionKey)
 		}
 
 		package static func encryptionKey(of leaf: Leaf) -> MLS.HpkePublicKey {
