@@ -461,36 +461,6 @@ extension MLS.RFC9420.Group {
 		return MLS.RFC9420.Transition(group: group, output: output)
 	}
 
-	/// Assemble the §5.3.1 membership/credential effects a commit had (slice 4b),
-	/// shared by receive (`validatedDelta`) and send (`committing`) so both report
-	/// the same effects. `epochAdvanced` is `nil` for a full eviction (no member
-	/// could derive the new epoch). `committerChange` is the committer's own
-	/// path-leaf refresh (`nil` for a pathless commit). A `removed` leaf that
-	/// names a local membership also emits `membershipRemoved`.
-	func commitMembershipEffects(
-		committer: MLS.LeafIndex,
-		epochAdvanced: MLS.RFC9420.CommitEffect?,
-		added: [(leaf: MLS.LeafIndex, presentation: MLS.RFC9420.CredentialPresentation)],
-		updateChanges: [(
-			leaf: MLS.LeafIndex, old: MLS.RFC9420.CredentialPresentation,
-			new: MLS.RFC9420.CredentialPresentation
-		)],
-		committerChange: (
-			leaf: MLS.LeafIndex, old: MLS.RFC9420.CredentialPresentation,
-			new: MLS.RFC9420.CredentialPresentation
-		)?,
-		removedLeaves: [MLS.LeafIndex],
-		localMembershipLeaves: Set<MLS.LeafIndex>,
-		appDataUpdates: [MLS.Extensions.AppDataUpdate],
-		customProposals: [(type: MLS.RFC9420.ProposalType, body: Data)]
-	) -> MLS.RFC9420.CommitEffects {
-		MLS.GroupEngine.commitEffects(
-			committer: committer, epochAdvanced: epochAdvanced, added: added,
-			updateChanges: updateChanges, committerChange: committerChange,
-			removedLeaves: removedLeaves, localMembershipLeaves: localMembershipLeaves,
-			appDataUpdates: appDataUpdates, customProposals: customProposals)
-	}
-
 	/// The commit-processing core, on an *already authenticated* frame —
 	/// §12.4.2 from the proposal-validation bullet onward (the framing signature,
 	/// its preceding bullet, is already checked by the caller) — producing the
@@ -587,39 +557,6 @@ extension MLS.RFC9420.Group {
 		return MLS.RFC9420.PendingCommit(validated)
 	}
 
-	/// What `applyProposals` hands back: the provisional tree plus the two
-	/// index sets that feed key pruning (`blankedNodes`) and copath
-	/// exclusion (`addedLeaves`).
-	struct AppliedProposals {
-		var tree: MLS.RFC9420.RatchetTree
-		var blankedNodes: Set<UInt32>
-		/// Added members in application order, each with the presentation its
-		/// KeyPackage carried (slice 4b's `.added` effect).
-		var added: [(leaf: MLS.LeafIndex, presentation: MLS.RFC9420.CredentialPresentation)]
-		/// The leaves an Add filled — for copath exclusion at decap.
-		var addedLeaves: Set<MLS.LeafIndex> { Set(added.map(\.leaf)) }
-	}
-
-	/// The §12.3 application pass, run by the shared engine so `processing`
-	/// (receive) and `committing` (construct) land on byte-identical trees
-	/// and the same `blankedNodes`/`addedLeaves` sets.
-	func applyProposals(
-		_ resolved: [MLS.RFC9420.StoredProposal], committer: MLS.LeafIndex
-	) throws -> AppliedProposals {
-		let applied = try MLS.RFC9420.EngineProjection.applyProposals(
-			resolved.map { ($0.proposal, $0.sender) }, committer: committer, to: tree)
-		return AppliedProposals(
-			tree: applied.tree, blankedNodes: applied.blankedNodes,
-			added: applied.added.map {
-				(
-					leaf: $0.leaf,
-					presentation: MLS.RFC9420.CredentialPresentation(
-						credential: $0.view.credential,
-						signatureKey: $0.view.signatureKey)
-				)
-			})
-	}
-
 	/// The current, pre-commit roster's capabilities and credential types:
 	/// the engine's roster over this group's tree. Shared by
 	/// `validateProposalList` and, `@_spi(Migration)`, by
@@ -632,61 +569,6 @@ extension MLS.RFC9420.Group {
 		credentialTypes: Set<MLS.RFC9420.CredentialType>
 	) {
 		try MLS.RFC9420.EngineProjection.memberRoster(of: tree)
-	}
-
-	/// RFC 9420 §12.2 (list rules) and §12.1 (per-proposal validity), over
-	/// the resolved list, judged by the shared engine.
-	func validateProposalList(
-		_ resolved: [MLS.RFC9420.StoredProposal], committer: MLS.LeafIndex,
-		provisionalExtensions: [MLS.RFC9420.Extension],
-		currentTime: UInt64?,
-		provider: any MLS.CipherSuiteProvider
-	) throws -> [(
-		leaf: MLS.LeafIndex, old: MLS.RFC9420.CredentialPresentation,
-		new: MLS.RFC9420.CredentialPresentation
-	)] {
-		try MLS.RFC9420.EngineProjection.validateProposalList(
-			resolved.map { ($0.proposal, $0.sender) }, committer: committer, tree: tree,
-			groupContext: context,
-			groupRequirements: try provisionalExtensions.requiredCapabilities(),
-			currentTime: currentTime, provider: provider
-		).map {
-			(
-				leaf: $0.leaf,
-				old: MLS.RFC9420.CredentialPresentation(
-					credential: $0.old.credential,
-					signatureKey: $0.old.signatureKey),
-				new: MLS.RFC9420.CredentialPresentation(
-					credential: $0.new.credential,
-					signatureKey: $0.new.signatureKey)
-			)
-		}
-	}
-
-	/// Resumption ids resolve from this group's own retained history;
-	/// everything else goes to the caller. A `reinit`/`branch` usage is
-	/// rejected outright for the same reason `join` rejects it: those
-	/// carry §12.4.3.1 rules that are meaningless without ReInit/branching
-	/// support, which this project defers project-wide.
-	/// Returns `SecretBytes?` so a resumption PSK never leaves zeroizing
-	/// storage: the resumption branch hands back the retained `SecretBytes`
-	/// directly, and the external branch's callback is `SecretBytes?` too,
-	/// so no PSK secret passes through `Data` on the way in.
-	func resolvePsk(
-		_ id: MLS.RFC9420.PreSharedKeyIdentifier,
-		_ external: (MLS.RFC9420.PreSharedKeyIdentifier) throws -> SecretBytes?
-	) throws -> SecretBytes? {
-		try core.state.resolvedPsk(for: id, external: external)
-	}
-
-	/// RFC 9420 §7.5: forwarder to the shared engine.
-	func prunedSecretKeys(
-		heldSecretKeys: [UInt32: MLS.HpkeSecretKey], ownLeaf: MLS.LeafIndex,
-		blankedNodes: Set<UInt32>, senderIndex: MLS.LeafIndex?, leafCount: MLS.LeafCount
-	) -> [UInt32: MLS.HpkeSecretKey] {
-		MLS.GroupEngine.prunedSecretKeys(
-			heldSecretKeys: heldSecretKeys, ownLeaf: ownLeaf,
-			blankedNodes: blankedNodes, senderIndex: senderIndex, leafCount: leafCount)
 	}
 
 	/// Resolved Updates that carry a migration-supplied leaf secret
@@ -711,33 +593,5 @@ extension MLS.RFC9420.Group {
 				else { return nil }
 				return (leafNode.encryptionKey, secret)
 			}, uniquingKeysWith: { first, _ in first })
-	}
-
-	/// Decap the committer's path for one local membership, returning that
-	/// membership's installed new-epoch keys and derived `commit_secret`.
-	func installKeysForMembership(
-		_ membership: MLS.RFC9420.Membership,
-		path: MLS.RFC9420.UpdatePath,
-		provisionalTree: MLS.RFC9420.RatchetTree,
-		senderIndex: MLS.LeafIndex,
-		provisionalContextEncoded: Data,
-		blankedNodes: Set<UInt32>,
-		addedLeaves: Set<MLS.LeafIndex>,
-		migratedUpdateSecrets: [MLS.HpkePublicKey: MLS.HpkeSecretKey],
-		_ provider: any MLS.CipherSuiteProvider
-	) throws -> (keys: [UInt32: MLS.HpkeSecretKey], commitSecret: SecretBytes) {
-		try core.state.decappedKeys(
-			for: membership, pathNodes: path.nodes.map(\.pathNode),
-			provisionalTree: provisionalTree, committer: senderIndex,
-			provisionalContextEncoded: provisionalContextEncoded,
-			blankedNodes: blankedNodes, addedLeaves: addedLeaves,
-			migratedUpdateSecrets: migratedUpdateSecrets, provider: provider)
-	}
-
-	/// Forwarder to the shared engine's UpdatePath freshness check.
-	func checkUpdatePathKeysAreFresh(
-		_ keys: [MLS.HpkePublicKey], in tree: MLS.RFC9420.RatchetTree
-	) throws {
-		try MLS.GroupEngine.checkUpdatePathKeysAreFresh(keys, in: tree)
 	}
 }
