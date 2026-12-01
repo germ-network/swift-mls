@@ -697,6 +697,34 @@ import Testing
 		#expect(spy.validatedKeys.isEmpty)
 	}
 
+	/// The path leaf's §7.3 policy runs against the members other than the
+	/// committer, whose old leaf is being replaced: its capabilities must not
+	/// reject the new leaf's credential type.
+	@Test func pathLeafPolicyRosterExcludesCommitter() throws {
+		let x509 = MLS.CredentialType(.x509)
+		let committerOld = syntheticLeaf("a", at: 0)
+		let other = syntheticLeaf(
+			"b", at: 1, credentials: [MLS.CredentialType(.basic), x509])
+		let core = try makeCore(tree: try syntheticTree([committerOld, other]))
+		let memberships = [makeMembership(1, secretKeys: [2: try makeSecretKey(0x21)])]
+		let pathLeaf = syntheticLeaf(
+			"a-next", at: 0, credential: .other(type: x509, data: Data("cert".utf8)),
+			credentials: [MLS.CredentialType(.basic), x509],
+			source: .commit(parentHash: Data()))
+		// A nodeless path reaches `applyUpdatePath` and fails there, after policy.
+		let input = MLS.GroupEngine.CommitInput<SyntheticProjection>(
+			committer: index(0), proposals: [],
+			path: (leaf: pathLeaf, nodes: []),
+			confirmedTranscriptHashInput: Data("roster".utf8),
+			confirmationTag: MLS.ConfirmationTag(Data(repeating: 0, count: 32)))
+
+		#expect(throws: MLS.TreeKEM.TreeError.wrongPathNodeCount(expected: 1, actual: 0)) {
+			_ = try core.validatedCommit(
+				input, memberships: memberships, psk: { _ in nil },
+				currentTime: nil, provider: SpyKeyProvider())
+		}
+	}
+
 	/// A path's keys are validated before the path is merged, so an invalid
 	/// key is reported ahead of a malformed path.
 	@Test func pathKeyValidationPrecedesMerge() throws {

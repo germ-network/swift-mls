@@ -461,19 +461,6 @@ extension MLS.RFC9420.Group {
 		return MLS.RFC9420.Transition(group: group, output: output)
 	}
 
-	/// The commit-processing core, on an *already authenticated* frame —
-	/// §12.4.2 from the proposal-validation bullet onward (the framing signature,
-	/// its preceding bullet, is already checked by the caller) — producing the
-	/// D17 epoch **delta**
-	/// (`PendingCommit`) rather than a successor `Group`: it validates and
-	/// derives the successor epoch, reading no message-secret state, so
-	/// `apply(onto:)` can compose it onto a live group that kept operating
-	/// (D17 §2/§4). A `PublicMessage`-framed commit reaches here after its
-	/// membership MAC and framing signature are checked; a `PrivateMessage`
-	/// one (`unprotect`) after its AEAD and signature are checked. Either way
-	/// the frame is trusted on entry, and the epoch/group/member/blank-leaf
-	/// checks below still run because the private path does not repeat them.
-	///
 	/// Assemble the §5.3.1 membership/credential effects a commit had (slice 4b),
 	/// shared by receive (`validatedDelta`) and send (`committing`) so both report
 	/// the same effects. `epochAdvanced` is `nil` for a full eviction (no member
@@ -504,6 +491,19 @@ extension MLS.RFC9420.Group {
 			appDataUpdates: appDataUpdates, customProposals: customProposals)
 	}
 
+	/// The commit-processing core, on an *already authenticated* frame —
+	/// §12.4.2 from the proposal-validation bullet onward (the framing signature,
+	/// its preceding bullet, is already checked by the caller) — producing the
+	/// D17 epoch **delta**
+	/// (`PendingCommit`) rather than a successor `Group`: it validates and
+	/// derives the successor epoch, reading no message-secret state, so
+	/// `apply(onto:)` can compose it onto a live group that kept operating
+	/// (D17 §2/§4). A `PublicMessage`-framed commit reaches here after its
+	/// membership MAC and framing signature are checked; a `PrivateMessage`
+	/// one (`unprotect`) after its AEAD and signature are checked. Either way
+	/// the frame is trusted on entry, and the epoch/group/member/blank-leaf
+	/// checks below still run because the private path does not repeat them.
+	///
 	/// Internal: the public entries are the `validating(commit:)` overloads,
 	/// which compose the returned delta onto the live group via `apply(onto:)`.
 	/// Gated on `VerifiedCommit`, not a raw `AuthenticatedContent`, so it cannot
