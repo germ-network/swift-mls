@@ -290,12 +290,83 @@ struct IngestKeyValidationTests {
 
 	@Test("receiving a commit whose UpdatePath leaf key is invalid is rejected")
 	func receivingRejectsPathWithInvalidLeafKey() throws {
-		Issue.record("unimplemented")
+		let pair = try ProposalValidationTests.pair()
+		var randomness = try MLS.RFC9420.Group.CommitRandomness.generate(Self.provider)
+		randomness.leafEncryptionPublicKey = Self.invalidKey
+		let sent = try pair.groupA.committing(
+			PermissiveKeyProvider(Self.provider),
+			proposals: [],
+			signingKey: pair.alice.signingKey,
+			randomness: randomness,
+			lifetimeCheck: .unchecked,
+			framing: .publicMessage)
+		guard case .publicMessage(let commit) = sent.output.message else {
+			Issue.record("expected publicMessage")
+			return
+		}
+		Self.expectInvalidPublicKey {
+			_ = try pair.groupB.processing(
+				Self.provider, commit: commit, proposals: .init(), psk: { _ in nil }
+			)
+		}
 	}
 
 	@Test("receiving a commit whose UpdatePath node key is invalid is rejected")
 	func receivingRejectsPathWithInvalidNodeKey() throws {
-		Issue.record("unimplemented")
+		let provider = Self.provider
+		let trio = try ProposalValidationTests.trio()
+		let senderIndex = trio.groupA.myLeafIndex
+		let (_, validNodeKey) = try provider.hpkeGenerateKeyPair()
+		let (_, leafKey) = try provider.hpkeGenerateKeyPair()
+
+		// Alice's direct path in a four-leaf tree is nodes 1 and 3, both with
+		// non-empty copath resolutions. Place the invalid key at node 3 with a
+		// consistent parent-hash chain so every RFC check through path merge passes.
+		var tree = trio.groupA.tree
+		try tree.blankDirectPath(of: senderIndex)
+		try tree.setParent(
+			1,
+			to: .init(
+				encryptionKey: validNodeKey, parentHash: Data(), unmergedLeaves: [])
+		)
+		try tree.setParent(
+			3,
+			to: .init(
+				encryptionKey: Self.invalidKey, parentHash: Data(),
+				unmergedLeaves: []))
+		let parentHash = try tree.parentHashForLeaf(senderIndex, provider)
+
+		var leaf = try MLS.RFC9420.LeafNode(
+			mlsEncoded: try #require(trio.groupA.tree.leaf(at: senderIndex)).encoded)
+		leaf.encryptionKey = leafKey
+		leaf.source = .commit(parentHash: parentHash)
+		leaf.signature = try MLS.signWithLabel(
+			provider, privateKey: trio.alice.signingKey, label: "LeafNodeTBS",
+			content: try leaf.toBeSigned(
+				placement: .inGroup(
+					groupID: trio.groupA.context.groupID, leafIndex: senderIndex
+				)))
+		let ciphertext = MLS.HpkeCiphertext(
+			kemOutput: Data(repeating: 1, count: 32),
+			ciphertext: Data(repeating: 2, count: 32))
+		let path = MLS.RFC9420.UpdatePath(
+			leafNode: leaf,
+			nodes: [
+				.init(
+					encryptionKey: validNodeKey,
+					encryptedPathSecret: [ciphertext]),
+				.init(
+					encryptionKey: Self.invalidKey,
+					encryptedPathSecret: [ciphertext]),
+			])
+
+		let message = try ConstructedRejectionTests.craftedCommit(
+			.init(alice: trio.alice, groupA: trio.groupA, groupB: trio.groupB),
+			proposals: [], path: path)
+		Self.expectInvalidPublicKey {
+			_ = try trio.groupB.processing(
+				provider, commit: message, proposals: .init(), psk: { _ in nil })
+		}
 	}
 
 	// MARK: UpdatePath, send

@@ -830,9 +830,13 @@ extension MLS.RFC9420.Group {
 			// merged -- both halves matter. Against the pre-proposal tree
 			// this misses a key a Remove just freed; after the merge it is
 			// vacuous, since merging is what puts these keys in the tree.
-			try checkUpdatePathKeysAreFresh(
-				[path.leafNode.encryptionKey] + path.nodes.map(\.encryptionKey),
-				in: provisionalTree)
+			let pathKeys =
+				[path.leafNode.encryptionKey] + path.nodes.map(\.encryptionKey)
+			try checkUpdatePathKeysAreFresh(pathKeys, in: provisionalTree)
+			// Library policy: validate UpdatePath HPKE keys before merge.
+			for key in pathKeys {
+				try provider.validateHpkePublicKey(key)
+			}
 
 			// The committer's own leaf is refreshed by its path; report the
 			// presentation change (slice 4b). Usually an encryption-key-only
