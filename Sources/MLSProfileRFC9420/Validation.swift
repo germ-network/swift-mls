@@ -96,7 +96,9 @@ extension MLS.RFC9420.KeyPackage {
 
 	/// RFC 9420 §10.1, all four bullets, for a KeyPackage received in an
 	/// Add proposal. §7.3's signature half runs too — an Add is exactly
-	/// where an unverified leaf could otherwise enter the tree.
+	/// where an unverified leaf could otherwise enter the tree. Also checks
+	/// `initKey` and `leafNode.encryptionKey` with
+	/// `provider.validateHpkePublicKey` (library policy).
 	/// `currentTime` is the leaf lifetime check's time, as in
 	/// `LeafNode.validatePolicy`; nil skips it.
 	public func validate(
@@ -107,12 +109,12 @@ extension MLS.RFC9420.KeyPackage {
 		memberCapabilities: some Collection<MLS.RFC9420.Capabilities>,
 		currentTime: UInt64? = nil
 	) throws {
-		// Structural checks first, signatures last: §10.1 lists bullets,
-		// not a sequence, and a structural violation (a reused init key,
-		// a wrong suite) also breaks the signature it sits under -- so
-		// checking structure first is what makes each rejection
-		// *distinguishable*, and therefore testable without a signing
-		// oracle.
+		// Structural checks first, then signatures, keys last: §10.1 lists
+		// bullets, not a sequence, and a structural violation (a reused init
+		// key, a wrong suite) also breaks the signature it sits under -- so
+		// checking structure first makes each rejection *distinguishable*
+		// without a signing oracle, and checking keys last ensures a forged
+		// KeyPackage fails signature verification before key validation.
 		guard version == groupContext.version else {
 			throw MLS.RFC9420.GroupError.protocolVersionMismatch
 		}
@@ -130,5 +132,7 @@ extension MLS.RFC9420.KeyPackage {
 			currentTime: currentTime)
 		try verifySignature(provider)
 		try leafNode.verifySignature(provider, placement: .keyPackage)
+		try provider.validateHpkePublicKey(initKey)
+		try provider.validateHpkePublicKey(leafNode.encryptionKey)
 	}
 }

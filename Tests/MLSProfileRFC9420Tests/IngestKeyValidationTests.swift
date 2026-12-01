@@ -2,9 +2,84 @@ import Foundation
 import MLSCodec
 import MLSCrypto
 import MLSTreeKEM
+import SecretBytes
 import Testing
 
 @testable import MLSProfileRFC9420
+
+/// A `CipherSuiteProvider` wrapper that forwards every operation to `inner`
+/// except `validateHpkePublicKey`, which is a no-op. Lets send-side fixtures
+/// build genuine commits carrying an invalid key so receive-side validation
+/// can be tested against real wire messages.
+private struct PermissiveKeyProvider: MLS.CipherSuiteProvider {
+	let inner: any MLS.CipherSuiteProvider
+
+	init(_ inner: any MLS.CipherSuiteProvider) {
+		self.inner = inner
+	}
+
+	var cipherSuite: MLS.CipherSuite { inner.cipherSuite }
+	var hashSize: Int { inner.hashSize }
+	var aeadKeySize: Int { inner.aeadKeySize }
+	var aeadNonceSize: Int { inner.aeadNonceSize }
+	var hpkeSecretKeySize: Int? { inner.hpkeSecretKeySize }
+
+	func randomBytes(_ count: Int) -> Data { inner.randomBytes(count) }
+	func hash(_ data: Data) throws -> Data { try inner.hash(data) }
+	func kdfExtract(salt: some ContiguousBytes, ikm: some ContiguousBytes) throws -> Data {
+		try inner.kdfExtract(salt: salt, ikm: ikm)
+	}
+	func kdfExpand(prk: some ContiguousBytes, info: Data, length: Int) throws -> Data {
+		try inner.kdfExpand(prk: prk, info: info, length: length)
+	}
+	func kdfExtractSecret(salt: some ContiguousBytes, ikm: some ContiguousBytes) throws
+		-> SecretBytes
+	{
+		try inner.kdfExtractSecret(salt: salt, ikm: ikm)
+	}
+	func kdfExpandSecret(prk: some ContiguousBytes, info: Data, length: Int) throws
+		-> SecretBytes
+	{
+		try inner.kdfExpandSecret(prk: prk, info: info, length: length)
+	}
+	func sign(privateKey: MLS.SignatureSecretKey, content: Data) throws -> Data {
+		try inner.sign(privateKey: privateKey, content: content)
+	}
+	func verify(publicKey: MLS.SignaturePublicKey, content: Data, signature: Data) throws
+		-> Bool
+	{
+		try inner.verify(publicKey: publicKey, content: content, signature: signature)
+	}
+	func aeadSeal(key: Data, nonce: Data, aad: Data?, plaintext: Data) throws -> Data {
+		try inner.aeadSeal(key: key, nonce: nonce, aad: aad, plaintext: plaintext)
+	}
+	func aeadOpen(key: Data, nonce: Data, aad: Data?, ciphertext: Data) throws -> Data {
+		try inner.aeadOpen(key: key, nonce: nonce, aad: aad, ciphertext: ciphertext)
+	}
+	func hpkeGenerateKeyPair() throws -> (MLS.HpkeSecretKey, MLS.HpkePublicKey) {
+		try inner.hpkeGenerateKeyPair()
+	}
+	func hpkeSeal(publicKey: MLS.HpkePublicKey, info: Data, aad: Data?, plaintext: Data) throws
+		-> (
+			enc: Data, ciphertext: Data
+		)
+	{
+		try inner.hpkeSeal(publicKey: publicKey, info: info, aad: aad, plaintext: plaintext)
+	}
+	func hpkeOpen(
+		enc: Data, secretKey: MLS.HpkeSecretKey, info: Data, aad: Data?, ciphertext: Data
+	) throws -> Data {
+		try inner.hpkeOpen(
+			enc: enc, secretKey: secretKey, info: info, aad: aad, ciphertext: ciphertext
+		)
+	}
+	func hpkeDeriveKeyPair(ikm: some ContiguousBytes) throws -> (
+		MLS.HpkeSecretKey, MLS.HpkePublicKey
+	) {
+		try inner.hpkeDeriveKeyPair(ikm: ikm)
+	}
+	func validateHpkePublicKey(_ key: MLS.HpkePublicKey) throws {}
+}
 
 /// Every HPKE public key that enters group state from outside -- a KeyPackage's
 /// `init_key` and leaf key, an Update's leaf key, an UpdatePath's leaf and node
@@ -28,35 +103,138 @@ struct IngestKeyValidationTests {
 		sourceLocation: SourceLocation = #_sourceLocation,
 		_ body: () throws -> Void
 	) {
-		Issue.record("unimplemented", sourceLocation: sourceLocation)
+		do {
+			try body()
+			Issue.record(
+				"expected MLS.CryptoError.invalidPublicKey, got no error",
+				sourceLocation: sourceLocation)
+		} catch MLS.CryptoError.invalidPublicKey {
+			// expected
+		} catch {
+			Issue.record(
+				"expected MLS.CryptoError.invalidPublicKey, got \(error)",
+				sourceLocation: sourceLocation)
+		}
 	}
 
 	// MARK: KeyPackage (Add)
 
 	@Test("receiving an Add whose KeyPackage init_key is invalid is rejected")
 	func receivingRejectsAddWithInvalidInitKey() throws {
-		Issue.record("unimplemented")
+		let pair = try ProposalValidationTests.pair()
+		let carol = try CommitKeyUniquenessTests.member("carol", initKey: Self.invalidKey)
+		let commit = try ProposalValidationTests.craftedCommit(
+			group: pair.groupA, signingKey: pair.alice.signingKey,
+			proposals: [.proposal(.add(carol.keyPackage))])
+		Self.expectInvalidPublicKey {
+			_ = try pair.groupB.processing(
+				Self.provider, commit: commit, proposals: .init(), psk: { _ in nil }
+			)
+		}
 	}
 
 	@Test("receiving an Add whose KeyPackage leaf encryption_key is invalid is rejected")
 	func receivingRejectsAddWithInvalidLeafKey() throws {
-		Issue.record("unimplemented")
+		let pair = try ProposalValidationTests.pair()
+		let carol = try CommitKeyUniquenessTests.member(
+			"carol", encryptionKey: Self.invalidKey)
+		let sent = try pair.groupA.committing(
+			PermissiveKeyProvider(Self.provider),
+			proposals: [.proposal(.add(carol.keyPackage))],
+			signingKey: pair.alice.signingKey,
+			randomness: .generate(Self.provider),
+			lifetimeCheck: .unchecked,
+			includePath: false,
+			framing: .publicMessage)
+		guard case .publicMessage(let commit) = sent.output.message else {
+			Issue.record("expected publicMessage")
+			return
+		}
+		Self.expectInvalidPublicKey {
+			_ = try pair.groupB.processing(
+				Self.provider, commit: commit, proposals: .init(), psk: { _ in nil }
+			)
+		}
 	}
 
 	@Test("committing an Add whose init_key is invalid is refused before any signature")
 	func committingRefusesAddWithInvalidInitKeyBeforeSigning() throws {
-		Issue.record("unimplemented")
+		let pair = try ProposalValidationTests.pair()
+		let carol = try CommitKeyUniquenessTests.member("carol", initKey: Self.invalidKey)
+		let recorder = SignerSeamTests.RoleRecorder(
+			provider: Self.provider, key: pair.alice.signingKey)
+		Self.expectInvalidPublicKey {
+			_ = try pair.groupA.committing(
+				Self.provider, proposals: [.proposal(.add(carol.keyPackage))],
+				sign: recorder.sign, randomness: .generate(Self.provider),
+				lifetimeCheck: .unchecked)
+		}
+		#expect(recorder.roles.isEmpty)
 	}
 
 	@Test("committing an Add whose leaf encryption_key is invalid is refused")
 	func committingRefusesAddWithInvalidLeafKey() throws {
-		Issue.record("unimplemented")
+		let pair = try ProposalValidationTests.pair()
+		let carol = try CommitKeyUniquenessTests.member(
+			"carol", encryptionKey: Self.invalidKey)
+		let recorder = SignerSeamTests.RoleRecorder(
+			provider: Self.provider, key: pair.alice.signingKey)
+		Self.expectInvalidPublicKey {
+			_ = try pair.groupA.committing(
+				Self.provider, proposals: [.proposal(.add(carol.keyPackage))],
+				sign: recorder.sign, randomness: .generate(Self.provider),
+				lifetimeCheck: .unchecked)
+		}
+		#expect(recorder.roles.isEmpty)
 	}
 
 	/// An order guard: green before the key check exists, and kept green by it.
 	@Test("a KeyPackage with a bad signature and an invalid key fails for its signature")
 	func keyPackageSignatureCheckedBeforeKeys() throws {
-		Issue.record("unimplemented")
+		let pair = try ProposalValidationTests.pair()
+		// Distinct invalid keys so `leafNode.encryptionKey != initKey` passes.
+		let secondInvalidKey = MLS.HpkePublicKey(Data([1]) + Data(count: 31))
+		let carol = try CommitKeyUniquenessTests.member(
+			"carol", encryptionKey: Self.invalidKey, initKey: secondInvalidKey)
+
+		// Corrupt outer KeyPackage signature.
+		var badOuter = carol.keyPackage
+		badOuter.signature[0] ^= 1
+		let outerCommit = try ProposalValidationTests.craftedCommit(
+			group: pair.groupA, signingKey: pair.alice.signingKey,
+			proposals: [.proposal(.add(badOuter))])
+		do {
+			_ = try pair.groupB.processing(
+				Self.provider, commit: outerCommit, proposals: .init(),
+				psk: { _ in nil })
+			Issue.record(
+				"expected signatureVerificationFailed for bad KeyPackage signature")
+		} catch MLS.CryptoError.signatureVerificationFailed {
+			// expected
+		} catch {
+			Issue.record("expected signatureVerificationFailed, got \(error)")
+		}
+
+		// Corrupt inner LeafNode signature, with a valid outer KeyPackage signature.
+		var badLeaf = carol.keyPackage
+		badLeaf.leafNode.signature[0] ^= 1
+		badLeaf.signature = try MLS.signWithLabel(
+			Self.provider, privateKey: carol.signingKey, label: "KeyPackageTBS",
+			content: try badLeaf.toBeSigned())
+		let leafCommit = try ProposalValidationTests.craftedCommit(
+			group: pair.groupA, signingKey: pair.alice.signingKey,
+			proposals: [.proposal(.add(badLeaf))])
+		do {
+			_ = try pair.groupB.processing(
+				Self.provider, commit: leafCommit, proposals: .init(),
+				psk: { _ in nil })
+			Issue.record(
+				"expected signatureVerificationFailed for bad LeafNode signature")
+		} catch MLS.CryptoError.signatureVerificationFailed {
+			// expected
+		} catch {
+			Issue.record("expected signatureVerificationFailed, got \(error)")
+		}
 	}
 
 	// MARK: Update
