@@ -2,6 +2,7 @@ import Foundation
 import MLSCodec
 import MLSCrypto
 import MLSExtensions
+import MLSGroupEngine
 import MLSSecretTree
 import MLSTreeKEM
 import MLSTreeMath
@@ -12,6 +13,17 @@ import SecretBytes
 /// 1's `own_next_generation` (§4.7) uses it as the "exhausted" sentinel. Held as
 /// a `UInt64` because it does not fit the in-memory `UInt32` generation counters.
 private let generationCeiling: UInt64 = 1 << 32
+
+extension MLS.RFC9420.Group {
+	typealias OwnSendArchive = MLS.GroupEngine.OwnSendArchive
+	typealias PendingUpdateEntryArchive = MLS.GroupEngine.PendingUpdateEntryArchive
+	typealias EpochSecretsArchive = MLS.GroupEngine.EpochSecretsArchive
+	typealias MessageSecretStoreArchive = MLS.GroupEngine.MessageSecretStoreArchive
+	typealias SecretTreeStateArchive = MLS.GroupEngine.SecretTreeStateArchive
+	typealias ChainArchive = MLS.GroupEngine.ChainArchive
+	typealias SkippedKeyArchive = MLS.GroupEngine.SkippedKeyArchive
+	typealias RetentionArchive = MLS.GroupEngine.RetentionArchive
+}
 
 extension MLS.RFC9420.Group {
 	// MARK: - Schema (spec/snapshot.md §4)
@@ -117,34 +129,6 @@ extension MLS.RFC9420.Group {
 		}
 	}
 
-	/// A membership's own send state for one epoch (slice 3b): its two send
-	/// ratchets, seeded together from one leaf secret and never carrying skipped
-	/// keys (own send is strictly sequential). The next generation is NOT stored —
-	/// it equals each chain's `head_generation` by construction (own chains never
-	/// retire), so a separate counter would be a second wire form for one state.
-	struct OwnSendArchive: Codable, Sendable, Equatable {
-		var handshakeChain: ChainArchive
-		var applicationChain: ChainArchive
-
-		enum CodingKeys: Int, CodingKey, ArchiveIntegerCodingKey {
-			case handshakeChain = 0
-			case applicationChain = 1
-		}
-	}
-
-	/// One proposed new leaf key pair in a membership's pending self-Update. The
-	/// public key is opaque wire bytes; the secret is the proposed leaf HPKE
-	/// private key.
-	struct PendingUpdateEntryArchive: Codable, Sendable, Equatable {
-		var publicKey: Data
-		@SecretField var secret: SecretBytes
-
-		enum CodingKeys: Int, CodingKey, ArchiveIntegerCodingKey {
-			case publicKey = 0
-			case secret = 1
-		}
-	}
-
 	/// Reads just the `format` field so `restore(from archive:)` can dispatch to
 	/// the matching decode without first committing to a struct shape. `format`
 	/// is key 0, so under spec/snapshot.md §3's strictly-increasing-keys rule it
@@ -233,100 +217,6 @@ extension MLS.RFC9420.Group {
 		enum CodingKeys: Int, CodingKey, ArchiveIntegerCodingKey {
 			case handshake = 0
 			case application = 1
-		}
-	}
-
-	/// spec/snapshot.md §4.2. `epoch_authenticator` is a plain byte string, not
-	/// a `@SecretField`: it is RFC 9420 §8.7's out-of-band comparison value,
-	/// non-confidential by design.
-	struct EpochSecretsArchive: Codable, Sendable, Equatable {
-		@SecretField var initSecret: SecretBytes
-		@SecretField var exporterSecret: SecretBytes
-		var epochAuthenticator: Data
-		@SecretField var membershipKey: SecretBytes
-
-		enum CodingKeys: Int, CodingKey, ArchiveIntegerCodingKey {
-			case initSecret = 0
-			case exporterSecret = 1
-			case epochAuthenticator = 2
-			case
-				membershipKey = 3
-		}
-	}
-
-	/// spec/snapshot.md §4.3. Slice 3b: `chains` now holds **remote** senders'
-	/// ratchets only — a local membership's own send ratchet moved to its
-	/// `MembershipArchive.ownSend`, so `own_next_generation` (former key 5) is
-	/// gone from here.
-	struct MessageSecretStoreArchive: Codable, Sendable, Equatable {
-		var groupContext: Data
-		@SecretField var senderDataSecret: SecretBytes
-		var signatureKeys: MLS.RFC9420.IntegerKeyedMap<Data>
-		var secretTree: SecretTreeStateArchive
-		var chains: MLS.RFC9420.IntegerKeyedMap<ChainArchive>
-
-		enum CodingKeys: Int, CodingKey, ArchiveIntegerCodingKey {
-			case groupContext = 0
-			case senderDataSecret = 1
-			case signatureKeys = 2
-			case
-				secretTree = 3
-			case chains = 4
-		}
-	}
-
-	struct SecretTreeStateArchive: Codable, Sendable, Equatable {
-		var leafCount: UInt32
-		var nodeSecrets: MLS.RFC9420.IntegerKeyedMap<SecretField<SecretBytes>>
-
-		enum CodingKeys: Int, CodingKey, ArchiveIntegerCodingKey {
-			case leafCount = 0
-			case nodeSecrets = 1
-		}
-	}
-
-	/// spec/snapshot.md §4.3 `Chain`. `headSecret` is a *plain optional* of
-	/// `SecretField`, not `@SecretField var … ?`: the wrapper's `Value` must be
-	/// `SecretRestorable`, which `Optional<SecretBytes>` is not. Absent
-	/// (`nil`) is the retired encoding — `head_generation` is then `2^32`.
-	struct ChainArchive: Codable, Sendable, Equatable {
-		var headGeneration: UInt64
-		var headSecret: SecretField<SecretBytes>?
-		var skipped: MLS.RFC9420.IntegerKeyedMap<SkippedKeyArchive>
-
-		enum CodingKeys: Int, CodingKey, ArchiveIntegerCodingKey {
-			case headGeneration = 0
-			case headSecret = 1
-			case skipped = 2
-		}
-	}
-
-	/// spec/snapshot.md §4.3 `SkippedKey`. `nonce` is plain: an AEAD nonce is
-	/// not confidential (uniqueness, not secrecy, is its requirement), and the
-	/// live cache holds it as `Data`.
-	struct SkippedKeyArchive: Codable, Sendable, Equatable {
-		@SecretField var key: SecretBytes
-		var nonce: Data
-
-		enum CodingKeys: Int, CodingKey, ArchiveIntegerCodingKey {
-			case key = 0
-			case nonce = 1
-		}
-	}
-
-	/// spec/snapshot.md §4.4. Each value < 2^32, so `UInt32` is the exact type.
-	struct RetentionArchive: Codable, Sendable, Equatable {
-		var resumptionPskDepth: UInt32
-		var messageSecretsDepth: UInt32
-		var maxForwardJump: UInt32
-		var maxSkippedKeysPerSender: UInt32
-
-		enum CodingKeys: Int, CodingKey, ArchiveIntegerCodingKey {
-			case resumptionPskDepth = 0
-			case messageSecretsDepth = 1
-			case
-				maxForwardJump = 2
-			case maxSkippedKeysPerSender = 3
 		}
 	}
 
