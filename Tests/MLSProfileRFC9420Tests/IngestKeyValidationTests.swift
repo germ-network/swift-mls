@@ -637,6 +637,16 @@ struct IngestKeyValidationTests {
 
 	@Test("creating a group from a leaf whose encryption_key is invalid is refused")
 	func creatingRefusesLeafWithInvalidKey() throws {
-		Issue.record("unimplemented")
+		let alice = try CommitKeyUniquenessTests.member(
+			"alice", encryptionKey: Self.invalidKey)
+		Self.expectInvalidPublicKey {
+			_ = try MLS.RFC9420.Group.create(
+				Self.provider,
+				groupID: Self.provider.randomBytes(Self.provider.hashSize),
+				leafNode: alice.keyPackage.leafNode,
+				leafSecretKey: alice.leafSecretKey,
+				epochSecret: SecretBytes(randomByteCount: Self.provider.hashSize),
+				lifetimeCheck: .unchecked)
+		}
 	}
 }
