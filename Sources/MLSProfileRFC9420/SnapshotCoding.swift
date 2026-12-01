@@ -1,68 +1,10 @@
 import Foundation
 import MLSCodec
+import MLSVocabulary
 import SecretBytes
 
 extension MLS.RFC9420 {
-	/// Errors from snapshot encode/decode and restore validation. Kept apart
-	/// from `GroupError`: those are the live join/commit pipeline's; these are
-	/// the persistence boundary's, and a caller restoring a snapshot catches a
-	/// different failure set than one processing a commit.
-	public enum SnapshotError: Error, Sendable, Equatable {
-		/// `format` is neither 2 (what this build encodes, and decodes by value or
-		/// from an archive) nor 1 (the legacy flat shape, decoded only from an
-		/// archive via `restore(from archive:)` — the format-2-shaped `Snapshot`
-		/// value cannot represent it, so `restore(from: Snapshot)` throws this for
-		/// a format-1 value). spec/snapshot.md §5: an unknown `format` is a decode
-		/// error, never a silent reinterpretation.
-		case unsupportedFormat(UInt64)
-		/// A `config` section was present. spec/snapshot.md §4.5: neither format
-		/// defines config keys, so the section MUST be absent — a group is
-		/// never silently restored under rules it was not persisted under.
-		case unexpectedConfig
-		/// The restoring provider's cipher suite differs from the one named in
-		/// `group_context` (spec/snapshot.md §4.1.1: `group_context` is the single
-		/// source of truth for the suite).
-		case cipherSuiteMismatch
-		/// A length-constrained byte string (spec/snapshot.md §3.1) was the
-		/// wrong length for the suite: `Nh`/`Nk`/`Nn`/`Nsk`.
-		case wrongLength(field: String, expected: Int, actual: Int)
-		/// A `{ + uint => ... }` map the schema marks "never empty" was empty
-		/// (spec/snapshot.md §4.1.1/§4.1.2/§4.3), or `memberships` itself was
-		/// empty (§4.1).
-		case unexpectedlyEmpty(field: String)
-		/// An integer map key exceeded the addressable range (`Int`), so it
-		/// could neither be emitted as a CBOR integer key nor round-tripped.
-		/// Unreachable for real state (epochs and packed chain keys stay far
-		/// below `Int.max`); a guard, not a path.
-		case integerKeyUnrepresentable(UInt64)
-		/// A `Chain` violated spec/snapshot.md §4.3's retirement rule:
-		/// `head_secret` present with `head_generation == 2^32`, or absent with
-		/// `head_generation != 2^32`.
-		case malformedChainRetirement(headGeneration: UInt64, headSecretPresent: Bool)
-		/// A skipped-key generation was ≥ the chain's `head_generation`
-		/// (spec/snapshot.md §4.3: `skipped` keys MUST be < `head_generation`).
-		case skippedGenerationNotBelowHead(generation: UInt64, headGeneration: UInt64)
-		/// A `Retention` value was ≥ 2^32 (spec/snapshot.md §4.4: each < 2^32).
-		case retentionValueOutOfRange(field: String, value: UInt64)
-		/// A store's key packing, index bound, epoch key, or `group_context`
-		/// consistency failed a spec/snapshot.md §4.3 cross-consistency MUST.
-		case inconsistentStore(String)
-		/// `tree_secret_keys` named a node that is not on the member's own
-		/// direct path, is blank, or is out of range (spec/snapshot.md §4.1.2
-		/// key 0).
-		case treeSecretKeyOffDirectPath(node: UInt32)
-		/// A membership's leaf index did not name a non-blank leaf of
-		/// `ratchet_tree` (spec/snapshot.md §4.1; format 1's `my_leaf_index`,
-		/// §4.7).
-		case myLeafIndexBlank(UInt32)
-		/// Retained for compatibility, no longer thrown: format 1 had no
-		/// `pending_updates` field, so `makeSnapshot()` refused a `Group` holding
-		/// an uncommitted self-proposed Update rather than silently dropping its
-		/// leaf secret. Format 2 persists pending Updates per membership (and is
-		/// what `makeSnapshot()` now emits), so this case is unreachable; format 1
-		/// is decode-only and never encoded.
-		case pendingUpdatesUnsupported
-	}
+	public typealias SnapshotError = MLS.SnapshotError
 }
 
 extension MLS.RFC9420 {
