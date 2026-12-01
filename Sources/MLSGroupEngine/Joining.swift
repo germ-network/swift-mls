@@ -57,7 +57,13 @@ extension MLS.GroupEngine {
 		treeHash: Data,
 		provider: any MLS.CipherSuiteProvider
 	) throws {
-		fatalError("unimplemented")
+		try tree.validateNodeKinds()
+		for key in nodeKeys { try provider.validateHpkePublicKey(key) }
+		try tree.validateParentHashChain(provider)
+		try tree.validateNoDuplicateEncryptionKeys()
+		guard try tree.treeHash(provider) == treeHash else {
+			throw MLS.TreeKEM.TreeError.treeHashMismatch
+		}
 	}
 }
 

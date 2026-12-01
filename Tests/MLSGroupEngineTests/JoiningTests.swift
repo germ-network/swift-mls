@@ -15,44 +15,108 @@ import Testing
 @Suite struct JoiningTests {
 	// MARK: Joined-tree validation
 
-	@Test(.disabled("pending"))
+	private static let suite = SwiftCryptoProvider().cipherSuiteProvider(
+		for: .curve25519Aes128)!
+
+	private static func key(_ name: String) -> MLS.HpkePublicKey {
+		MLS.HpkePublicKey(Data(name.utf8))
+	}
+
+	/// Two leaves and a non-blank parent that no leaf's parent-hash chain covers.
+	private static func treeWithUncoveredParent(
+		parentKey: String = "parent"
+	) throws -> MLS.TreeKEM.RatchetTree<TagSlot> {
+		var tree = try syntheticTree([syntheticLeaf("a"), syntheticLeaf("b", at: 1)])
+		try tree.setParent(
+			1,
+			to: MLS.TreeKEM.ParentNode(
+				encryptionKey: TagSlot(Data(parentKey.utf8)), parentHash: Data(),
+				unmergedLeaves: []))
+		return tree
+	}
+
+	@Test
 	func joinedTreeValidatesEachNodeKeyOnceInOrder() throws {
-		// Each given node key gets exactly one validateHpkePublicKey call, in
-		// the order given, and no other key is validated.
+		let tree = try syntheticTree([syntheticLeaf("a"), syntheticLeaf("b", at: 1)])
+		let spy = SpyKeyProvider()
+		let given = [Self.key("z"), Self.key("a"), Self.key("m")]
+		try MLS.GroupEngine.validateJoinedTree(
+			tree, nodeKeys: given, treeHash: try tree.treeHash(Self.suite),
+			provider: spy)
+		#expect(spy.validatedKeys == given)
 	}
 
-	@Test(.disabled("pending"))
+	@Test
 	func joinedTreeChecksNodeKindsBeforeAnyKey() throws {
-		// A node-kind error is thrown before the provider sees any key.
+		let tree = try MLS.TreeKEM.RatchetTree<TagSlot>(
+			nodes: [
+				.parent(
+					MLS.TreeKEM.ParentNode(
+						encryptionKey: TagSlot(Data("p".utf8)),
+						parentHash: Data(),
+						unmergedLeaves: [])),
+				nil,
+				.leaf(
+					try SyntheticProjection.record(
+						for: syntheticLeaf("b", at: 1))),
+			])
+		let spy = SpyKeyProvider(rejectedKeys: [Self.key("p")])
+		#expect(throws: MLS.TreeKEM.TreeError.wrongNodeKind(index: 0)) {
+			try MLS.GroupEngine.validateJoinedTree(
+				tree, nodeKeys: [Self.key("p")], treeHash: Data(), provider: spy)
+		}
+		#expect(spy.validatedKeys.isEmpty)
 	}
 
-	@Test(.disabled("pending"))
+	@Test
 	func joinedTreeChecksKeysBeforeParentHashChain() throws {
-		// With an invalid key and a broken parent-hash chain, the provider's
-		// key error wins.
+		let tree = try Self.treeWithUncoveredParent()
+		let spy = SpyKeyProvider(rejectedKeys: [Self.key("a")])
+		do {
+			try MLS.GroupEngine.validateJoinedTree(
+				tree, nodeKeys: [Self.key("a")], treeHash: Data(), provider: spy)
+			Issue.record("expected invalidPublicKey")
+		} catch MLS.CryptoError.invalidPublicKey {
+		}
 	}
 
-	@Test(.disabled("pending"))
+	@Test
 	func joinedTreeChecksParentHashBeforeDuplicateKeys() throws {
-		// With a broken parent-hash chain and a duplicated encryption key,
-		// the parent-hash error wins.
+		let tree = try Self.treeWithUncoveredParent(parentKey: "a")
+		#expect(throws: MLS.TreeKEM.TreeError.parentHashMismatch) {
+			try MLS.GroupEngine.validateJoinedTree(
+				tree, nodeKeys: [], treeHash: Data(), provider: SpyKeyProvider())
+		}
 	}
 
-	@Test(.disabled("pending"))
+	@Test
 	func joinedTreeChecksDuplicateKeysBeforeTreeHash() throws {
-		// With a duplicated encryption key and a mismatched tree hash, the
-		// duplicate-key error wins.
+		let tree = try syntheticTree([syntheticLeaf("a"), syntheticLeaf("a", at: 1)])
+		#expect(throws: MLS.TreeKEM.TreeError.duplicateEncryptionKey(node: 2)) {
+			try MLS.GroupEngine.validateJoinedTree(
+				tree, nodeKeys: [], treeHash: Data("wrong".utf8),
+				provider: SpyKeyProvider())
+		}
 	}
 
-	@Test(.disabled("pending"))
+	@Test
 	func joinedTreeRejectsDuplicateEncryptionKeys() throws {
-		// Two non-blank nodes sharing an encryption key are rejected.
+		let tree = try syntheticTree([syntheticLeaf("a"), syntheticLeaf("a", at: 1)])
+		#expect(throws: MLS.TreeKEM.TreeError.duplicateEncryptionKey(node: 2)) {
+			try MLS.GroupEngine.validateJoinedTree(
+				tree, nodeKeys: [], treeHash: try tree.treeHash(Self.suite),
+				provider: SpyKeyProvider())
+		}
 	}
 
-	@Test(.disabled("pending"))
+	@Test
 	func joinedTreeRejectsTreeHashMismatch() throws {
-		// A structurally valid tree whose hash differs from `treeHash` is
-		// rejected with treeHashMismatch.
+		let tree = try syntheticTree([syntheticLeaf("a"), syntheticLeaf("b", at: 1)])
+		#expect(throws: MLS.TreeKEM.TreeError.treeHashMismatch) {
+			try MLS.GroupEngine.validateJoinedTree(
+				tree, nodeKeys: [], treeHash: Data("wrong".utf8),
+				provider: SpyKeyProvider())
+		}
 	}
 
 	// MARK: Tree leaves
