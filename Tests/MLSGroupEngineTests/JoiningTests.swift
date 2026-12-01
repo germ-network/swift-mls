@@ -121,53 +121,110 @@ import Testing
 
 	// MARK: Tree leaves
 
-	@Test(.disabled("pending"))
+	private static let customExtension = MLS.ExtensionType(rawValue: 0xF001)
+
+	private func roster(
+		_ leaves: [SyntheticLeaf], requirements: MLS.RequiredCapabilities? = nil
+	) throws -> [MLS.RosterEntry] {
+		try SyntheticProjection.validatedRoster(
+			leaves.enumerated().map {
+				(MLS.LeafIndex(value: UInt32($0.offset)), $0.element)
+			},
+			groupID: syntheticGroupID, groupRequirements: requirements,
+			provider: Self.suite)
+	}
+
+	@Test
 	func treeLeavesReturnVerifiedRosterInLeafOrder() throws {
-		// One roster entry per given leaf, in order, carrying its leaf
-		// index and the presentation of its view.
+		let first = syntheticLeaf("a", sigKey: "x", at: 3)
+		let second = syntheticLeaf(
+			"b", sigKey: "y", at: 7, credential: .basic(identity: Data("other".utf8)))
+		let entries = try SyntheticProjection.validatedRoster(
+			[(MLS.LeafIndex(value: 3), first), (MLS.LeafIndex(value: 7), second)],
+			groupID: syntheticGroupID, groupRequirements: nil, provider: Self.suite)
+		#expect(
+			entries == [
+				MLS.RosterEntry(
+					leaf: MLS.LeafIndex(value: 3),
+					presentation: SyntheticProjection.view(of: first)
+						.presentation),
+				MLS.RosterEntry(
+					leaf: MLS.LeafIndex(value: 7),
+					presentation: SyntheticProjection.view(of: second)
+						.presentation),
+			])
+		#expect(entries[1].presentation.signatureKey == second.view.signatureKey)
+		#expect(entries[1].presentation.credential == second.view.credential)
 	}
 
-	@Test(.disabled("pending"))
+	@Test
 	func treeLeavesRejectLeafSignedForAnotherPlacement() throws {
-		// A leaf whose signature binds another group or leaf index fails
-		// with the projection's signature error.
+		#expect(throws: SyntheticError.badLeafSignature) {
+			try roster([syntheticLeaf("a", at: 0, signedLeafIndex: 5)])
+		}
+		#expect(throws: SyntheticError.badLeafSignature) {
+			try roster([syntheticLeaf("a", signedGroupID: Data("elsewhere".utf8))])
+		}
 	}
 
-	@Test(.disabled("pending"))
+	@Test
 	func treeLeavesCheckSignatureBeforePolicy() throws {
-		// A leaf failing both its signature and its policy reports the
-		// signature error.
+		let bad = syntheticLeaf("a", credentials: [], signedLeafIndex: 5)
+		#expect(throws: SyntheticError.badLeafSignature) { try roster([bad]) }
 	}
 
-	@Test(.disabled("pending"))
+	@Test
 	func treeLeavesJudgePolicyAgainstWholeMembership() throws {
-		// A credential type a later leaf does not support fails an earlier
-		// leaf: membership capabilities are collected before any leaf is
-		// judged.
+		let other = MLS.CredentialType(rawValue: 0x9999)
+		let plain = syntheticLeaf("a", sigKey: "x", at: 0)
+		let later = syntheticLeaf(
+			"b", sigKey: "y", at: 1, credential: .other(type: other, data: Data()),
+			credentials: [MLS.CredentialType(.basic), other])
+		#expect(throws: MLS.GroupError.memberCredentialUnsupportedByLeaf) {
+			try roster([plain, later])
+		}
 	}
 
-	@Test(.disabled("pending"))
+	@Test
 	func treeLeavesEnforceGroupRequirements() throws {
-		// A leaf missing a required capability is rejected with
-		// requiredCapabilitiesNotMet.
+		let requirements = MLS.RequiredCapabilities(extensionTypes: [Self.customExtension])
+		#expect(throws: MLS.GroupError.requiredCapabilitiesNotMet) {
+			try roster([syntheticLeaf("a")], requirements: requirements)
+		}
+		_ = try roster(
+			[syntheticLeaf("a", capabilityExtensions: [Self.customExtension])],
+			requirements: requirements)
 	}
 
-	@Test(.disabled("pending"))
+	@Test
 	func treeLeavesCheckPolicyBeforeSignatureKeyUniqueness() throws {
-		// A leaf failing its policy and reusing a signature key reports the
-		// policy error.
+		var second = syntheticLeaf("b", sigKey: "x", at: 1)
+		second.view.extensions = [MLS.Extension(type: Self.customExtension, data: Data())]
+		#expect(throws: MLS.GroupError.unsupportedExtensionInLeaf(Self.customExtension)) {
+			try roster([syntheticLeaf("a", sigKey: "x", at: 0), second])
+		}
 	}
 
-	@Test(.disabled("pending"))
+	@Test
 	func treeLeavesJudgeAsTreeWalkWithoutClock() throws {
-		// Leaves of every source, including expired ones, pass: the policy
-		// runs in tree-walk context with no current time.
+		let expired = MLS.LeafNodeSource.keyPackage(MLS.Lifetime(notBefore: 0, notAfter: 1))
+		let entries = try roster([
+			syntheticLeaf("a", sigKey: "x", at: 0, source: expired),
+			syntheticLeaf("b", sigKey: "y", at: 1, source: .update),
+			syntheticLeaf("c", sigKey: "z", at: 2, source: .commit(parentHash: Data())),
+		])
+		#expect(entries.count == 3)
 	}
 
-	@Test(.disabled("pending"))
+	@Test
 	func treeLeavesRejectDuplicateSignatureKey() throws {
-		// The second leaf reusing a signature key is rejected with
-		// duplicateSignatureKey naming that leaf.
+		#expect(throws: MLS.GroupError.duplicateSignatureKey(leaf: MLS.LeafIndex(value: 1)))
+		{
+			try roster([
+				syntheticLeaf("a", sigKey: "x", at: 0),
+				syntheticLeaf("b", sigKey: "x", at: 1),
+			])
+		}
 	}
 
 	// MARK: Adoption

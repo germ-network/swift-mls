@@ -81,7 +81,27 @@ extension MLS.GroupEngine.GroupProjection {
 		groupRequirements: MLS.RequiredCapabilities?,
 		provider: any MLS.CipherSuiteProvider
 	) throws -> [MLS.RosterEntry] {
-		fatalError("unimplemented")
+		let views = leaves.map { (index: $0.index, leaf: $0.leaf, view: view(of: $0.leaf)) }
+		let policyRoster = MLS.GroupEngine.LeafPolicyRoster(
+			groupRequirements: groupRequirements,
+			memberCredentialTypes: Set(
+				views.map { MLS.GroupEngine.credentialType(of: $0.view.credential) }
+			),
+			memberCapabilities: views.map(\.view.capabilities))
+
+		var seenSignatureKeys: Set<MLS.SignaturePublicKey> = []
+		var roster: [MLS.RosterEntry] = []
+		for (index, leaf, view) in views {
+			try verifyLeaf(leaf, groupID: groupID, leafIndex: index, provider: provider)
+			try MLS.GroupEngine.validateLeafPolicy(
+				view, in: .treeWalk, roster: policyRoster, currentTime: nil,
+				maxTotalLifetime: nil)
+			guard seenSignatureKeys.insert(view.signatureKey).inserted else {
+				throw MLS.GroupError.duplicateSignatureKey(leaf: index)
+			}
+			roster.append(MLS.RosterEntry(leaf: index, presentation: view.presentation))
+		}
+		return roster
 	}
 }
 
