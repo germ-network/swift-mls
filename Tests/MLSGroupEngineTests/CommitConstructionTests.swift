@@ -342,13 +342,18 @@ import Testing
 	/// decap the next path commit from another member.
 	@Test func committerKeysDecapTheNextCommit() throws {
 		var group = try makeGroup(leaves: 3, locals: [0, 1, 2])
-		let first = delta(try construct(group))
+		let path = try randomness(group)
+		let first = delta(try construct(group, path: path))
+		let installed = try #require(first.newSecretKeysByLeaf[index(0)]?[0])
+		#expect(
+			installed.data.withUnsafeBytes { Data($0) }
+				== path.leafSecretKey.data.withUnsafeBytes { Data($0) })
 		(group.core, group.memberships) = try first.apply(
 			onto: group.core, memberships: group.memberships)
 
 		// Member 2 commits; member 0 opens the node-1 secret the first commit
-		// installed, and member 1 opens its leaf key's, both agreeing on the
-		// commit secret.
+		// installed, and member 1, whose node 1 the first commit also filled,
+		// opens through it; both agree on the commit secret.
 		let second = try construct(group, committer: 2)
 		_ = delta(second)
 	}

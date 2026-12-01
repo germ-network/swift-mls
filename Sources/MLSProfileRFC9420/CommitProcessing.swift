@@ -39,7 +39,7 @@ extension MLS.RFC9420 {
 		/// Group.insertMigratedOwnUpdate` was given one directly rather than
 		/// finding it already in the group's `pendingUpdate` — not `public`,
 		/// so no API reads a member's own secret out of the store this way.
-		/// `installKeysForMembership` falls back to it only when no
+		/// the engine's sibling decap falls back to it only when no
 		/// group-held pending pair covers the leaf a commit installs.
 		var migratedLeafSecret: MLS.HpkeSecretKey? = nil
 	}
@@ -573,7 +573,7 @@ extension MLS.RFC9420.Group {
 
 	/// Resolved Updates that carry a migration-supplied leaf secret
 	/// (`@_spi(Migration) Group.insertMigratedOwnUpdate`), keyed by the
-	/// leaf's OWN new encryption key — the fallback `installKeysForMembership`
+	/// leaf's OWN new encryption key — the fallback the engine's sibling decap
 	/// reaches for when no group-held `pendingUpdate` entry covers the leaf a
 	/// commit installs. Safe to key by public key alone: `applyProposals`'s
 	/// own post-application sweep (`MLS.TreeKEM.TreeError.duplicateEncryptionKey`)
