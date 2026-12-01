@@ -62,15 +62,6 @@ extension MLS.RFC9420 {
 		}
 	}
 
-	/// One member of a group as a join presents it (slice 4c): its leaf and the
-	/// credential/signature-key it is bound to. The `joining` roster the app
-	/// adjudicates before applying (§5.3.1), and the `JoinEffects` roster it holds
-	/// after, are both lists of these.
-	public struct RosterEntry: Sendable, Equatable {
-		public let leaf: MLS.LeafIndex
-		public let presentation: CredentialPresentation
-	}
-
 	/// What a successful join produced (slice 4c) — the join-side analogue of
 	/// `CommitEffects`: the joiner's own leaf, the Welcome's `signer`, and the
 	/// group roster it just entered.

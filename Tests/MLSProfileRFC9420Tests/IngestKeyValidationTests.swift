@@ -590,6 +590,16 @@ struct IngestKeyValidationTests {
 		#expect(Set(counting.validatedKeys) == Set(expectedKeys))
 	}
 
+	@Test(
+		"joining validates node keys in node-index order",
+		.disabled("pending"))
+	func joiningValidatesNodeKeysInNodeOrder() throws {
+		// The provider sees the non-blank nodes' keys exactly in node-index
+		// order, leaves and parents interleaved.
+		// The scenario tree must have a non-blank parent between two
+		// non-blank leaves, or the order check is vacuous.
+	}
+
 	// MARK: Create
 
 	@Test("creating a group from a leaf whose encryption_key is invalid is refused")

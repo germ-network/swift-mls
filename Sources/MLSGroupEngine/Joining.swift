@@ -1,0 +1,98 @@
+import Foundation
+import MLSCodec
+import MLSCrypto
+import MLSFraming
+import MLSKeySchedule
+import MLSTreeKEM
+import MLSTreeMath
+import MLSVocabulary
+import SecretBytes
+
+extension MLS.GroupEngine {
+	/// A join the profile has decrypted and authenticated, in the terms the
+	/// engine adopts: the tree has passed `validateJoinedTree` and
+	/// `validatedRoster`, the GroupInfo signature has verified against the
+	/// signer's leaf, and the joiner's own leaf has been found.
+	package struct JoinInput<P: GroupProjection> {
+		package let context: MLS.GroupContext
+		package let tree: MLS.TreeKEM.RatchetTree<P.Slot>
+		package let signer: MLS.LeafIndex
+		package let myLeafIndex: MLS.LeafIndex
+		/// The HPKE secret key for the joiner's own leaf.
+		package let leafSecretKey: MLS.HpkeSecretKey
+		/// The Welcome's path secret, if the committer sent one.
+		package let pathSecret: SecretBytes?
+		/// The epoch the profile derived while decrypting the GroupInfo.
+		package let epoch: MLS.KeySchedule.Epoch
+		package let confirmationTag: MLS.ConfirmationTag
+
+		package init(
+			context: MLS.GroupContext, tree: MLS.TreeKEM.RatchetTree<P.Slot>,
+			signer: MLS.LeafIndex, myLeafIndex: MLS.LeafIndex,
+			leafSecretKey: MLS.HpkeSecretKey, pathSecret: SecretBytes?,
+			epoch: MLS.KeySchedule.Epoch, confirmationTag: MLS.ConfirmationTag
+		) {
+			self.context = context
+			self.tree = tree
+			self.signer = signer
+			self.myLeafIndex = myLeafIndex
+			self.leafSecretKey = leafSecretKey
+			self.pathSecret = pathSecret
+			self.epoch = epoch
+			self.confirmationTag = confirmationTag
+		}
+	}
+
+	/// RFC 9420 §12.4.3.1's tree-integrity checks on a joined tree, in this
+	/// order: node kinds, each node key, the parent-hash chain, duplicate
+	/// encryption keys, then the tree hash against `treeHash`.
+	///
+	/// `nodeKeys` are the encryption keys the profile resolved for the tree's
+	/// non-blank nodes, in node-index order; each gets exactly one
+	/// `validateHpkePublicKey` call. Binding those keys to the tree's slots
+	/// is the profile's duty.
+	package static func validateJoinedTree<Slot: MLS.TreeKEM.NodeKeySlot>(
+		_ tree: MLS.TreeKEM.RatchetTree<Slot>,
+		nodeKeys: [MLS.HpkePublicKey],
+		treeHash: Data,
+		provider: any MLS.CipherSuiteProvider
+	) throws {
+		fatalError("unimplemented")
+	}
+}
+
+extension MLS.GroupEngine.GroupProjection {
+	/// Every non-blank leaf of a joined tree under RFC 9420 §7.3: its own
+	/// signature, then its policy against the whole membership, then
+	/// signature-key uniqueness. Returns one roster entry per leaf, in
+	/// order, each verified by construction.
+	///
+	/// No `currentTime`: the receive-side lifetime check is RECOMMENDED, not
+	/// mandatory, and official-vector leaves are already expired.
+	package static func validatedRoster(
+		_ leaves: [(index: MLS.LeafIndex, leaf: Leaf)],
+		groupID: Data,
+		groupRequirements: MLS.RequiredCapabilities?,
+		provider: any MLS.CipherSuiteProvider
+	) throws -> [MLS.RosterEntry] {
+		fatalError("unimplemented")
+	}
+}
+
+extension MLS.GroupEngine.Core {
+	/// RFC 9420 §12.4.3.1 from the path secret onward: installs the path
+	/// secrets, checks the confirmation tag, and builds the joined group's
+	/// core and the joiner's membership.
+	///
+	/// `postJoinCheck` sees the joined context and tree after the
+	/// confirmation tag verifies, and rejects the join by throwing.
+	package static func makeJoined(
+		_ join: MLS.GroupEngine.JoinInput<P>,
+		provider: any MLS.CipherSuiteProvider,
+		postJoinCheck: (
+			(MLS.GroupContext, MLS.TreeKEM.RatchetTree<P.Slot>) throws -> Void
+		)? = nil
+	) throws -> (core: Self, membership: MLS.Membership) {
+		fatalError("unimplemented")
+	}
+}
