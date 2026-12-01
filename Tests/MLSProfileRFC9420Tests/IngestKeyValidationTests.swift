@@ -1,6 +1,8 @@
 import Foundation
 import MLSCodec
 import MLSCrypto
+import MLSFraming
+import MLSKeySchedule
 import MLSTreeKEM
 import SecretBytes
 import Testing
@@ -79,6 +81,80 @@ private struct PermissiveKeyProvider: MLS.CipherSuiteProvider {
 		try inner.hpkeDeriveKeyPair(ikm: ikm)
 	}
 	func validateHpkePublicKey(_ key: MLS.HpkePublicKey) throws {}
+}
+
+/// A `CipherSuiteProvider` wrapper that forwards every operation to `inner`
+/// and records every key passed to `validateHpkePublicKey`.
+private final class CountingKeyProvider: MLS.CipherSuiteProvider, @unchecked Sendable {
+	let inner: any MLS.CipherSuiteProvider
+	private(set) var validatedKeys: [MLS.HpkePublicKey] = []
+
+	init(_ inner: any MLS.CipherSuiteProvider) {
+		self.inner = inner
+	}
+
+	var cipherSuite: MLS.CipherSuite { inner.cipherSuite }
+	var hashSize: Int { inner.hashSize }
+	var aeadKeySize: Int { inner.aeadKeySize }
+	var aeadNonceSize: Int { inner.aeadNonceSize }
+	var hpkeSecretKeySize: Int? { inner.hpkeSecretKeySize }
+
+	func randomBytes(_ count: Int) -> Data { inner.randomBytes(count) }
+	func hash(_ data: Data) throws -> Data { try inner.hash(data) }
+	func kdfExtract(salt: some ContiguousBytes, ikm: some ContiguousBytes) throws -> Data {
+		try inner.kdfExtract(salt: salt, ikm: ikm)
+	}
+	func kdfExpand(prk: some ContiguousBytes, info: Data, length: Int) throws -> Data {
+		try inner.kdfExpand(prk: prk, info: info, length: length)
+	}
+	func kdfExtractSecret(salt: some ContiguousBytes, ikm: some ContiguousBytes) throws
+		-> SecretBytes
+	{
+		try inner.kdfExtractSecret(salt: salt, ikm: ikm)
+	}
+	func kdfExpandSecret(
+		prk: some ContiguousBytes, info: Data, length: Int
+	) throws -> SecretBytes {
+		try inner.kdfExpandSecret(prk: prk, info: info, length: length)
+	}
+	func sign(privateKey: MLS.SignatureSecretKey, content: Data) throws -> Data {
+		try inner.sign(privateKey: privateKey, content: content)
+	}
+	func verify(
+		publicKey: MLS.SignaturePublicKey, content: Data, signature: Data
+	) throws -> Bool {
+		try inner.verify(publicKey: publicKey, content: content, signature: signature)
+	}
+	func aeadSeal(key: Data, nonce: Data, aad: Data?, plaintext: Data) throws -> Data {
+		try inner.aeadSeal(key: key, nonce: nonce, aad: aad, plaintext: plaintext)
+	}
+	func aeadOpen(key: Data, nonce: Data, aad: Data?, ciphertext: Data) throws -> Data {
+		try inner.aeadOpen(key: key, nonce: nonce, aad: aad, ciphertext: ciphertext)
+	}
+	func hpkeGenerateKeyPair() throws -> (MLS.HpkeSecretKey, MLS.HpkePublicKey) {
+		try inner.hpkeGenerateKeyPair()
+	}
+	func hpkeSeal(
+		publicKey: MLS.HpkePublicKey, info: Data, aad: Data?, plaintext: Data
+	) throws -> (enc: Data, ciphertext: Data) {
+		try inner.hpkeSeal(publicKey: publicKey, info: info, aad: aad, plaintext: plaintext)
+	}
+	func hpkeOpen(
+		enc: Data, secretKey: MLS.HpkeSecretKey, info: Data, aad: Data?, ciphertext: Data
+	) throws -> Data {
+		try inner.hpkeOpen(
+			enc: enc, secretKey: secretKey, info: info, aad: aad, ciphertext: ciphertext
+		)
+	}
+	func hpkeDeriveKeyPair(
+		ikm: some ContiguousBytes
+	) throws -> (MLS.HpkeSecretKey, MLS.HpkePublicKey) {
+		try inner.hpkeDeriveKeyPair(ikm: ikm)
+	}
+	func validateHpkePublicKey(_ key: MLS.HpkePublicKey) throws {
+		validatedKeys.append(key)
+		try inner.validateHpkePublicKey(key)
+	}
 }
 
 /// Every HPKE public key that enters group state from outside -- a KeyPackage's
@@ -400,22 +476,161 @@ struct IngestKeyValidationTests {
 
 	// MARK: Join
 
-	/// A tree this library joins today: parent hashes, leaf signature and
-	/// GroupInfo re-signed around the invalid key, which the joiner never
-	/// derives.
+	/// A tree that passes every RFC 9420 join check: parent hashes, leaf
+	/// signature, and GroupInfo are re-signed around the invalid parent key,
+	/// which the joiner never derives.
 	@Test("joining a self-consistent tree with an invalid parent key is rejected")
 	func joiningRejectsSelfConsistentTreeWithInvalidParentKey() throws {
-		Issue.record("unimplemented")
+		let provider = Self.provider
+		let pair = try ProposalValidationTests.pair()
+		var groupA = pair.groupA
+		// Empty commit populates parent node 1 (between Alice=0 and Bob=1).
+		let emptyCommit = try groupA.commit(
+			provider, proposals: [], signingKey: pair.alice.signingKey,
+			randomness: .generate(provider))
+		groupA = emptyCommit.group
+		let treeBeforeAdd = groupA.tree
+
+		// Add Carol (leaf 2) pathlessly with an out-of-band tree so node 1
+		// stays populated and outside Carol's direct path.
+		let carol = try SelfInteropTests.member("carol")
+		let sent = try groupA.committing(
+			provider, proposals: [.proposal(.add(carol.keyPackage))],
+			signingKey: pair.alice.signingKey, randomness: .generate(provider),
+			lifetimeCheck: .unchecked, includePath: false,
+			includeRatchetTreeExtension: false)
+		let welcomeCandidate = sent.output.welcome
+		let originalWelcome = try #require(welcomeCandidate)
+		let originalExternalTree = try sent.output.pending.encodedRatchetTree()
+
+		// Decode the out-of-band tree, replace parent node 1's key with
+		// `invalidKey`, and recompute Alice's parent hash on the 2-leaf
+		// subtree node 1 covers so the parent-hash chain stays valid.
+		var tree = try MLS.RFC9420.RatchetTree(
+			try MLS.RFC9420.decodeRatchetTree(originalExternalTree))
+		var badParent = try #require(tree.parent(at: 1))
+		badParent.encryptionKey = Self.invalidKey
+		try tree.setParent(1, to: badParent)
+
+		var coveredSubtree = treeBeforeAdd
+		try coveredSubtree.setParent(1, to: badParent)
+		let newParentHash = try coveredSubtree.parentHashForLeaf(
+			groupA.myLeafIndex, provider)
+
+		var aliceLeaf = try MLS.RFC9420.LeafNode(
+			mlsEncoded: try #require(tree.leaf(at: groupA.myLeafIndex)).encoded)
+		aliceLeaf.source = .commit(parentHash: newParentHash)
+		aliceLeaf.signature = try MLS.signWithLabel(
+			provider, privateKey: pair.alice.signingKey, label: "LeafNodeTBS",
+			content: try aliceLeaf.toBeSigned(
+				placement: .inGroup(
+					groupID: groupA.context.groupID,
+					leafIndex: groupA.myLeafIndex)))
+		try tree.setLeaf(groupA.myLeafIndex, to: try aliceLeaf.record)
+
+		// Re-sign and re-seal GroupInfo around the updated tree hash and
+		// its derived confirmation tag.
+		let keyPackageRef = try carol.keyPackage.reference(provider)
+		let groupSecrets = try originalWelcome.decryptGroupSecrets(
+			provider, keyPackageRef: keyPackageRef, initKey: carol.initSecretKey)
+		let pskSecret = try MLS.KeySchedule.pskSecret(provider, psks: [])
+		var (groupInfo, _) = try originalWelcome.decryptGroupInfo(
+			provider, joinerSecret: groupSecrets.joinerSecret, pskSecret: pskSecret)
+		groupInfo.groupContext.treeHash = try tree.treeHash(provider)
+		let newEpoch = try MLS.KeySchedule.fromJoinerSecret(
+			provider, joinerSecret: groupSecrets.joinerSecret, pskSecret: pskSecret,
+			groupContext: try groupInfo.groupContext.mlsEncoded())
+		groupInfo.confirmationTag = try MLS.Framing.confirmationTag(
+			provider, confirmationKey: newEpoch.confirmationKey,
+			confirmedTranscriptHash: groupInfo.groupContext.confirmedTranscriptHash)
+		groupInfo.signature = try MLS.signWithLabel(
+			provider, privateKey: pair.alice.signingKey, label: "GroupInfoTBS",
+			content: try groupInfo.toBeSigned())
+
+		let (welcomeKey, welcomeNonce) = try MLS.KeySchedule.welcomeKeyNonce(
+			provider, welcomeSecret: newEpoch.welcomeSecret)
+		let resealedGroupInfo = try provider.aeadSeal(
+			key: welcomeKey, nonce: welcomeNonce, aad: nil,
+			plaintext: try groupInfo.mlsEncoded())
+		let (enc, ciphertext) = try MLS.encryptWithLabel(
+			provider, publicKey: carol.keyPackage.initKey, label: "Welcome",
+			context: resealedGroupInfo, plaintext: try groupSecrets.mlsEncoded())
+		var welcome = originalWelcome
+		welcome.encryptedGroupInfo = resealedGroupInfo
+		welcome.secrets = welcome.secrets.map {
+			var entry = $0
+			if entry.newMember == keyPackageRef {
+				entry.encryptedGroupSecrets = MLS.HpkeCiphertext(
+					kemOutput: enc, ciphertext: ciphertext)
+			}
+			return entry
+		}
+		let externalTree = try tree.encodedRatchetTree()
+
+		// Confirm every RFC 9420 check passes when key validation is disabled,
+		// so the rejection below is strictly from HPKE key validation.
+		_ = try MLS.RFC9420.Group.joining(
+			PermissiveKeyProvider(provider), welcome: welcome,
+			credentials: carol.joinCredentials, externalTree: externalTree,
+			psk: { _ in nil })
+
+		Self.expectInvalidPublicKey {
+			_ = try MLS.RFC9420.Group.joining(
+				provider, welcome: welcome, credentials: carol.joinCredentials,
+				externalTree: externalTree, psk: { _ in nil })
+		}
 	}
 
 	@Test("joining a tree with an invalid leaf encryption_key is rejected")
 	func joiningRejectsTreeWithInvalidLeafKey() throws {
-		Issue.record("unimplemented")
+		let scenario = try GroupMutationTests.buildScenario()
+		var nodes = try scenario.externalNodes
+		let leafSlot = try #require(
+			nodes.indices.first {
+				if case .leaf = nodes[$0] { return true }
+				return false
+			})
+		guard case .leaf(var leaf) = nodes[leafSlot] else {
+			Issue.record("expected leaf node")
+			return
+		}
+		leaf.encryptionKey = Self.invalidKey
+		nodes[leafSlot] = .leaf(leaf)
+
+		let tree = try MLS.RFC9420.RatchetTree(nodes)
+		var groupInfo = scenario.groupInfo
+		groupInfo.groupContext.treeHash = try tree.treeHash(scenario.provider)
+		let welcome = try GroupMutationTests.reseal(scenario, groupInfo: groupInfo)
+		let externalTree = try tree.encodedRatchetTree()
+
+		Self.expectInvalidPublicKey {
+			_ = try MLS.RFC9420.Group.joining(
+				scenario.provider, welcome: welcome,
+				credentials: scenario.credentials,
+				externalTree: externalTree, psk: { _ in nil })
+		}
 	}
 
 	@Test("joining validates each non-blank node's key exactly once")
 	func joiningValidatesEachNonBlankNodeKeyOnce() throws {
-		Issue.record("unimplemented")
+		let scenario = try GroupMutationTests.buildScenario()
+		let nodes = try scenario.externalNodes
+		let expectedKeys: [MLS.HpkePublicKey] = nodes.compactMap { node in
+			switch node {
+			case .leaf(let leaf): leaf.encryptionKey
+			case .parent(let parent): parent.encryptionKey
+			case nil: nil
+			}
+		}
+		#expect(!expectedKeys.isEmpty)
+
+		let counting = CountingKeyProvider(scenario.provider)
+		_ = try MLS.RFC9420.Group.joining(
+			counting, welcome: scenario.welcome, credentials: scenario.credentials,
+			externalTree: scenario.externalTree, psk: { _ in nil })
+
+		#expect(counting.validatedKeys.count == expectedKeys.count)
+		#expect(Set(counting.validatedKeys) == Set(expectedKeys))
 	}
 
 	// MARK: Create
