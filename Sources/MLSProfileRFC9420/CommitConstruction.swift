@@ -394,6 +394,8 @@ extension MLS.RFC9420.Group {
 						newTree.parent(at: $0)?.encryptionKey
 					},
 				in: treeBeforePath)
+			// Library policy: validate the caller-supplied leaf key before signing.
+			try provider.validateHpkePublicKey(randomness.leafEncryptionPublicKey)
 
 			var newLeaf = MLS.RFC9420.LeafNode(
 				encryptionKey: randomness.leafEncryptionPublicKey,

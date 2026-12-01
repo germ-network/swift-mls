@@ -373,12 +373,29 @@ struct IngestKeyValidationTests {
 
 	@Test("committing with an invalid CommitRandomness leaf key is refused")
 	func committingRefusesInvalidPathLeafKey() throws {
-		Issue.record("unimplemented")
+		let pair = try ProposalValidationTests.pair()
+		var randomness = try MLS.RFC9420.Group.CommitRandomness.generate(Self.provider)
+		randomness.leafEncryptionPublicKey = Self.invalidKey
+		Self.expectInvalidPublicKey {
+			_ = try pair.groupA.committing(
+				Self.provider, proposals: [], signingKey: pair.alice.signingKey,
+				randomness: randomness, lifetimeCheck: .unchecked)
+		}
 	}
 
 	@Test("a refused invalid path leaf key never requests a leaf signature")
 	func refusedInvalidPathLeafKeyRequestsNoLeafSignature() throws {
-		Issue.record("unimplemented")
+		let pair = try ProposalValidationTests.pair()
+		var randomness = try MLS.RFC9420.Group.CommitRandomness.generate(Self.provider)
+		randomness.leafEncryptionPublicKey = Self.invalidKey
+		let recorder = SignerSeamTests.RoleRecorder(
+			provider: Self.provider, key: pair.alice.signingKey)
+		Self.expectInvalidPublicKey {
+			_ = try pair.groupA.committing(
+				Self.provider, proposals: [], sign: recorder.sign,
+				randomness: randomness, lifetimeCheck: .unchecked)
+		}
+		#expect(recorder.roles.isEmpty)
 	}
 
 	// MARK: Join
