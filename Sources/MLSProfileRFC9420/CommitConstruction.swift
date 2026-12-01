@@ -82,6 +82,7 @@ extension MLS.RFC9420.Group {
 		// a group that cannot grow.
 		try validateLeaves(
 			tree, groupID: groupID, groupExtensions: extensions, provider)
+		try tree.validateEncryptionKeys(provider)
 		if let now = lifetimeCheck.unixSeconds {
 			// `.treeWalk` accepts any leaf source, as `validateLeaves` above
 			// does; this call contributes only the lifetime range.
@@ -394,6 +395,8 @@ extension MLS.RFC9420.Group {
 						newTree.parent(at: $0)?.encryptionKey
 					},
 				in: treeBeforePath)
+			// Library policy: validate the caller-supplied leaf key before signing.
+			try provider.validateHpkePublicKey(randomness.leafEncryptionPublicKey)
 
 			var newLeaf = MLS.RFC9420.LeafNode(
 				encryptionKey: randomness.leafEncryptionPublicKey,

@@ -68,18 +68,24 @@ struct CommitKeyUniquenessTests {
 		}
 	}
 
-	/// A member whose KeyPackage leaf carries `encryptionKey`, correctly signed.
-	private static func member(
-		_ name: String, encryptionKey: MLS.HpkePublicKey
+	/// A member whose KeyPackage carries the supplied leaf `encryptionKey`
+	/// and/or `initKey` (defaulting to freshly generated valid keys),
+	/// correctly signed.
+	static func member(
+		_ name: String, encryptionKey: MLS.HpkePublicKey? = nil,
+		initKey: MLS.HpkePublicKey? = nil
 	) throws -> SelfInteropTests.Member {
 		let base = try SelfInteropTests.member(name)
 		var leaf = base.keyPackage.leafNode
-		leaf.encryptionKey = encryptionKey
-		leaf.signature = try MLS.signWithLabel(
-			provider, privateKey: base.signingKey, label: "LeafNodeTBS",
-			content: try leaf.toBeSigned(placement: .keyPackage))
+		if let encryptionKey {
+			leaf.encryptionKey = encryptionKey
+			leaf.signature = try MLS.signWithLabel(
+				provider, privateKey: base.signingKey, label: "LeafNodeTBS",
+				content: try leaf.toBeSigned(placement: .keyPackage))
+		}
 		var keyPackage = base.keyPackage
 		keyPackage.leafNode = leaf
+		if let initKey { keyPackage.initKey = initKey }
 		keyPackage.signature = try MLS.signWithLabel(
 			provider, privateKey: base.signingKey, label: "KeyPackageTBS",
 			content: try keyPackage.toBeSigned())

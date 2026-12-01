@@ -371,6 +371,7 @@ extension MLS.RFC9420.Group {
 		// judgement needs a clock,
 		// which aren't this function's job to adjudicate.
 		try tree.validateNodeKinds()
+		try tree.validateEncryptionKeys(provider)
 		try tree.validateParentHashChain(provider)
 		try tree.validateNoDuplicateEncryptionKeys()
 		guard try tree.treeHash(provider) == groupInfo.groupContext.treeHash else {
