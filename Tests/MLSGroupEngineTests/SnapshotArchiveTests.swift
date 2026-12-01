@@ -238,6 +238,15 @@ import Testing
 		) {
 			_ = try restore(try store(chainLeaf: 2))
 		}
+		#expect(
+			throws: MLS.SnapshotError.inconsistentStore(
+				"current-epoch store group_context not byte-identical to core")
+		) {
+			_ = try store().restoredStore(
+				epoch: 4, topLevel: ctx, topLevelContextBytes: bytes + [0x00],
+				hashSize: 32,
+				aeadKeySize: 16, aeadNonceSize: 12)
+		}
 		wrongLength(field: "sender_data_secret", expected: 48, actual: 32) {
 			_ = try store().restoredStore(
 				epoch: 4, topLevel: ctx, topLevelContextBytes: bytes, hashSize: 48,
