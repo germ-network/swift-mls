@@ -354,11 +354,6 @@ import Testing
 		#expect(
 			membership.secretKeys[2].map { bytes($0.data) }
 				== bytes(fixture.leafSecretKey.data))
-		let rootKey = try MLS.TreeKEM.nodeKeyPair(Self.suite, pathSecret: pathSecret)
-			.secretKey
-		#expect(
-			membership.secretKeys[1].map { bytes($0.data) }
-				== bytes(rootKey.data))
 	}
 
 	@Test
@@ -371,6 +366,11 @@ import Testing
 		#expect(
 			membership.secretKeys[2].map { bytes($0.data) }
 				== bytes(fixture.leafSecretKey.data))
+		let rootKey = try MLS.TreeKEM.nodeKeyPair(Self.suite, pathSecret: pathSecret)
+			.secretKey
+		#expect(
+			membership.secretKeys[1].map { bytes($0.data) }
+				== bytes(rootKey.data))
 	}
 
 	@Test
