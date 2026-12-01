@@ -8,12 +8,6 @@ import MLSTreeKEM
 import MLSTreeMath
 import SecretBytes
 
-/// `2^32` — the format's one-past-the-last generation. spec/snapshot.md §4.3:
-/// a retired `Chain` sets `head_generation` here (`head_secret` absent); format
-/// 1's `own_next_generation` (§4.7) uses it as the "exhausted" sentinel. Held as
-/// a `UInt64` because it does not fit the in-memory `UInt32` generation counters.
-private let generationCeiling: UInt64 = 1 << 32
-
 extension MLS.RFC9420.Group {
 	typealias OwnSendArchive = MLS.GroupEngine.OwnSendArchive
 	typealias PendingUpdateEntryArchive = MLS.GroupEngine.PendingUpdateEntryArchive
@@ -264,35 +258,23 @@ extension MLS.RFC9420.Group {
 		let messageSecretsMap = MLS.RFC9420.IntegerKeyedMap(
 			try self.messageSecrets
 				.filter { $0.key >= messageFloor }
-				.mapValues { try Self.makeStore($0) })
+				.mapValues { try MessageSecretStoreArchive($0) })
 
 		// The current epoch's Exporter Tree, persisted as its surviving frontier
 		// (never the root) — installed on every epoch-entry path, so present here.
 		guard let currentExporterTree = exporterTrees[context.epoch] else {
 			throw MLS.RFC9420.GroupError.exporterTreeUnavailable
 		}
-		let exporterTreeArchive = SecretTreeStateArchive(
-			leafCount: MLS.Extensions.ExporterTree.leafCount.value,
-			nodeSecrets: MLS.RFC9420.IntegerKeyedMap(
-				Dictionary(
-					uniqueKeysWithValues: currentExporterTree.frontier.map {
-						(
-							UInt64($0.key),
-							SecretField(wrappedValue: $0.value)
-						)
-					})))
+		let exporterTreeArchive = SecretTreeStateArchive(exporterTree: currentExporterTree)
 
 		let core = CoreArchive(
 			groupContext: try context.mlsEncoded(),
 			ratchetTree: treeWriter.data,
 			interimTranscriptHash: interimTranscriptHash,
-			epochSecrets: EpochSecretsArchive(
-				initSecret: epoch.initSecret, exporterSecret: epoch.exporterSecret,
-				epochAuthenticator: epoch.epochAuthenticator,
-				membershipKey: epoch.membershipKey),
+			epochSecrets: EpochSecretsArchive(epoch),
 			resumptionPsks: resumptionPsksMap,
 			messageSecrets: messageSecretsMap,
-			retention: try Self.makeRetention(retention),
+			retention: try RetentionArchive(narrowing: retention),
 			config: nil,
 			exporterTree: exporterTreeArchive)
 
@@ -326,45 +308,12 @@ extension MLS.RFC9420.Group {
 				uniqueKeysWithValues: membership.secretKeys.map {
 					(UInt64($0.key), SecretField(wrappedValue: $0.value.data))
 				}))
-		// The proposed key pairs directly, keyed by dense index. epoch and node
-		// are not stored (derived at restore). An empty set is emitted as absent,
-		// not an empty map (never-empty-when-present); the library never produces
-		// one anyway (`proposeUpdate` only appends).
-		let pendingArchive = membership.pendingUpdate.flatMap {
-			pending -> MLS.RFC9420.IntegerKeyedMap<PendingUpdateEntryArchive>? in
-			pending.updates.isEmpty
-				? nil
-				: MLS.RFC9420.IntegerKeyedMap(
-					Dictionary(
-						uniqueKeysWithValues: pending.updates.enumerated()
-							.map {
-								(
-									UInt64($0.offset),
-									PendingUpdateEntryArchive(
-										publicKey: $0
-											.element
-											.publicKey
-											.data,
-										secret: $0.element
-											.secret.data
-									)
-								)
-							}))
-		}
-		// Persist own send state only when it is seeded and tagged for the current
-		// epoch; both ratchets seed together, so `handshakeChain != nil` gates both.
-		var ownSendArchive: OwnSendArchive?
-		if membership.ownSend.epoch == currentEpoch,
-			let handshakeChain = membership.ownSend.handshakeChain,
-			let applicationChain = membership.ownSend.applicationChain
-		{
-			ownSendArchive = OwnSendArchive(
-				handshakeChain: makeChain(handshakeChain),
-				applicationChain: makeChain(applicationChain))
-		}
 		return MembershipArchive(
-			treeSecretKeys: treeSecretKeysMap, pendingUpdate: pendingArchive,
-			ownSend: ownSendArchive)
+			treeSecretKeys: treeSecretKeysMap,
+			pendingUpdate: PendingUpdateEntryArchive.entries(
+				for: membership.pendingUpdate),
+			ownSend: OwnSendArchive(
+				seeded: membership.ownSend, currentEpoch: currentEpoch))
 	}
 
 	/// The standalone artifact convenience of D10: the `Snapshot` encoded into a
@@ -379,78 +328,6 @@ extension MLS.RFC9420.Group {
 	/// `installMessageSecrets`) so encode, decode, and the live layer agree.
 	private static func retentionFloor(epoch: UInt64, depth: UInt64) -> UInt64 {
 		epoch >= depth ? epoch - depth : 0
-	}
-
-	private static func makeRetention(_ policy: RetentionPolicy) throws -> RetentionArchive {
-		func field(_ value: Int, _ name: String) throws -> UInt32 {
-			guard let narrowed = UInt32(exactly: value) else {
-				throw MLS.RFC9420.SnapshotError.retentionValueOutOfRange(
-					field: name, value: UInt64(clamping: value))
-			}
-			return narrowed
-		}
-		return RetentionArchive(
-			resumptionPskDepth: try field(
-				policy.resumptionPskDepth, "resumption_psk_depth"),
-			messageSecretsDepth: try field(
-				policy.messageSecretsDepth, "message_secrets_depth"),
-			maxForwardJump: try field(policy.maxForwardJump, "max_forward_jump"),
-			maxSkippedKeysPerSender: try field(
-				policy.maxSkippedKeysPerSender, "max_skipped_keys_per_sender"))
-	}
-
-	private static func makeStore(_ store: MessageSecrets) throws -> MessageSecretStoreArchive {
-		let signatureKeys = MLS.RFC9420.IntegerKeyedMap(
-			Dictionary(
-				uniqueKeysWithValues: store.signatureKeys.map {
-					(UInt64($0.key.value), $0.value.data)
-				}))
-		let nodeSecrets = MLS.RFC9420.IntegerKeyedMap(
-			Dictionary(
-				uniqueKeysWithValues: store.tree.nodeSecrets.map {
-					(UInt64($0.key), SecretField(wrappedValue: $0.value))
-				}))
-		let chains = MLS.RFC9420.IntegerKeyedMap(
-			Dictionary(
-				uniqueKeysWithValues: store.chains.map {
-					(packChainKey($0.key), makeChain($0.value))
-				}))
-		return MessageSecretStoreArchive(
-			groupContext: try store.groupContext.mlsEncoded(),
-			senderDataSecret: store.senderDataSecret,
-			signatureKeys: signatureKeys,
-			secretTree: SecretTreeStateArchive(
-				leafCount: store.tree.leafCount.value, nodeSecrets: nodeSecrets),
-			chains: chains)
-	}
-
-	/// spec/snapshot.md §4.3: `key = (leaf << 1) | kind`, kind bit 0 =
-	/// handshake, 1 = application.
-	private static func packChainKey(_ key: MessageSecrets.ChainKey) -> UInt64 {
-		(UInt64(key.leaf.value) << 1) | (key.isHandshake ? 0 : 1)
-	}
-
-	private static func makeChain(_ chain: MLS.KeySchedule.RatchetChain) -> ChainArchive {
-		let skipped = MLS.RFC9420.IntegerKeyedMap(
-			Dictionary(
-				uniqueKeysWithValues: chain.skipped.map {
-					(
-						UInt64($0.key),
-						SkippedKeyArchive(
-							key: $0.value.key, nonce: $0.value.nonce)
-					)
-				}))
-		// spec/snapshot.md §4.3 retirement: a retired chain (no head secret)
-		// encodes head_generation = 2^32 with head_secret absent. The in-memory
-		// `headGeneration` has wrapped to 0 at retirement, so it is not read
-		// here — `headSecret == nil` is the sole retirement signal.
-		if let headSecret = chain.headSecret {
-			return ChainArchive(
-				headGeneration: UInt64(chain.headGeneration),
-				headSecret: SecretField(wrappedValue: headSecret), skipped: skipped)
-		}
-		return ChainArchive(
-			headGeneration: generationCeiling, headSecret: nil, skipped: skipped)
 	}
 }
 
@@ -658,26 +535,15 @@ extension MLS.RFC9420.Group {
 		let nk = provider.aeadKeySize
 		let nn = provider.aeadNonceSize
 
-		try requireLength(
-			core.interimTranscriptHash.count, nh, "interim_transcript_hash")
-		try requireLength(core.epochSecrets.initSecret.byteCount, nh, "init_secret")
-		try requireLength(
-			core.epochSecrets.exporterSecret.byteCount, nh, "exporter_secret")
-		try requireLength(
-			core.epochSecrets.epochAuthenticator.count, nh, "epoch_authenticator")
-		try requireLength(
-			core.epochSecrets.membershipKey.byteCount, nh, "membership_key")
+		try MLS.GroupEngine.requireLength(
+			core.interimTranscriptHash.count, expected: nh,
+			field: "interim_transcript_hash")
+		let epoch = try core.epochSecrets.restoredSecrets(hashSize: nh)
 
 		let nodes = try MLS.RFC9420.decodeRatchetTree(core.ratchetTree)
 		try MLS.RFC9420.validateNoTrailingBlank(nodes)
 		let tree = try MLS.RFC9420.RatchetTree(nodes)
 		try tree.validateNodeKinds()
-
-		let epoch = MLS.RFC9420.Group.EpochSecrets(
-			restoringInitSecret: core.epochSecrets.initSecret,
-			exporterSecret: core.epochSecrets.exporterSecret,
-			epochAuthenticator: core.epochSecrets.epochAuthenticator,
-			membershipKey: core.epochSecrets.membershipKey)
 
 		// spec/snapshot.md §4.1.1 key 4: resumption_psks within the retention
 		// window, never empty, current epoch always retained.
@@ -688,7 +554,9 @@ extension MLS.RFC9420.Group {
 			epoch: context.epoch, depth: UInt64(core.retention.resumptionPskDepth))
 		var resumptionPsks: [UInt64: SecretBytes] = [:]
 		for (epochKey, secret) in core.resumptionPsks.entries {
-			try requireLength(secret.wrappedValue.byteCount, nh, "resumption_psk")
+			try MLS.GroupEngine.requireLength(
+				secret.wrappedValue.byteCount, expected: nh, field: "resumption_psk"
+			)
 			guard epochKey <= context.epoch, epochKey >= resumptionFloor else {
 				throw MLS.RFC9420.SnapshotError.inconsistentStore(
 					"resumption_psk epoch \(epochKey) outside window "
@@ -715,20 +583,17 @@ extension MLS.RFC9420.Group {
 					"message_secrets epoch \(epochKey) outside window "
 						+ "[\(messageFloor), \(context.epoch)]")
 			}
-			messageSecrets[epochKey] = try restoreStore(
-				storeArchive, epoch: epochKey, topLevel: context,
-				topLevelContextBytes: core.groupContext, nh: nh, nk: nk, nn: nn)
+			messageSecrets[epochKey] = try storeArchive.restoredStore(
+				epoch: epochKey, topLevel: context,
+				topLevelContextBytes: core.groupContext, hashSize: nh,
+				aeadKeySize: nk, aeadNonceSize: nn)
 		}
 		guard messageSecrets[context.epoch] != nil else {
 			throw MLS.RFC9420.SnapshotError.inconsistentStore(
 				"message_secrets missing current epoch \(context.epoch)")
 		}
 
-		let retention = RetentionPolicy(
-			resumptionPskDepth: Int(core.retention.resumptionPskDepth),
-			messageSecretsDepth: Int(core.retention.messageSecretsDepth),
-			maxForwardJump: Int(core.retention.maxForwardJump),
-			maxSkippedKeysPerSender: Int(core.retention.maxSkippedKeysPerSender))
+		let retention = core.retention.policy
 
 		var groupCore = MLS.RFC9420.GroupCore(
 			context: context, tree: tree,
@@ -743,30 +608,9 @@ extension MLS.RFC9420.Group {
 		// the group has none and `safeExportSecret` throws until it advances an
 		// epoch and installs one (FS-safe — nothing is re-derivable meanwhile).
 		if let exporterTreeArchive = core.exporterTree {
-			guard
-				exporterTreeArchive.leafCount
-					== MLS.Extensions.ExporterTree.leafCount.value
-			else {
-				throw MLS.RFC9420.SnapshotError.inconsistentStore(
-					"exporter_tree leaf_count \(exporterTreeArchive.leafCount) is not 2^16"
-				)
-			}
-			let exporterNodeBound = 2 * MLS.Extensions.ExporterTree.leafCount.value - 1
-			var exporterFrontier: [UInt32: SecretBytes] = [:]
-			for (node, secret) in exporterTreeArchive.nodeSecrets.entries {
-				try requireLength(
-					secret.wrappedValue.byteCount, nh,
-					"exporter_tree node_secret")
-				guard node < UInt64(exporterNodeBound) else {
-					throw MLS.RFC9420.SnapshotError.inconsistentStore(
-						"exporter_tree node index \(node) outside a 2^16-leaf tree"
-					)
-				}
-				exporterFrontier[UInt32(node)] = secret.wrappedValue
-			}
 			groupCore.exporterTrees = [
-				context.epoch: MLS.Extensions.ExporterTree(
-					restoringFrontier: exporterFrontier)
+				context.epoch: try exporterTreeArchive.restoredExporterTree(
+					hashSize: nh)
 			]
 		}
 		return (groupCore, tree, context)
@@ -798,81 +642,17 @@ extension MLS.RFC9420.Group {
 		let secretKeys = try restoreTreeSecretKeys(
 			archive.treeSecretKeys, myLeafIndex: leafIndex, tree: tree, nsk: nsk)
 		let pendingUpdate = try archive.pendingUpdate.map {
-			try restorePendingUpdate(
-				$0, leafIndex: leafIndex, currentEpoch: currentEpoch, nsk: nsk)
+			try PendingUpdateEntryArchive.restoredUpdate(
+				from: $0, leafIndex: leafIndex, currentEpoch: currentEpoch,
+				secretKeySize: nsk)
 		}
-		let ownSend = try restoreOwnSend(
-			archive.ownSend, currentEpoch: currentEpoch, nh: provider.hashSize,
-			nk: provider.aeadKeySize, nn: provider.aeadNonceSize)
+		let ownSend = try OwnSendArchive.restoredState(
+			from: archive.ownSend, currentEpoch: currentEpoch,
+			hashSize: provider.hashSize,
+			aeadKeySize: provider.aeadKeySize, aeadNonceSize: provider.aeadNonceSize)
 		return MLS.RFC9420.Membership(
 			leafIndex: leafIndex, secretKeys: secretKeys, pendingUpdate: pendingUpdate,
 			ownSend: ownSend)
-	}
-
-	/// Rebuilds a membership's own send state (slice 3b). Absent ⟹ the membership
-	/// had not sent this epoch — a fresh, unseeded state that re-seeds lazily from
-	/// the secret tree on its first send. Present ⟹ both ratchets restored, tagged
-	/// with the current epoch so the send path resumes them rather than resetting.
-	/// The send positions are the restored chains' head generations — not stored
-	/// separately, so nothing can disagree with the chain.
-	private static func restoreOwnSend(
-		_ archive: OwnSendArchive?, currentEpoch: UInt64, nh: Int, nk: Int, nn: Int
-	) throws -> MLS.RFC9420.Membership.OwnSendState {
-		var state = MLS.RFC9420.Membership.OwnSendState(epoch: currentEpoch)
-		guard let archive else { return state }
-		state.handshakeChain = try restoreChain(
-			archive.handshakeChain, nh: nh, nk: nk, nn: nn)
-		state.applicationChain = try restoreChain(
-			archive.applicationChain, nh: nh, nk: nk, nn: nn)
-		return state
-	}
-
-	/// Rebuilds a membership's pending self-Update from its persisted update set
-	/// (format 2). The set MUST be non-empty and its keys dense `0..<count` (the
-	/// one-wire-form MUST — index is positional, so a sparse or out-of-range key
-	/// is malformed). The epoch and own-leaf node are not stored: they are the
-	/// current epoch (a pending Update is cleared on every advance, so it is only
-	/// valid for `group_context.epoch`) and `2 · leaf`. The public key is opaque
-	/// wire bytes; the secret is validated non-empty by `HpkeSecretKey`, and —
-	/// when the provider reports `Nsk` — length-checked against it
-	/// (spec/snapshot.md §3.1: a wrong-length value is a decode error; §4.1.2
-	/// annotates the field `(Nsk)`).
-	private static func restorePendingUpdate(
-		_ map: MLS.RFC9420.IntegerKeyedMap<PendingUpdateEntryArchive>,
-		leafIndex: MLS.LeafIndex, currentEpoch: UInt64, nsk: Int?
-	) throws -> (
-		epoch: UInt64, node: UInt32,
-		updates: [(publicKey: MLS.HpkePublicKey, secret: MLS.HpkeSecretKey)]
-	) {
-		guard !map.entries.isEmpty else {
-			throw MLS.RFC9420.SnapshotError.unexpectedlyEmpty(field: "pending_update")
-		}
-		var updates: [(publicKey: MLS.HpkePublicKey, secret: MLS.HpkeSecretKey)] = []
-		for index in map.entries.keys.sorted() {
-			guard index == UInt64(updates.count) else {
-				throw MLS.RFC9420.SnapshotError.inconsistentStore(
-					"pending_update keys are not dense 0..<count (index \(index))"
-				)
-			}
-			let entry = map.entries[index]!
-			if let nsk {
-				try requireLength(
-					entry.secret.byteCount, nsk, "pending_update.secret")
-			}
-			updates.append(
-				(
-					publicKey: MLS.HpkePublicKey(entry.publicKey),
-					secret: try MLS.HpkeSecretKey(entry.secret)
-				))
-		}
-		return (epoch: currentEpoch, node: 2 * leafIndex.value, updates: updates)
-	}
-
-	private static func requireLength(_ actual: Int, _ expected: Int, _ field: String) throws {
-		guard actual == expected else {
-			throw MLS.RFC9420.SnapshotError.wrongLength(
-				field: field, expected: expected, actual: actual)
-		}
 	}
 
 	/// spec/snapshot.md §4.1.2 key 0: node indices lie on the member's own direct
@@ -909,133 +689,12 @@ extension MLS.RFC9420.Group {
 					node: node)
 			}
 			if let nsk {
-				try requireLength(
-					secret.wrappedValue.byteCount, nsk, "tree_secret_keys")
+				try MLS.GroupEngine.requireLength(
+					secret.wrappedValue.byteCount, expected: nsk,
+					field: "tree_secret_keys")
 			}
 			secretKeys[node] = try MLS.HpkeSecretKey(secret.wrappedValue)
 		}
 		return secretKeys
-	}
-
-	private static func restoreStore(
-		_ archive: MessageSecretStoreArchive, epoch: UInt64,
-		topLevel: MLS.RFC9420.GroupContext, topLevelContextBytes: Data,
-		nh: Int, nk: Int, nn: Int
-	) throws -> MessageSecrets {
-		let storeContext = try MLS.RFC9420.GroupContext(mlsEncoded: archive.groupContext)
-		// spec/snapshot.md §4.3: same suite + group_id as core.group_context
-		// (§4.1.1), epoch equals the map key, current-epoch store byte-identical.
-		guard storeContext.cipherSuite == topLevel.cipherSuite,
-			storeContext.groupID == topLevel.groupID
-		else {
-			throw MLS.RFC9420.SnapshotError.inconsistentStore(
-				"store \(epoch) group_context suite/group_id mismatch")
-		}
-		guard storeContext.epoch == epoch else {
-			throw MLS.RFC9420.SnapshotError.inconsistentStore(
-				"store map key \(epoch) != group_context.epoch \(storeContext.epoch)"
-			)
-		}
-		if epoch == topLevel.epoch, archive.groupContext != topLevelContextBytes {
-			throw MLS.RFC9420.SnapshotError.inconsistentStore(
-				"current-epoch store group_context not byte-identical to core")
-		}
-
-		try requireLength(archive.senderDataSecret.byteCount, nh, "sender_data_secret")
-		let leafCount = try MLS.LeafCount(validating: archive.secretTree.leafCount)
-
-		// spec/snapshot.md §4.3: signature_keys leaf < leaf_count, never empty.
-		guard !archive.signatureKeys.entries.isEmpty else {
-			throw MLS.RFC9420.SnapshotError.unexpectedlyEmpty(field: "signature_keys")
-		}
-		var signatureKeys: [MLS.LeafIndex: MLS.SignaturePublicKey] = [:]
-		for (leafKey, keyBytes) in archive.signatureKeys.entries {
-			guard leafKey < UInt64(leafCount.value) else {
-				throw MLS.RFC9420.SnapshotError.inconsistentStore(
-					"signature_keys leaf \(leafKey) >= leaf_count \(leafCount.value)"
-				)
-			}
-			signatureKeys[MLS.LeafIndex(value: UInt32(leafKey))] =
-				MLS.SignaturePublicKey(keyBytes)
-		}
-
-		// spec/snapshot.md §4.3: node_secrets valid node indices for leaf_count.
-		var nodeSecrets: [UInt32: SecretBytes] = [:]
-		for (nodeKey, secret) in archive.secretTree.nodeSecrets.entries {
-			try requireLength(secret.wrappedValue.byteCount, nh, "node_secret")
-			guard nodeKey < 2 * UInt64(leafCount.value) - 1,
-				let node = UInt32(exactly: nodeKey)
-			else {
-				throw MLS.RFC9420.SnapshotError.inconsistentStore(
-					"node_secrets index \(nodeKey) out of range for leaf_count "
-						+ "\(leafCount.value)")
-			}
-			nodeSecrets[node] = secret.wrappedValue
-		}
-		let secretTree = MLS.SecretTree.ConsumingSecretTree(
-			restoringNodeSecrets: nodeSecrets, leafCount: leafCount)
-
-		var chains: [MessageSecrets.ChainKey: MLS.KeySchedule.RatchetChain] = [:]
-		for (packed, chainArchive) in archive.chains.entries {
-			let leafValue = packed >> 1
-			guard leafValue < UInt64(leafCount.value) else {
-				throw MLS.RFC9420.SnapshotError.inconsistentStore(
-					"chains leaf \(leafValue) >= leaf_count \(leafCount.value)")
-			}
-			let chainKey = MessageSecrets.ChainKey(
-				leaf: MLS.LeafIndex(value: UInt32(leafValue)),
-				isHandshake: packed & 1 == 0)
-			chains[chainKey] = try restoreChain(chainArchive, nh: nh, nk: nk, nn: nn)
-		}
-
-		return MessageSecrets(
-			groupContext: storeContext, senderDataSecret: archive.senderDataSecret,
-			signatureKeys: signatureKeys, tree: secretTree, chains: chains)
-	}
-
-	private static func restoreChain(
-		_ archive: ChainArchive, nh: Int, nk: Int, nn: Int
-	) throws -> MLS.KeySchedule.RatchetChain {
-		// spec/snapshot.md §4.3: skipped keys MUST be < head_generation. This
-		// runs on the on-wire UInt64 head_generation (2^32 for a retired chain)
-		// BEFORE it is narrowed to the in-memory UInt32 — checking against the
-		// narrowed value would reject every retired chain that carries skipped
-		// keys, which is a retired chain's entire purpose.
-		var skipped: [UInt32: (key: SecretBytes, nonce: Data)] = [:]
-		for (generation, skippedKey) in archive.skipped.entries {
-			guard generation < archive.headGeneration else {
-				throw MLS.RFC9420.SnapshotError.skippedGenerationNotBelowHead(
-					generation: generation,
-					headGeneration: archive.headGeneration)
-			}
-			guard let narrowed = UInt32(exactly: generation) else {
-				throw MLS.RFC9420.SnapshotError.skippedGenerationNotBelowHead(
-					generation: generation,
-					headGeneration: archive.headGeneration)
-			}
-			try requireLength(skippedKey.key.byteCount, nk, "skipped.key")
-			try requireLength(skippedKey.nonce.count, nn, "skipped.nonce")
-			skipped[narrowed] = (key: skippedKey.key, nonce: skippedKey.nonce)
-		}
-
-		if let headSecret = archive.headSecret {
-			guard archive.headGeneration < generationCeiling else {
-				throw MLS.RFC9420.SnapshotError.malformedChainRetirement(
-					headGeneration: archive.headGeneration,
-					headSecretPresent: true)
-			}
-			try requireLength(headSecret.wrappedValue.byteCount, nh, "head_secret")
-			return MLS.KeySchedule.RatchetChain(
-				headGeneration: UInt32(archive.headGeneration),
-				headSecret: headSecret.wrappedValue, skipped: skipped)
-		}
-		// Retired: head_secret absent ⟹ head_generation MUST be 2^32; the
-		// in-memory head_generation is 0 (the wrapped `.max &+ 1`).
-		guard archive.headGeneration == generationCeiling else {
-			throw MLS.RFC9420.SnapshotError.malformedChainRetirement(
-				headGeneration: archive.headGeneration, headSecretPresent: false)
-		}
-		return MLS.KeySchedule.RatchetChain(
-			headGeneration: 0, headSecret: nil, skipped: skipped)
 	}
 }
