@@ -248,7 +248,7 @@ struct IngestKeyValidationTests {
 
 	// MARK: Update
 
-	private static func pairWithInvalidKeyUpdate() throws -> (
+	private static func pairWithInvalidKeyUpdate(corruptSignature: Bool = false) throws -> (
 		pair: ProposalValidationTests.Pair, store: MLS.RFC9420.ProposalStore,
 		ref: MLS.HashReference
 	) {
@@ -262,6 +262,9 @@ struct IngestKeyValidationTests {
 				placement: .inGroup(
 					groupID: pair.groupB.context.groupID,
 					leafIndex: pair.groupB.myLeafIndex)))
+		if corruptSignature {
+			leaf.signature[0] ^= 1
+		}
 		let verified = try ProposalValidationTests.verifiedProposal(
 			.update(leaf), framedBy: pair.groupB, signingKey: pair.bob.signingKey)
 		var store = MLS.RFC9420.ProposalStore()
@@ -293,6 +296,27 @@ struct IngestKeyValidationTests {
 				lifetimeCheck: .unchecked)
 		}
 		#expect(recorder.roles.isEmpty)
+	}
+
+	/// An order guard: pins that the Update leaf's signature is checked before
+	/// its HPKE encryption key.
+	@Test("an Update with a bad signature and an invalid key fails for its signature")
+	func updateSignatureCheckedBeforeKeys() throws {
+		let (pair, store, ref) = try Self.pairWithInvalidKeyUpdate(corruptSignature: true)
+		let commit = try ProposalValidationTests.craftedCommit(
+			group: pair.groupA, signingKey: pair.alice.signingKey,
+			proposals: [.reference(ref)])
+		do {
+			_ = try pair.groupB.processing(
+				Self.provider, commit: commit, proposals: store, psk: { _ in nil })
+			Issue.record(
+				"expected signatureVerificationFailed for bad Update leaf signature"
+			)
+		} catch MLS.CryptoError.signatureVerificationFailed {
+			// expected
+		} catch {
+			Issue.record("expected signatureVerificationFailed, got \(error)")
+		}
 	}
 
 	// MARK: UpdatePath, receive
