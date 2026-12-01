@@ -210,7 +210,7 @@ import Testing
 		#expect(archived == expected)
 	}
 
-	@Test("a store whose chain names a leaf at or beyond leaf_count is rejected")
+	@Test("an inconsistent or out-of-range store is rejected")
 	func storeRejectsOutOfRangeChainLeaf() throws {
 		let ctx = context(epoch: 4)
 		let bytes = try ctx.mlsEncoded()
@@ -246,6 +246,35 @@ import Testing
 				epoch: 4, topLevel: ctx, topLevelContextBytes: bytes + [0x00],
 				hashSize: 32,
 				aeadKeySize: 16, aeadNonceSize: 12)
+		}
+		var otherGroup = try store()
+		otherGroup.groupContext = try context(epoch: 4, groupID: Data([0x48])).mlsEncoded()
+		#expect(
+			throws: MLS.SnapshotError.inconsistentStore(
+				"store 4 group_context suite/group_id mismatch")
+		) {
+			_ = try restore(otherGroup)
+		}
+		var noSignatureKeys = try store()
+		noSignatureKeys.signatureKeys = Engine.IntegerKeyedMap([:])
+		#expect(throws: MLS.SnapshotError.unexpectedlyEmpty(field: "signature_keys")) {
+			_ = try restore(noSignatureKeys)
+		}
+		var farSignatureKey = try store()
+		farSignatureKey.signatureKeys.entries[2] = Data([0xA2])
+		#expect(
+			throws: MLS.SnapshotError.inconsistentStore(
+				"signature_keys leaf 2 >= leaf_count 2")
+		) {
+			_ = try restore(farSignatureKey)
+		}
+		var farNode = try store()
+		farNode.secretTree.nodeSecrets.entries[3] = try field(0x83)
+		#expect(
+			throws: MLS.SnapshotError.inconsistentStore(
+				"node_secrets index 3 out of range for leaf_count 2")
+		) {
+			_ = try restore(farNode)
 		}
 		wrongLength(field: "sender_data_secret", expected: 48, actual: 32) {
 			_ = try store().restoredStore(
@@ -314,12 +343,23 @@ import Testing
 		#expect(retention.policy.messageSecretsDepth == 3)
 		#expect(retention.policy.maxForwardJump == 1000)
 		#expect(retention.policy.maxSkippedKeysPerSender == 900)
-		#expect(
-			throws: MLS.SnapshotError.retentionValueOutOfRange(
-				field: "max_forward_jump", value: 1 << 32)
-		) {
-			_ = try Engine.RetentionArchive(
-				narrowing: MLS.RetentionPolicy(maxForwardJump: 1 << 32))
+		let tooBig = 1 << 32
+		let outOfRange: [(String, MLS.RetentionPolicy)] = [
+			("resumption_psk_depth", MLS.RetentionPolicy(resumptionPskDepth: tooBig)),
+			("message_secrets_depth", MLS.RetentionPolicy(messageSecretsDepth: tooBig)),
+			("max_forward_jump", MLS.RetentionPolicy(maxForwardJump: tooBig)),
+			(
+				"max_skipped_keys_per_sender",
+				MLS.RetentionPolicy(maxSkippedKeysPerSender: tooBig)
+			),
+		]
+		for (name, policy) in outOfRange {
+			#expect(
+				throws: MLS.SnapshotError.retentionValueOutOfRange(
+					field: name, value: UInt64(tooBig))
+			) {
+				_ = try Engine.RetentionArchive(narrowing: policy)
+			}
 		}
 	}
 
@@ -404,7 +444,8 @@ import Testing
 		#expect(restored.updates.map(\.publicKey.data) == [Data([0x01]), Data([0x02])])
 		#expect(
 			restored.updates.map(\.secret.data) == [
-				try secret2(0xB0, 0xB1), try secret2(0xC0, 0xC1),
+				try SecretBytes(bytes: Data([0xB0, 0xB1])),
+				try SecretBytes(bytes: Data([0xC0, 0xC1])),
 			])
 
 		#expect(throws: MLS.SnapshotError.unexpectedlyEmpty(field: "pending_update")) {
@@ -466,10 +507,6 @@ import Testing
 		wrongLength(field: "exporter_tree node_secret", expected: 48, actual: 32) {
 			_ = try archive.restoredExporterTree(hashSize: 48)
 		}
-	}
-
-	private func secret2(_ a: UInt8, _ b: UInt8) throws -> SecretBytes {
-		try SecretBytes(bytes: Data([a, b]))
 	}
 
 	@Test(

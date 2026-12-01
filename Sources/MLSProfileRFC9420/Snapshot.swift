@@ -232,15 +232,7 @@ extension MLS.RFC9420.Group {
 		var treeWriter = MLS.Writer()
 		try treeWriter.encodeVector(try tree.nodes)
 
-		// Prune to the current retention window before emitting. `messageSecrets`
-		// is pruned lazily by the live layer (only on epoch entry), so after a
-		// `messageSecretsDepth` decrease it can transiently hold epochs outside
-		// the window — which restore rejects per spec/snapshot.md §4.1.1 key 5.
-		// Emitting the window-conformant subset realizes the retention policy the
-		// caller set and keeps the snapshot self-consistent. `resumptionPsks` is
-		// already window-pruned on the policy change; filtering it here is a
-		// defensive no-op for uniformity. The current epoch is always ≥ floor, so
-		// the never-empty / current-epoch-present invariants hold.
+		// Only the retention-window-conformant epochs are archived.
 		let resumptionPsksMap = MLS.GroupEngine.resumptionPskArchive(
 			resumptionPsks, epoch: context.epoch, policy: retention)
 		let messageSecretsMap = try MLS.GroupEngine.messageSecretsArchive(
