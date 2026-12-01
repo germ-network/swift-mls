@@ -650,10 +650,7 @@ private func retentionFloor(epoch: UInt64, depth: UInt64) -> UInt64 {
 }
 
 extension MLS.GroupEngine {
-	/// The window-conformant resumption PSKs: message secrets are pruned lazily
-	/// by the live layer, so after a depth decrease the live maps can hold epochs
-	/// outside the window, which restore rejects. The current epoch is always
-	/// at or above the floor.
+	/// The resumption PSKs within the retention window.
 	package static func resumptionPskArchive(
 		_ psks: [UInt64: SecretBytes], epoch: UInt64, policy: MLS.RetentionPolicy
 	) -> IntegerKeyedMap<SecretField<SecretBytes>> {
@@ -692,6 +689,9 @@ extension MLS.GroupEngine {
 		return psks
 	}
 
+	/// Message secrets are pruned lazily by the live layer, so after a depth
+	/// decrease the live map can hold epochs outside the window, which restore
+	/// rejects; only the window-conformant subset is archived.
 	package static func messageSecretsArchive(
 		_ stores: [UInt64: MessageSecrets], epoch: UInt64, policy: MLS.RetentionPolicy
 	) throws -> IntegerKeyedMap<MessageSecretStoreArchive> {

@@ -190,21 +190,23 @@ import Testing
 				leafCount: try MLS.LeafCount(validating: 2)),
 			chains: [
 				Engine.MessageSecrets.ChainKey(
-					leaf: MLS.LeafIndex(value: 1), isHandshake: false):
-					MLS.KeySchedule.RatchetChain(
-						headGeneration: 3, headSecret: try secret(0x11)),
-				Engine.MessageSecrets.ChainKey(
 					leaf: MLS.LeafIndex(value: 1), isHandshake: true):
 					MLS.KeySchedule.RatchetChain(
 						headGeneration: 3, headSecret: try secret(0x11)),
+				Engine.MessageSecrets.ChainKey(
+					leaf: MLS.LeafIndex(value: 1), isHandshake: false):
+					MLS.KeySchedule.RatchetChain(
+						headGeneration: 4, headSecret: try secret(0x12)),
 			])
 		let archived = try Engine.MessageSecretStoreArchive(live)
-		let chain = Engine.ChainArchive(
-			headGeneration: 3, headSecret: try field(0x11),
-			skipped: Engine.IntegerKeyedMap([:]))
-		#expect(archived.chains == Engine.IntegerKeyedMap([2: chain, 3: chain]))
+		let empty = Engine.IntegerKeyedMap<Engine.SkippedKeyArchive>([:])
 		var expected = try store()
-		expected.chains = archived.chains
+		expected.chains = Engine.IntegerKeyedMap([
+			2: Engine.ChainArchive(
+				headGeneration: 3, headSecret: try field(0x11), skipped: empty),
+			3: Engine.ChainArchive(
+				headGeneration: 4, headSecret: try field(0x12), skipped: empty),
+		])
 		#expect(archived == expected)
 	}
 
@@ -272,6 +274,16 @@ import Testing
 		#expect(restored.membershipKey == (try secret(0x04)))
 		wrongLength(field: "init_secret", expected: 48, actual: 32) {
 			_ = try archive.restoredSecrets(hashSize: 48)
+		}
+		var shortExporter = archive
+		shortExporter.exporterSecret = try secret(0x02, count: 31)
+		wrongLength(field: "exporter_secret", expected: 32, actual: 31) {
+			_ = try shortExporter.restoredSecrets(hashSize: 32)
+		}
+		var shortMembership = archive
+		shortMembership.membershipKey = try secret(0x04, count: 31)
+		wrongLength(field: "membership_key", expected: 32, actual: 31) {
+			_ = try shortMembership.restoredSecrets(hashSize: 32)
 		}
 		var shortAuthenticator = archive
 		shortAuthenticator.epochAuthenticator = Data(repeating: 0x03, count: 31)
@@ -409,6 +421,44 @@ import Testing
 		}
 	}
 
+	@Test(
+		"the exporter tree archives as its literal frontier and restores with the §4.6 checks"
+	)
+	func exporterTreeArchivesAndRestores() throws {
+		let tree = MLS.Extensions.ExporterTree(
+			restoringFrontier: [5: try secret(0xE1), 70000: try secret(0xE2)])
+		let archive = Engine.SecretTreeStateArchive(exporterTree: tree)
+		#expect(
+			archive
+				== Engine.SecretTreeStateArchive(
+					leafCount: 1 << 16,
+					nodeSecrets: Engine.IntegerKeyedMap([
+						5: try field(0xE1), 70000: try field(0xE2),
+					])))
+		let restored = try archive.restoredExporterTree(hashSize: 32)
+		#expect(restored.frontier == [5: try secret(0xE1), 70000: try secret(0xE2)])
+
+		var wrongCount = archive
+		wrongCount.leafCount = 1 << 15
+		#expect(
+			throws: MLS.SnapshotError.inconsistentStore(
+				"exporter_tree leaf_count 32768 is not 2^16")
+		) {
+			_ = try wrongCount.restoredExporterTree(hashSize: 32)
+		}
+		var outOfBounds = archive
+		outOfBounds.nodeSecrets.entries[131071] = try field(0xE3)
+		#expect(
+			throws: MLS.SnapshotError.inconsistentStore(
+				"exporter_tree node index 131071 outside a 2^16-leaf tree")
+		) {
+			_ = try outOfBounds.restoredExporterTree(hashSize: 32)
+		}
+		wrongLength(field: "exporter_tree node_secret", expected: 48, actual: 32) {
+			_ = try archive.restoredExporterTree(hashSize: 48)
+		}
+	}
+
 	private func secret2(_ a: UInt8, _ b: UInt8) throws -> SecretBytes {
 		try SecretBytes(bytes: Data([a, b]))
 	}
@@ -507,6 +557,17 @@ import Testing
 		) {
 			_ = try Engine.restoredMessageSecrets(
 				from: storeTooOld, context: ctx, contextBytes: bytes,
+				retention: retention,
+				hashSize: 32, aeadKeySize: 16, aeadNonceSize: 12)
+		}
+		var storeTooNew = storeMap
+		storeTooNew.entries[6] = storeMap.entries[5]
+		#expect(
+			throws: MLS.SnapshotError.inconsistentStore(
+				"message_secrets epoch 6 outside window [3, 5]")
+		) {
+			_ = try Engine.restoredMessageSecrets(
+				from: storeTooNew, context: ctx, contextBytes: bytes,
 				retention: retention,
 				hashSize: 32, aeadKeySize: 16, aeadNonceSize: 12)
 		}
