@@ -94,12 +94,7 @@ extension MLS.GroupEngine.Core {
 		// when evaluating other proposals in this list"), then parse their
 		// required_capabilities before list validation runs.
 		let kinds = commit.proposals.map { P.kind(of: $0.proposal) }
-		var provisionalExtensions = context.extensions
-		for kind in kinds {
-			if case .groupContextExtensions(let extensions) = kind {
-				provisionalExtensions = extensions
-			}
-		}
+		let provisionalExtensions = provisionalExtensions(applying: kinds)
 		let groupRequirements = try MLS.GroupEngine.requiredCapabilities(
 			in: provisionalExtensions)
 
@@ -113,14 +108,7 @@ extension MLS.GroupEngine.Core {
 		// 3: §12.4.2 makes PSK availability its own step before the tree is
 		// touched ("Verify that all PreSharedKey proposals in the proposals
 		// vector are available"). Resolved in proposal order and reused below.
-		var resolvedPsks: [(encodedID: Data, psk: SecretBytes)] = []
-		for kind in kinds {
-			guard case .preSharedKey(let id) = kind else { continue }
-			guard let secret = try resolvedPsk(for: id, external: psk) else {
-				throw MLS.GroupError.unresolvedPreSharedKey
-			}
-			resolvedPsks.append((try id.mlsEncoded(), secret))
-		}
+		let resolvedPsks = try resolvedPsks(for: kinds, external: psk)
 
 		// 4: path-required. §12.4's pseudocode and §17.4's registry table give
 		// the four-type set (update, remove, external_init,
@@ -286,81 +274,40 @@ extension MLS.GroupEngine.Core {
 			// 9: provisional context (new epoch, post-merge tree hash, old
 			// confirmed transcript hash, provisional extensions) and per-
 			// membership decap with commit_secret agreement across survivors.
-			let provisionalContext = MLS.GroupContext(
-				version: context.version, cipherSuite: context.cipherSuite,
-				groupID: context.groupID, epoch: try context.nextEpoch(),
-				treeHash: try provisionalTree.treeHash(provider),
-				confirmedTranscriptHash: context.confirmedTranscriptHash,
-				extensions: provisionalExtensions)
-
-			let provisionalContextEncoded = try provisionalContext.mlsEncoded()
-			let migratedSecretsBySlot = Dictionary(
-				try commit.migratedUpdateSecrets.map { key, secret in
-					(try P.Slot.commitment(to: key, provider), secret)
-				}, uniquingKeysWith: { first, _ in first })
-			var agreedCommitSecret: SecretBytes?
-			for membership in survivingMemberships {
-				let (keys, derived) = try decappedKeys(
-					for: membership, pathNodes: pathNodeSlots,
-					provisionalTree: provisionalTree,
-					committer: commit.committer,
-					provisionalContextEncoded: provisionalContextEncoded,
-					blankedNodes: blankedNodes, addedLeaves: addedLeaves,
-					migratedUpdateSecrets: migratedSecretsBySlot,
-					provider: provider)
-				if let agreed = agreedCommitSecret {
-					guard derived == agreed else {
-						throw MLS.GroupError.divergentCommitSecret
-					}
-				} else {
-					agreedCommitSecret = derived
-				}
-				newSecretKeysByLeaf[membership.leafIndex] = keys
-			}
-			guard let agreed = agreedCommitSecret else {
-				throw MLS.GroupError.membershipMismatch
-			}
+			let provisionalContextEncoded = try provisionalContext(
+				tree: provisionalTree, extensions: provisionalExtensions, provider
+			).mlsEncoded()
+			let (keysByLeaf, agreed) = try decappedMemberships(
+				survivingMemberships, expecting: nil, pathNodes: pathNodeSlots,
+				provisionalTree: provisionalTree, committer: commit.committer,
+				provisionalContextEncoded: provisionalContextEncoded,
+				blankedNodes: blankedNodes, addedLeaves: addedLeaves,
+				migratedUpdateSecrets: commit.migratedUpdateSecrets,
+				provider: provider)
+			guard let agreed else { throw MLS.GroupError.membershipMismatch }
+			newSecretKeysByLeaf = keysByLeaf
 			commitSecret = agreed
 		} else {
 			// §12.4.2: a commit without a path contributes an all-zero
 			// commit_secret of the hash's length.
 			commitSecret = try SecretBytes(
 				bytes: Data(repeating: 0, count: provider.hashSize))
-			for membership in survivingMemberships {
-				newSecretKeysByLeaf[membership.leafIndex] =
-					MLS.GroupEngine.prunedSecretKeys(
-						heldSecretKeys: membership.secretKeys,
-						ownLeaf: membership.leafIndex,
-						blankedNodes: blankedNodes, senderIndex: nil,
-						leafCount: provisionalTree.leafCount)
-			}
+			newSecretKeysByLeaf = prunedMemberships(
+				survivingMemberships, blankedNodes: blankedNodes,
+				leafCount: provisionalTree.leafCount)
 		}
 
-		// 10: confirmed transcript hash from the framed commit input bytes.
-		let confirmedTranscriptHash = try MLS.Framing.confirmedTranscriptHash(
-			provider, interimBefore: interimTranscriptHash,
-			input: commit.confirmedTranscriptHashInput)
-
-		// 11: new context, PSK secret, and key-schedule advance.
-		let newContext = MLS.GroupContext(
-			version: context.version, cipherSuite: context.cipherSuite,
-			groupID: context.groupID, epoch: try context.nextEpoch(),
-			treeHash: try provisionalTree.treeHash(provider),
-			confirmedTranscriptHash: confirmedTranscriptHash,
-			extensions: provisionalExtensions)
-
-		let pskSecret = try MLS.KeySchedule.pskSecret(provider, psks: resolvedPsks)
-		let newEpoch = try MLS.KeySchedule.advance(
-			provider, initSecret: epoch.initSecret, commitSecret: commitSecret,
-			pskSecret: pskSecret, groupContext: try newContext.mlsEncoded())
-
-		// 12: constant-time confirmation tag check.
-		let expectedTag = try MLS.Framing.confirmationTag(
-			provider, confirmationKey: newEpoch.confirmationKey,
-			confirmedTranscriptHash: confirmedTranscriptHash)
-		guard expectedTag == commit.confirmationTag else {
+		// 10-12: confirmed transcript hash from the framed commit input bytes,
+		// new context, PSK secret, key-schedule advance, and the confirmation
+		// tag, compared in constant time.
+		let advance = try advanced(
+			transcriptHashInput: commit.confirmedTranscriptHashInput,
+			tree: provisionalTree, extensions: provisionalExtensions,
+			commitSecret: commitSecret, resolvedPsks: resolvedPsks, provider)
+		guard advance.confirmationTag == commit.confirmationTag else {
 			throw MLS.GroupError.confirmationTagMismatch
 		}
+		let newContext = advance.context
 
 		// 13: consumer post-commit check after confirmation tag verifies.
 		if let postCommitCheck {
@@ -368,14 +315,180 @@ extension MLS.GroupEngine.Core {
 		}
 
 		// 14: standalone message state, interim transcript hash, and effects.
+		return try completedCommit(
+			committer: commit.committer, proposals: commit.proposals,
+			updateChanges: updateChanges, added: added,
+			committerChange: committerChange, removedLeaves: removedLeaves,
+			localLeaves: localLeaves, removedLocal: removedLocal,
+			advance: advance, tree: provisionalTree,
+			newSecretKeysByLeaf: newSecretKeysByLeaf, provider)
+	}
+
+	/// The extensions in force after the commit: the last GroupContextExtensions
+	/// proposal's, else the current ones.
+	func provisionalExtensions(
+		applying kinds: [MLS.GroupEngine.ProposalKind<P.Leaf, P.KeyPackage>]
+	) -> [MLS.Extension] {
+		var extensions = context.extensions
+		for kind in kinds {
+			if case .groupContextExtensions(let replacement) = kind {
+				extensions = replacement
+			}
+		}
+		return extensions
+	}
+
+	/// PSKs in proposal order, each encoded with its secret.
+	func resolvedPsks(
+		for kinds: [MLS.GroupEngine.ProposalKind<P.Leaf, P.KeyPackage>],
+		external: (MLS.PreSharedKeyIdentifier) throws -> SecretBytes?
+	) throws -> [(encodedID: Data, psk: SecretBytes)] {
+		var resolved: [(encodedID: Data, psk: SecretBytes)] = []
+		for kind in kinds {
+			guard case .preSharedKey(let id) = kind else { continue }
+			guard let secret = try resolvedPsk(for: id, external: external) else {
+				throw MLS.GroupError.unresolvedPreSharedKey
+			}
+			resolved.append((try id.mlsEncoded(), secret))
+		}
+		return resolved
+	}
+
+	/// The context a path's secrets are encrypted to: the next epoch, the
+	/// post-merge tree hash, and the old confirmed transcript hash.
+	func provisionalContext(
+		tree: MLS.TreeKEM.RatchetTree<P.Slot>, extensions: [MLS.Extension],
+		_ provider: any MLS.CipherSuiteProvider
+	) throws -> MLS.GroupContext {
+		MLS.GroupContext(
+			version: context.version, cipherSuite: context.cipherSuite,
+			groupID: context.groupID, epoch: try context.nextEpoch(),
+			treeHash: try tree.treeHash(provider),
+			confirmedTranscriptHash: context.confirmedTranscriptHash,
+			extensions: extensions)
+	}
+
+	/// Each membership decaps the committer's path. With `expecting` nil, the
+	/// first membership's commit secret is the one the rest must match; the
+	/// returned secret is nil only when `memberships` is empty and `expecting` is nil.
+	func decappedMemberships(
+		_ memberships: [MLS.Membership], expecting: SecretBytes?,
+		pathNodes: [MLS.TreeKEM.PathNode<P.Slot>],
+		provisionalTree: MLS.TreeKEM.RatchetTree<P.Slot>,
+		committer: MLS.LeafIndex, provisionalContextEncoded: Data,
+		blankedNodes: Set<UInt32>, addedLeaves: Set<MLS.LeafIndex>,
+		migratedUpdateSecrets: [MLS.HpkePublicKey: MLS.HpkeSecretKey],
+		provider: any MLS.CipherSuiteProvider
+	) throws -> (
+		keysByLeaf: [MLS.LeafIndex: [UInt32: MLS.HpkeSecretKey]],
+		commitSecret: SecretBytes?
+	) {
+		let migratedSecretsBySlot = Dictionary(
+			try migratedUpdateSecrets.map { key, secret in
+				(try P.Slot.commitment(to: key, provider), secret)
+			}, uniquingKeysWith: { first, _ in first })
+		var agreedCommitSecret = expecting
+		var keysByLeaf: [MLS.LeafIndex: [UInt32: MLS.HpkeSecretKey]] = [:]
+		for membership in memberships {
+			let (keys, derived) = try decappedKeys(
+				for: membership, pathNodes: pathNodes,
+				provisionalTree: provisionalTree, committer: committer,
+				provisionalContextEncoded: provisionalContextEncoded,
+				blankedNodes: blankedNodes, addedLeaves: addedLeaves,
+				migratedUpdateSecrets: migratedSecretsBySlot, provider: provider)
+			if let agreed = agreedCommitSecret {
+				guard derived == agreed else {
+					throw MLS.GroupError.divergentCommitSecret
+				}
+			} else {
+				agreedCommitSecret = derived
+			}
+			keysByLeaf[membership.leafIndex] = keys
+		}
+		return (keysByLeaf, agreedCommitSecret)
+	}
+
+	/// Keys each membership keeps after a pathless commit: only those at
+	/// blanked nodes go.
+	func prunedMemberships(
+		_ memberships: [MLS.Membership], blankedNodes: Set<UInt32>,
+		leafCount: MLS.LeafCount
+	) -> [MLS.LeafIndex: [UInt32: MLS.HpkeSecretKey]] {
+		var keysByLeaf: [MLS.LeafIndex: [UInt32: MLS.HpkeSecretKey]] = [:]
+		for membership in memberships {
+			keysByLeaf[membership.leafIndex] = MLS.GroupEngine.prunedSecretKeys(
+				heldSecretKeys: membership.secretKeys,
+				ownLeaf: membership.leafIndex,
+				blankedNodes: blankedNodes, senderIndex: nil, leafCount: leafCount)
+		}
+		return keysByLeaf
+	}
+
+	/// The transcript hash, new context, key-schedule advance and
+	/// confirmation tag of a commit, from the bytes its framing contributes
+	/// to the transcript.
+	func advanced(
+		transcriptHashInput: Data, tree: MLS.TreeKEM.RatchetTree<P.Slot>,
+		extensions: [MLS.Extension], commitSecret: SecretBytes,
+		resolvedPsks: [(encodedID: Data, psk: SecretBytes)],
+		_ provider: any MLS.CipherSuiteProvider
+	) throws -> (
+		confirmedTranscriptHash: Data, context: MLS.GroupContext,
+		epoch: MLS.KeySchedule.Epoch, confirmationTag: MLS.ConfirmationTag
+	) {
+		let confirmedTranscriptHash = try MLS.Framing.confirmedTranscriptHash(
+			provider, interimBefore: interimTranscriptHash, input: transcriptHashInput)
+		let newContext = MLS.GroupContext(
+			version: context.version, cipherSuite: context.cipherSuite,
+			groupID: context.groupID, epoch: try context.nextEpoch(),
+			treeHash: try tree.treeHash(provider),
+			confirmedTranscriptHash: confirmedTranscriptHash,
+			extensions: extensions)
+		let pskSecret = try MLS.KeySchedule.pskSecret(provider, psks: resolvedPsks)
+		let newEpoch = try MLS.KeySchedule.advance(
+			provider, initSecret: epoch.initSecret, commitSecret: commitSecret,
+			pskSecret: pskSecret, groupContext: try newContext.mlsEncoded())
+		let tag = try MLS.Framing.confirmationTag(
+			provider, confirmationKey: newEpoch.confirmationKey,
+			confirmedTranscriptHash: confirmedTranscriptHash)
+		return (confirmedTranscriptHash, newContext, newEpoch, tag)
+	}
+
+	/// The new epoch's message state and interim transcript hash, the commit's
+	/// effects, and the delta that carries them.
+	func completedCommit(
+		committer: MLS.LeafIndex,
+		proposals: [(proposal: P.Proposal, sender: MLS.Sender)],
+		updateChanges: [(
+			leaf: MLS.LeafIndex, old: MLS.GroupEngine.LeafView<P.Slot>,
+			new: MLS.GroupEngine.LeafView<P.Slot>
+		)],
+		added: [(leaf: MLS.LeafIndex, presentation: MLS.CredentialPresentation)],
+		committerChange: (
+			leaf: MLS.LeafIndex, old: MLS.CredentialPresentation,
+			new: MLS.CredentialPresentation
+		)?,
+		removedLeaves: [MLS.LeafIndex], localLeaves: Set<MLS.LeafIndex>,
+		removedLocal: Set<MLS.LeafIndex>,
+		advance: (
+			confirmedTranscriptHash: Data, context: MLS.GroupContext,
+			epoch: MLS.KeySchedule.Epoch, confirmationTag: MLS.ConfirmationTag
+		),
+		tree: MLS.TreeKEM.RatchetTree<P.Slot>,
+		newSecretKeysByLeaf: [MLS.LeafIndex: [UInt32: MLS.HpkeSecretKey]],
+		_ provider: any MLS.CipherSuiteProvider
+	) throws -> MLS.GroupEngine.ValidatedCommit<P> {
+		let kinds = proposals.map { P.kind(of: $0.proposal) }
+		let newContext = advance.context
+		let newEpoch = advance.epoch
 		let (newStore, newExporter) = try Self.makeEpochMessageState(
 			context: newContext, senderDataSecret: newEpoch.senderDataSecret,
 			encryptionSecret: newEpoch.encryptionSecret,
 			applicationExportSecret: newEpoch.applicationExportSecret,
-			tree: provisionalTree)
+			tree: tree)
 		let newInterim = try MLS.Framing.interimTranscriptHash(
-			provider, confirmed: confirmedTranscriptHash,
-			confirmationTag: commit.confirmationTag)
+			provider, confirmed: advance.confirmedTranscriptHash,
+			confirmationTag: advance.confirmationTag)
 		let updateEffectChanges = updateChanges.map {
 			(leaf: $0.leaf, old: $0.old.presentation, new: $0.new.presentation)
 		}
@@ -383,7 +496,7 @@ extension MLS.GroupEngine.Core {
 			if case .appDataUpdate(let update) = kind { return update }
 			return nil
 		}
-		let customProposals = zip(commit.proposals, kinds).compactMap {
+		let customProposals = zip(proposals, kinds).compactMap {
 			(entry, kind) -> (type: MLS.ProposalType, body: Data)? in
 			if case .custom(let body) = kind {
 				return (type: P.proposalType(of: entry.proposal), body: body)
@@ -391,17 +504,16 @@ extension MLS.GroupEngine.Core {
 			return nil
 		}
 		let effects = MLS.GroupEngine.commitEffects(
-			committer: commit.committer,
+			committer: committer,
 			epochAdvanced: .epochAdvanced(
-				from: context.epoch, to: newContext.epoch,
-				committer: commit.committer),
+				from: context.epoch, to: newContext.epoch, committer: committer),
 			added: added, updateChanges: updateEffectChanges,
 			committerChange: committerChange, removedLeaves: removedLeaves,
 			localMembershipLeaves: localLeaves, appDataUpdates: appDataUpdates,
 			customProposals: customProposals)
 		let delta = MLS.GroupEngine.EpochDelta<P>(
 			base: context, baseMemberships: localLeaves,
-			newContext: newContext, newTree: provisionalTree,
+			newContext: newContext, newTree: tree,
 			newEpoch: MLS.EpochSecrets(retaining: newEpoch),
 			newSecretKeysByLeaf: newSecretKeysByLeaf,
 			newInterimTranscriptHash: newInterim,

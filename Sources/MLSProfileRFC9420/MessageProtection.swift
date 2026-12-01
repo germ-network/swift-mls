@@ -44,28 +44,6 @@ extension MLS.RFC9420.Group {
 }
 
 extension MLS.RFC9420.Group {
-	/// Build — without installing — the new epoch's message-secret store and
-	/// Exporter Tree from the new epoch's secrets and the new tree. `static` by
-	/// design (D17 §4, L-4): it derives the delta's retained message state from
-	/// the new epoch's inputs alone and *cannot* read the live group's
-	/// (more-consumed) message-secret state, which is exactly the §4 invariant
-	/// that lets a `PendingCommit` hold these standalone and `apply(onto:)`
-	/// compose them onto a live group. Callers that install directly
-	/// (`installMessageSecrets`) prune afterwards; the delta path prunes at
-	/// `apply(onto:)` instead.
-	static func makeEpochMessageState(
-		context: MLS.RFC9420.GroupContext,
-		senderDataSecret: some ContiguousBytes, encryptionSecret: some ContiguousBytes,
-		applicationExportSecret: some ContiguousBytes,
-		tree: MLS.RFC9420.RatchetTree,
-		_ provider: any MLS.CipherSuiteProvider
-	) throws -> (store: MessageSecrets, exporter: MLS.Extensions.ExporterTree) {
-		try MLS.GroupEngine.Core<MLS.RFC9420.EngineProjection>.makeEpochMessageState(
-			context: context, senderDataSecret: senderDataSecret,
-			encryptionSecret: encryptionSecret,
-			applicationExportSecret: applicationExportSecret, tree: tree)
-	}
-
 	/// Install the new epoch's message state into `self` and prune to the
 	/// retention window. Only `create` installs directly (it builds a group, not a
 	/// delta); every commit — receive and send alike — composes the

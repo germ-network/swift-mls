@@ -232,29 +232,6 @@ extension MLS.RFC9420 {
 		/// exactly these memberships from the composite, leaving the survivors.
 		var removedMemberships: Set<MLS.LeafIndex> { delta.removedMemberships }
 
-		// Internal so a `PendingCommit` is produced only by the library's
-		// receive (`validating`) and send (`committing`) paths — never
-		// constructed by a caller.
-		init(
-			effects: CommitEffects, base: GroupContext,
-			baseMemberships: Set<MLS.LeafIndex>, newContext: GroupContext,
-			newTree: MLS.RFC9420.RatchetTree, newEpoch: Group.EpochSecrets,
-			newSecretKeysByLeaf: [MLS.LeafIndex: [UInt32: MLS.HpkeSecretKey]],
-			newInterimTranscriptHash: Data, newMessageStore: Group.MessageSecrets,
-			newExporterTree: MLS.Extensions.ExporterTree,
-			newResumptionPsk: SecretBytes, removedMemberships: Set<MLS.LeafIndex>
-		) {
-			self.effects = effects
-			self.delta = MLS.GroupEngine.EpochDelta(
-				base: base, baseMemberships: baseMemberships,
-				newContext: newContext, newTree: newTree, newEpoch: newEpoch,
-				newSecretKeysByLeaf: newSecretKeysByLeaf,
-				newInterimTranscriptHash: newInterimTranscriptHash,
-				newMessageStore: newMessageStore, newExporterTree: newExporterTree,
-				newResumptionPsk: newResumptionPsk,
-				removedMemberships: removedMemberships)
-		}
-
 		init(_ validated: consuming MLS.GroupEngine.ValidatedCommit<EngineProjection>) {
 			self.effects = validated.effects
 			self.delta = validated.takeDelta()
