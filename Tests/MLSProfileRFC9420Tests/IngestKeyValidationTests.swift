@@ -590,14 +590,32 @@ struct IngestKeyValidationTests {
 		#expect(Set(counting.validatedKeys) == Set(expectedKeys))
 	}
 
-	@Test(
-		"joining validates node keys in node-index order",
-		.disabled("pending"))
+	@Test("joining validates node keys in node-index order")
 	func joiningValidatesNodeKeysInNodeOrder() throws {
-		// The provider sees the non-blank nodes' keys exactly in node-index
-		// order, leaves and parents interleaved.
-		// The scenario tree must have a non-blank parent between two
-		// non-blank leaves, or the order check is vacuous.
+		let scenario = try GroupMutationTests.buildScenario()
+		let nodes = try scenario.externalNodes
+		let interleaved = nodes.indices.contains { index in
+			guard index > 0, index < nodes.count - 1, index % 2 == 1,
+				case .parent = nodes[index], case .leaf = nodes[index - 1],
+				case .leaf = nodes[index + 1]
+			else { return false }
+			return true
+		}
+		try #require(interleaved)
+		let expectedKeys: [MLS.HpkePublicKey] = nodes.compactMap { node in
+			switch node {
+			case .leaf(let leaf): leaf.encryptionKey
+			case .parent(let parent): parent.encryptionKey
+			case nil: nil
+			}
+		}
+
+		let counting = SpyKeyProvider(scenario.provider)
+		_ = try MLS.RFC9420.Group.joining(
+			counting, welcome: scenario.welcome, credentials: scenario.credentials,
+			externalTree: scenario.externalTree, psk: { _ in nil })
+
+		#expect(counting.validatedKeys == expectedKeys)
 	}
 
 	// MARK: Create

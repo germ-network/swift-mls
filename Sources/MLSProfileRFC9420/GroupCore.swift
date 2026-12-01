@@ -77,6 +77,10 @@ extension MLS.RFC9420 {
 			state.pruneResumptionPsks(currentEpoch: currentEpoch)
 		}
 
+		init(state: MLS.GroupEngine.Core<EngineProjection>) {
+			self.state = state
+		}
+
 		init(
 			context: GroupContext, tree: MLS.RFC9420.RatchetTree,
 			interimTranscriptHash: Data, epoch: Group.EpochSecrets,
