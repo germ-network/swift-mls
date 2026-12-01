@@ -370,7 +370,7 @@ extension MLS.GroupEngine.Core {
 
 	/// Each membership decaps the committer's path. With `expecting` nil, the
 	/// first membership's commit secret is the one the rest must match; the
-	/// returned secret is nil only when `memberships` is empty.
+	/// returned secret is nil only when `memberships` is empty and `expecting` is nil.
 	func decappedMemberships(
 		_ memberships: [MLS.Membership], expecting: SecretBytes?,
 		pathNodes: [MLS.TreeKEM.PathNode<P.Slot>],
@@ -417,7 +417,8 @@ extension MLS.GroupEngine.Core {
 		var keysByLeaf: [MLS.LeafIndex: [UInt32: MLS.HpkeSecretKey]] = [:]
 		for membership in memberships {
 			keysByLeaf[membership.leafIndex] = MLS.GroupEngine.prunedSecretKeys(
-				heldSecretKeys: membership.secretKeys, ownLeaf: membership.leafIndex,
+				heldSecretKeys: membership.secretKeys,
+				ownLeaf: membership.leafIndex,
 				blankedNodes: blankedNodes, senderIndex: nil, leafCount: leafCount)
 		}
 		return keysByLeaf

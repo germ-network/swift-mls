@@ -116,8 +116,11 @@ enum SyntheticProjection: MLS.GroupEngine.GroupProjection {
 		try writer.encode(view.capabilities)
 		try writer.encode(view.source)
 		try writer.encodeVector(view.extensions)
+		let parentHash: Data? =
+			if case .commit(let hash) = view.source { hash } else { nil }
 		return MLS.TreeKEM.LeafRecord(
-			encryptionKey: view.encryptionKey, parentHash: nil, encoded: writer.data)
+			encryptionKey: view.encryptionKey, parentHash: parentHash,
+			encoded: writer.data)
 	}
 
 	static func view(of leaf: SyntheticLeaf) -> MLS.GroupEngine.LeafView<TagSlot> {

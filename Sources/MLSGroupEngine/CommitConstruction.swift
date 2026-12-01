@@ -4,6 +4,7 @@ import MLSCrypto
 import MLSExtensions
 import MLSFraming
 import MLSTreeKEM
+import MLSTreeMath
 import MLSVocabulary
 import SecretBytes
 
@@ -86,6 +87,217 @@ extension MLS.GroupEngine.Core {
 			_ path: (leaf: P.Leaf, nodes: [MLS.TreeKEM.PathNode<P.Slot>])?
 		) throws -> Data
 	) throws -> MLS.GroupEngine.ConstructedCommit<P> {
-		fatalError("not yet implemented")
+		guard
+			let committerMembership = memberships.first(where: {
+				$0.leafIndex == committer
+			})
+		else { throw MLS.GroupError.membershipMismatch }
+		let kinds = proposals.map { P.kind(of: $0.proposal) }
+
+		// Constructing what this project cannot process is refused before any
+		// tree work or signature.
+		guard !kinds.contains(where: { if case .reInit = $0 { true } else { false } })
+		else { throw MLS.GroupError.unsupportedReInit }
+		guard
+			!kinds.contains(where: {
+				if case .externalInit = $0 { true } else { false }
+			})
+		else { throw MLS.GroupError.externalInitInRegularCommit }
+		// A `.custom` body is unparseable as intended at a default type, and a
+		// list mixing `.custom` and a typed proposal at one code point can't be
+		// read whole by any peer.
+		var typedTypes: Set<MLS.ProposalType> = []
+		var customTypes: Set<MLS.ProposalType> = []
+		for (entry, kind) in zip(proposals, kinds) {
+			let type = P.proposalType(of: entry.proposal)
+			if case .custom = kind {
+				guard !MLS.defaultProposalTypes.contains(type) else {
+					throw MLS.GroupError.customProposalUsesDefaultType(type)
+				}
+				customTypes.insert(type)
+			} else {
+				typedTypes.insert(type)
+			}
+		}
+		if let conflict = customTypes.intersection(typedTypes).min(by: {
+			$0.rawValue < $1.rawValue
+		}) {
+			throw MLS.GroupError.customProposalConflictsWithTypedArm(conflict)
+		}
+
+		let provisionalExtensions = provisionalExtensions(applying: kinds)
+		try provisionalExtensions.checkUniqueTypes()
+		_ = try context.nextEpoch()
+		let updateChanges = try P.validateProposalList(
+			proposals, committer: committer, tree: tree, groupContext: context,
+			groupRequirements: try MLS.GroupEngine.requiredCapabilities(
+				in: provisionalExtensions),
+			currentTime: currentTime, provider: provider)
+
+		let resolvedPsks = try resolvedPsks(for: kinds, external: psk)
+
+		// §12.4 / §17.4: the four-type registry rule, as receive applies it.
+		let pathRequired =
+			requiresPath || kinds.isEmpty
+			|| kinds.contains { kind in
+				switch kind {
+				case .update, .remove, .externalInit, .groupContextExtensions: true
+				case .add, .preSharedKey, .reInit, .appDataUpdate, .custom: false
+				}
+			}
+		if pathRequired && pathRandomness == nil {
+			throw MLS.GroupError.pathRequired
+		}
+
+		let applied = try P.applyProposals(proposals, committer: committer, to: tree)
+		var newTree = applied.tree
+		let addedLeaves = Set(applied.added.map(\.leaf))
+		let removedLeaves = kinds.compactMap { kind -> MLS.LeafIndex? in
+			if case .remove(let leaf) = kind { return leaf }
+			return nil
+		}
+		let localLeaves = Set(memberships.map(\.leafIndex))
+		let removedLocal = localLeaves.intersection(removedLeaves)
+
+		guard let senderRecord = tree.leaf(at: committer) else {
+			throw MLS.GroupError.ownLeafNotFound
+		}
+		let senderLeaf = try P.view(decoding: senderRecord)
+
+		var committerChange:
+			(
+				leaf: MLS.LeafIndex, old: MLS.CredentialPresentation,
+				new: MLS.CredentialPresentation
+			)?
+		var stage: MLS.TreeKEM.CommitPathStage?
+		var unfilteredNodeIndices: [UInt32] = []
+		var pathOutput: (leaf: P.Leaf, nodes: [MLS.TreeKEM.PathNode<P.Slot>])?
+		var provisionalContextEncoded = Data()
+		let commitSecret: SecretBytes
+
+		if let randomness = pathRandomness {
+			let directPath = MLS.TreeMath.directPath(
+				from: 2 * committer.value, leafCount: newTree.leafCount)
+			let filtered = try newTree.filteredDirectPath(from: committer)
+			unfilteredNodeIndices = zip(directPath, filtered)
+				.filter { !$0.1 }.map(\.0.path)
+
+			let treeBeforePath = newTree
+			let pathStage = try newTree.beginCommitPath(
+				sender: committer, firstPathSecret: randomness.firstPathSecret,
+				provider)
+
+			// §12.4.2's pre-merge key checks, as receive runs them, before the
+			// leaf signature is requested.
+			let leafSlot = try P.Slot.commitment(to: randomness.leafKey, provider)
+			guard leafSlot != senderLeaf.encryptionKey else {
+				throw MLS.GroupError.updatePathReusesCommitterKey
+			}
+			try MLS.GroupEngine.checkUpdatePathKeysAreFresh(
+				[leafSlot]
+					+ unfilteredNodeIndices.compactMap {
+						newTree.parent(at: $0)?.encryptionKey
+					}, in: treeBeforePath)
+			try provider.validateHpkePublicKey(randomness.leafKey)
+
+			let newLeaf = try signLeaf(
+				pathStage.leafParentHash, newTree, provisionalExtensions)
+			try P.verifyLeaf(
+				newLeaf, groupID: context.groupID, leafIndex: committer,
+				provider: provider)
+			try newTree.setLeaf(committer, to: try P.record(for: newLeaf))
+			committerChange = (
+				leaf: committer, old: senderLeaf.presentation,
+				new: P.view(of: newLeaf).presentation
+			)
+
+			provisionalContextEncoded = try provisionalContext(
+				tree: newTree, extensions: provisionalExtensions, provider
+			).mlsEncoded()
+			let (pathNodes, derivedCommitSecret) = try newTree.finishCommitPath(
+				pathStage, groupContext: provisionalContextEncoded,
+				excluding: addedLeaves, keyFor: keyFor, provider)
+			pathOutput = (newLeaf, pathNodes)
+			commitSecret = derivedCommitSecret
+			stage = pathStage
+		} else {
+			commitSecret = try SecretBytes(
+				bytes: Data(repeating: 0, count: provider.hashSize))
+		}
+
+		let transcriptHashInput = try frame(pathOutput)
+		let advance = try advanced(
+			transcriptHashInput: transcriptHashInput, tree: newTree,
+			extensions: provisionalExtensions, commitSecret: commitSecret,
+			resolvedPsks: resolvedPsks, provider)
+
+		// The committer's own keys: `senderIndex` only when a path re-keyed
+		// the direct path, since pruning it otherwise would lock the committer
+		// out of its own group.
+		var committerKeys = MLS.GroupEngine.prunedSecretKeys(
+			heldSecretKeys: committerMembership.secretKeys, ownLeaf: committer,
+			blankedNodes: applied.blankedNodes,
+			senderIndex: pathRandomness == nil ? nil : committer,
+			leafCount: newTree.leafCount)
+		if let stage, let randomness = pathRandomness {
+			committerKeys[2 * committer.value] = randomness.leafSecretKey
+			for (node, key) in zip(unfilteredNodeIndices, stage.nodeSecretKeys) {
+				committerKeys[node] = key
+			}
+		}
+		var newSecretKeysByLeaf = [committer: committerKeys]
+
+		// Every other surviving local membership receives the commit by
+		// decapping it, and must land on the committer's commit secret.
+		let siblings = memberships.filter {
+			$0.leafIndex != committer && !removedLocal.contains($0.leafIndex)
+		}
+		if let pathOutput {
+			let (keysByLeaf, _) = try decappedMemberships(
+				siblings, expecting: commitSecret, pathNodes: pathOutput.nodes,
+				provisionalTree: newTree, committer: committer,
+				provisionalContextEncoded: provisionalContextEncoded,
+				blankedNodes: applied.blankedNodes, addedLeaves: addedLeaves,
+				migratedUpdateSecrets: migratedUpdateSecrets, provider: provider)
+			newSecretKeysByLeaf.merge(keysByLeaf) { first, _ in first }
+		} else {
+			newSecretKeysByLeaf.merge(
+				prunedMemberships(
+					siblings, blankedNodes: applied.blankedNodes,
+					leafCount: newTree.leafCount)
+			) { first, _ in first }
+		}
+
+		var pathSecrets: [MLS.LeafIndex: SecretBytes] = [:]
+		if let stage {
+			let committerPath = MLS.TreeMath.directPath(
+				from: 2 * committer.value, leafCount: newTree.leafCount
+			).map(\.path)
+			for leaf in addedLeaves {
+				let addedPath = Set(
+					MLS.TreeMath.directPath(
+						from: 2 * leaf.value, leafCount: newTree.leafCount
+					).map(\.path))
+				if let lca = committerPath.first(where: addedPath.contains),
+					let secret = stage.pathSecret(atNode: lca)
+				{
+					pathSecrets[leaf] = secret
+				}
+			}
+		}
+
+		let validated = try completedCommit(
+			committer: committer, proposals: proposals, updateChanges: updateChanges,
+			added: applied.added.map {
+				(leaf: $0.leaf, presentation: $0.view.presentation)
+			},
+			committerChange: committerChange, removedLeaves: removedLeaves,
+			localLeaves: localLeaves, removedLocal: removedLocal, advance: advance,
+			tree: newTree, newSecretKeysByLeaf: newSecretKeysByLeaf, provider)
+		return MLS.GroupEngine.ConstructedCommit(
+			confirmationTag: advance.confirmationTag, addedLeaves: addedLeaves,
+			joinerSecret: advance.epoch.joinerSecret,
+			welcomeSecret: advance.epoch.welcomeSecret, pathSecrets: pathSecrets,
+			validated: validated)
 	}
 }
