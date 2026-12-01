@@ -119,6 +119,41 @@ extension MLS.GroupEngine.Core {
 			(MLS.GroupContext, MLS.TreeKEM.RatchetTree<P.Slot>) throws -> Void
 		)? = nil
 	) throws -> (core: Self, membership: MLS.Membership) {
-		fatalError("unimplemented")
+		var secretKeys: [UInt32: MLS.HpkeSecretKey] = [
+			2 * join.myLeafIndex.value: join.leafSecretKey
+		]
+		if let pathSecret = join.pathSecret {
+			let installed = try join.tree.installPathSecrets(
+				forLeaf: join.myLeafIndex, from: join.signer,
+				pathSecret: pathSecret,
+				provider)
+			for (node, secretKey) in installed { secretKeys[node] = secretKey }
+		}
+
+		let context = join.context
+		let expectedTag = try MLS.Framing.confirmationTag(
+			provider, confirmationKey: join.epoch.confirmationKey,
+			confirmedTranscriptHash: context.confirmedTranscriptHash)
+		guard expectedTag == join.confirmationTag else {
+			throw MLS.GroupError.confirmationTagMismatch
+		}
+		try postJoinCheck?(context, join.tree)
+
+		var core = Self(
+			context: context, tree: join.tree,
+			interimTranscriptHash: try MLS.Framing.interimTranscriptHash(
+				provider, confirmed: context.confirmedTranscriptHash,
+				confirmationTag: join.confirmationTag),
+			epoch: MLS.EpochSecrets(retaining: join.epoch),
+			resumptionPsks: [context.epoch: join.epoch.resumptionPsk])
+		try core.installMessageSecrets(
+			context: context, senderDataSecret: join.epoch.senderDataSecret,
+			encryptionSecret: join.epoch.encryptionSecret,
+			applicationExportSecret: join.epoch.applicationExportSecret,
+			tree: join.tree)
+		return (
+			core,
+			MLS.Membership(leafIndex: join.myLeafIndex, secretKeys: secretKeys)
+		)
 	}
 }

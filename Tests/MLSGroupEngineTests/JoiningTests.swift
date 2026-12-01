@@ -229,59 +229,180 @@ import Testing
 
 	// MARK: Adoption
 
-	@Test(.disabled("pending"))
+	private enum CheckError: Error, Equatable { case rejected }
+
+	private struct Fixture {
+		var input: MLS.GroupEngine.JoinInput<SyntheticProjection>
+		var epoch: MLS.KeySchedule.Epoch
+		var leafSecretKey: MLS.HpkeSecretKey
+	}
+
+	private func bytes(_ secret: SecretBytes) -> Data { secret.withUnsafeBytes { Data($0) } }
+
+	private func makeFixture(
+		tree: MLS.TreeKEM.RatchetTree<TagSlot>? = nil, pathSecret: SecretBytes? = nil,
+		corruptTag: Bool = false
+	) throws -> Fixture {
+		let tree =
+			try tree ?? syntheticTree([syntheticLeaf("a"), syntheticLeaf("b", at: 1)])
+		let context = MLS.GroupContext(
+			version: .mls10, cipherSuite: .curve25519Aes128, groupID: syntheticGroupID,
+			epoch: 5, treeHash: try tree.treeHash(Self.suite),
+			confirmedTranscriptHash: Data("confirmed".utf8), extensions: [])
+		let zeros = try SecretBytes(bytes: Data(repeating: 0, count: Self.suite.hashSize))
+		let epoch = try MLS.KeySchedule.advance(
+			Self.suite, initSecret: zeros, commitSecret: zeros,
+			pskSecret: try MLS.KeySchedule.pskSecret(Self.suite, psks: []),
+			groupContext: try context.mlsEncoded())
+		var tag = try MLS.Framing.confirmationTag(
+			Self.suite, confirmationKey: epoch.confirmationKey,
+			confirmedTranscriptHash: context.confirmedTranscriptHash
+		).data
+		if corruptTag { tag[0] ^= 0xFF }
+		let leafSecretKey = try MLS.HpkeSecretKey(Data(repeating: 0x21, count: 32))
+		return Fixture(
+			input: MLS.GroupEngine.JoinInput(
+				context: context, tree: tree, signer: MLS.LeafIndex(value: 0),
+				myLeafIndex: MLS.LeafIndex(value: 1), leafSecretKey: leafSecretKey,
+				pathSecret: pathSecret, epoch: epoch,
+				confirmationTag: MLS.ConfirmationTag(tag)),
+			epoch: epoch, leafSecretKey: leafSecretKey)
+	}
+
+	/// A two-leaf tree whose root commits to the key `pathSecret` derives, as a
+	/// committer at leaf 0 would have left it.
+	private func makePathTree(pathSecret: SecretBytes) throws
+		-> MLS.TreeKEM.RatchetTree<TagSlot>
+	{
+		var tree = try syntheticTree([syntheticLeaf("a"), syntheticLeaf("b", at: 1)])
+		let publicKey = try MLS.TreeKEM.nodeKeyPair(Self.suite, pathSecret: pathSecret)
+			.publicKey
+		try tree.setParent(
+			1,
+			to: MLS.TreeKEM.ParentNode(
+				encryptionKey: TagSlot(publicKey.data), parentHash: Data(),
+				unmergedLeaves: []))
+		return tree
+	}
+
+	private func makePathSecret(_ byte: UInt8) throws -> SecretBytes {
+		try SecretBytes(bytes: Data(repeating: byte, count: Self.suite.hashSize))
+	}
+
+	private func join(
+		_ fixture: Fixture,
+		postJoinCheck: (
+			(MLS.GroupContext, MLS.TreeKEM.RatchetTree<TagSlot>) throws -> Void
+		)? = nil
+	) throws -> (
+		core: MLS.GroupEngine.Core<SyntheticProjection>, membership: MLS.Membership
+	) {
+		try MLS.GroupEngine.Core<SyntheticProjection>.makeJoined(
+			fixture.input, provider: Self.suite, postJoinCheck: postJoinCheck)
+	}
+
+	@Test
 	func joinedCoreCarriesContextAndTree() throws {
-		// The core holds exactly the joined context and tree.
+		let fixture = try makeFixture()
+		let (core, _) = try join(fixture)
+		#expect(core.context == fixture.input.context)
+		#expect(try core.tree.treeHash(Self.suite) == fixture.input.context.treeHash)
 	}
 
-	@Test(.disabled("pending"))
+	@Test
 	func joinedCoreChainsInterimTranscriptHash() throws {
-		// The interim transcript hash derives from the confirmed transcript
-		// hash and the confirmation tag.
+		let fixture = try makeFixture()
+		let (core, _) = try join(fixture)
+		#expect(
+			core.interimTranscriptHash
+				== (try MLS.Framing.interimTranscriptHash(
+					Self.suite,
+					confirmed: fixture.input.context.confirmedTranscriptHash,
+					confirmationTag: fixture.input.confirmationTag)))
 	}
 
-	@Test(.disabled("pending"))
+	@Test
 	func joinedCoreRetainsEpochSecretsAndResumptionPsk() throws {
-		// The core retains the epoch's secrets, holds the resumption PSK
-		// under exactly the joined epoch, and has that epoch's message state.
+		let fixture = try makeFixture()
+		let (core, _) = try join(fixture)
+		#expect(bytes(core.epoch.initSecret) == bytes(fixture.epoch.initSecret))
+		#expect(bytes(core.epoch.exporterSecret) == bytes(fixture.epoch.exporterSecret))
+		#expect(core.epoch.epochAuthenticator == fixture.epoch.epochAuthenticator)
+		#expect(Set(core.resumptionPsks.keys) == [5])
+		#expect(
+			bytes(try #require(core.resumptionPsks[5]))
+				== bytes(fixture.epoch.resumptionPsk))
+		#expect(Set(core.messageSecrets.keys) == [5])
+		#expect(Set(core.exporterTrees.keys) == [5])
 	}
 
-	@Test(.disabled("pending"))
+	@Test
 	func joinedMembershipHoldsLeafSecretKey() throws {
-		// Without a path secret, the membership sits at the joiner's leaf
-		// and holds only the leaf secret key, at the leaf's node index.
+		let fixture = try makeFixture()
+		let (_, membership) = try join(fixture)
+		#expect(membership.leafIndex == MLS.LeafIndex(value: 1))
+		#expect(Set(membership.secretKeys.keys) == [2])
+		#expect(
+			membership.secretKeys[2].map { bytes($0.data) }
+				== bytes(fixture.leafSecretKey.data))
 	}
 
-	@Test(.disabled("pending"))
+	@Test
 	func joinInstallsPathSecretKeysIntoMembership() throws {
-		// A path secret from the signer installs the common-ancestor keys
-		// into the membership alongside the leaf key.
+		let pathSecret = try makePathSecret(0x42)
+		let tree = try makePathTree(pathSecret: pathSecret)
+		let fixture = try makeFixture(tree: tree, pathSecret: pathSecret)
+		let (_, membership) = try join(fixture)
+		#expect(Set(membership.secretKeys.keys) == [1, 2])
+		#expect(
+			membership.secretKeys[2].map { bytes($0.data) }
+				== bytes(fixture.leafSecretKey.data))
 	}
 
-	@Test(.disabled("pending"))
+	@Test
 	func joinRejectsMismatchedPathSecretBeforeConfirmationTag() throws {
-		// A path secret that does not match the tree is rejected before the
-		// confirmation tag is checked, even when the tag is also wrong.
+		let tree = try makePathTree(pathSecret: try makePathSecret(0x42))
+		let fixture = try makeFixture(
+			tree: tree, pathSecret: try makePathSecret(0x43), corruptTag: true)
+		#expect(throws: MLS.TreeKEM.TreeError.publicKeyMismatch) {
+			_ = try join(fixture)
+		}
 	}
 
-	@Test(.disabled("pending"))
+	@Test
 	func joinRejectsConfirmationTagMismatch() throws {
-		// A tag that does not match the epoch's confirmation key and the
-		// confirmed transcript hash is rejected with confirmationTagMismatch.
+		let fixture = try makeFixture(corruptTag: true)
+		#expect(throws: MLS.GroupError.confirmationTagMismatch) {
+			_ = try join(fixture)
+		}
 	}
 
-	@Test(.disabled("pending"))
+	@Test
 	func postJoinCheckSeesJoinedContextAndTree() throws {
-		// The check receives exactly the joined context and tree.
+		let fixture = try makeFixture()
+		var seen: (MLS.GroupContext, Data)?
+		_ = try join(fixture) { context, tree in
+			seen = (context, try tree.treeHash(Self.suite))
+		}
+		#expect(seen?.0 == fixture.input.context)
+		#expect(seen?.1 == fixture.input.context.treeHash)
 	}
 
-	@Test(.disabled("pending"))
+	@Test
 	func postJoinCheckFailureRejectsJoin() throws {
-		// The check's error propagates and no group is returned.
+		let fixture = try makeFixture()
+		#expect(throws: CheckError.rejected) {
+			_ = try join(fixture) { _, _ in throw CheckError.rejected }
+		}
 	}
 
-	@Test(.disabled("pending"))
+	@Test
 	func postJoinCheckDoesNotRunOnConfirmationTagMismatch() throws {
-		// A tag mismatch is reported without calling the check.
+		let fixture = try makeFixture(corruptTag: true)
+		var ran = false
+		#expect(throws: MLS.GroupError.confirmationTagMismatch) {
+			_ = try join(fixture) { _, _ in ran = true }
+		}
+		#expect(!ran)
 	}
 }
