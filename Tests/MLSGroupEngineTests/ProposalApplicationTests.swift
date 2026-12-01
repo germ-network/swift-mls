@@ -180,7 +180,7 @@ import Testing
 						MLS.PreSharedKeyIdentifier.external(
 							pskID: Data(), nonce: Data())), member(1)
 				),
-				(.groupContextExtensions, member(1)),
+				(.groupContextExtensions([]), member(1)),
 				(.externalInit, .newMemberCommit),
 				(.opaque(MLS.ProposalType(rawValue: 0xF0F0)), member(2)),
 			], to: tree)

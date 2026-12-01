@@ -17,7 +17,7 @@ import Testing
 	private let x509 = MLS.CredentialType(.x509)
 
 	private var provider: any MLS.CipherSuiteProvider {
-		SwiftCryptoProvider().cipherSuiteProvider(for: .curve25519Aes128)!
+		SpyKeyProvider()
 	}
 
 	private func index(_ value: UInt32) -> MLS.LeafIndex { MLS.LeafIndex(value: value) }
@@ -254,11 +254,11 @@ import Testing
 
 	@Test
 	func rejectsSecondGroupContextExtensions() throws {
-		_ = try validate([(.groupContextExtensions, member(1))])
+		_ = try validate([(.groupContextExtensions([]), member(1))])
 		#expect(throws: MLS.GroupError.multipleGroupContextExtensions) {
 			try validate([
-				(.groupContextExtensions, member(1)),
-				(.groupContextExtensions, member(2)),
+				(.groupContextExtensions([]), member(1)),
+				(.groupContextExtensions([]), member(2)),
 			])
 		}
 	}
@@ -316,14 +316,14 @@ import Testing
 		_ = try validate([], tree: tree, requirements: required)
 		#expect(throws: MLS.GroupError.requiredCapabilitiesNotMet) {
 			try validate(
-				[(.groupContextExtensions, member(0))], tree: tree,
+				[(.groupContextExtensions([]), member(0))], tree: tree,
 				requirements: required)
 		}
 		_ = try validate(
-			[(.groupContextExtensions, member(0)), (.remove(index(1)), member(0))],
+			[(.groupContextExtensions([]), member(0)), (.remove(index(1)), member(0))],
 			tree: tree, requirements: required)
 		_ = try validate(
-			[(.groupContextExtensions, member(0))], tree: tree,
+			[(.groupContextExtensions([]), member(0))], tree: tree,
 			requirements: MLS.RequiredCapabilities(
 				extensionTypes: [MLS.ExtensionType(.ratchetTree)],
 				proposalTypes: [MLS.ProposalType(.add)]))
@@ -335,7 +335,7 @@ import Testing
 			member(1)
 		)
 		_ = try validate(
-			[(.groupContextExtensions, member(0)), updated], tree: tree,
+			[(.groupContextExtensions([]), member(0)), updated], tree: tree,
 			requirements: required)
 		for other in [
 			MLS.RequiredCapabilities(extensionTypes: [
@@ -345,7 +345,7 @@ import Testing
 		] {
 			#expect(throws: MLS.GroupError.requiredCapabilitiesNotMet) {
 				try validate(
-					[(.groupContextExtensions, member(0))], tree: tree,
+					[(.groupContextExtensions([]), member(0))], tree: tree,
 					requirements: other)
 			}
 		}

@@ -6,9 +6,11 @@ import MLSGroupEngine
 import MLSTreeKEM
 import MLSTreeMath
 import MLSVocabulary
+import SecretBytes
 
 /// A key slot no profile uses, so the engine is exercised over a tree type
-/// no profile instantiates.
+/// no profile instantiates. Its tag is the key's bytes, so a leaf's key is
+/// recoverable from its slot.
 struct TagSlot: MLS.TreeKEM.NodeKeySlot {
 	let tag: Data
 
@@ -17,7 +19,7 @@ struct TagSlot: MLS.TreeKEM.NodeKeySlot {
 	static func commitment(
 		to key: MLS.HpkePublicKey, _ provider: any MLS.CipherSuiteProvider
 	) throws -> TagSlot {
-		TagSlot(try key.mlsEncoded())
+		TagSlot(key.data)
 	}
 
 	func encode(to writer: inout MLS.Writer) throws { try writer.writeOpaque(tag) }
@@ -50,9 +52,10 @@ enum SyntheticProposal {
 	case update(SyntheticLeaf)
 	case remove(MLS.LeafIndex)
 	case preSharedKey(MLS.PreSharedKeyIdentifier)
-	case groupContextExtensions
+	case groupContextExtensions([MLS.Extension])
+	case reInit
 	case externalInit
-	case opaque(MLS.ProposalType)
+	case opaque(MLS.ProposalType, body: Data = Data())
 	/// Maps to an add: applied in the add pass, judged as a non-default type.
 	case leafAdd(SyntheticKeyPackage)
 	/// Maps to an update of the sender's leaf.
@@ -82,9 +85,10 @@ enum SyntheticProjection: MLS.GroupEngine.GroupProjection {
 		case .update(let leaf), .leafReplace(let leaf): .update(leaf)
 		case .remove(let leaf): .remove(leaf)
 		case .preSharedKey(let id): .preSharedKey(id)
-		case .groupContextExtensions: .groupContextExtensions
+		case .groupContextExtensions(let extensions): .groupContextExtensions(extensions)
+		case .reInit: .reInit
 		case .externalInit: .externalInit
-		case .opaque: .custom
+		case .opaque(_, let body): .custom(body: body)
 		}
 	}
 
@@ -95,8 +99,9 @@ enum SyntheticProjection: MLS.GroupEngine.GroupProjection {
 		case .remove: MLS.ProposalType(.remove)
 		case .preSharedKey: MLS.ProposalType(.preSharedKey)
 		case .groupContextExtensions: MLS.ProposalType(.groupContextExtensions)
+		case .reInit: MLS.ProposalType(.reInit)
 		case .externalInit: MLS.ProposalType(.externalInit)
-		case .opaque(let type): type
+		case .opaque(let type, _): type
 		case .leafAdd: SyntheticProposal.leafAddType
 		case .leafReplace: SyntheticProposal.leafReplaceType
 		}
@@ -141,6 +146,10 @@ enum SyntheticProjection: MLS.GroupEngine.GroupProjection {
 		guard leaf.signedGroupID == groupID, leaf.signedLeafIndex == leafIndex else {
 			throw SyntheticError.badLeafSignature
 		}
+	}
+
+	static func encryptionKey(of leaf: SyntheticLeaf) -> MLS.HpkePublicKey {
+		MLS.HpkePublicKey(leaf.view.encryptionKey.tag)
 	}
 
 	static func validateKeyPackage(
@@ -226,4 +235,88 @@ func syntheticTree(_ leaves: [SyntheticLeaf?]) throws -> MLS.TreeKEM.RatchetTree
 		try tree.setLeaf(MLS.LeafIndex(value: UInt32(index)), to: nil)
 	}
 	return tree
+}
+
+/// Forwards every operation to `inner` except `validateHpkePublicKey`, which
+/// records each validated key in order and rejects only `rejectedKeys` so
+/// synthetic-key tests run without real X25519 points. Each instance is local
+/// to synchronous test calls, so `validatedKeys` needs no locking.
+final class SpyKeyProvider: MLS.CipherSuiteProvider, @unchecked Sendable {
+	let inner: any MLS.CipherSuiteProvider
+	let rejectedKeys: Set<MLS.HpkePublicKey>
+	private(set) var validatedKeys: [MLS.HpkePublicKey] = []
+
+	init(
+		_ inner: any MLS.CipherSuiteProvider = SwiftCryptoProvider().cipherSuiteProvider(
+			for: .curve25519Aes128)!,
+		rejectedKeys: Set<MLS.HpkePublicKey> = []
+	) {
+		self.inner = inner
+		self.rejectedKeys = rejectedKeys
+	}
+
+	var cipherSuite: MLS.CipherSuite { inner.cipherSuite }
+	var hashSize: Int { inner.hashSize }
+	var aeadKeySize: Int { inner.aeadKeySize }
+	var aeadNonceSize: Int { inner.aeadNonceSize }
+	var hpkeSecretKeySize: Int? { inner.hpkeSecretKeySize }
+
+	func randomBytes(_ count: Int) -> Data { inner.randomBytes(count) }
+	func hash(_ data: Data) throws -> Data { try inner.hash(data) }
+	func kdfExtract(salt: some ContiguousBytes, ikm: some ContiguousBytes) throws -> Data {
+		try inner.kdfExtract(salt: salt, ikm: ikm)
+	}
+	func kdfExpand(prk: some ContiguousBytes, info: Data, length: Int) throws -> Data {
+		try inner.kdfExpand(prk: prk, info: info, length: length)
+	}
+	func kdfExtractSecret(salt: some ContiguousBytes, ikm: some ContiguousBytes) throws
+		-> SecretBytes
+	{
+		try inner.kdfExtractSecret(salt: salt, ikm: ikm)
+	}
+	func kdfExpandSecret(
+		prk: some ContiguousBytes, info: Data, length: Int
+	) throws -> SecretBytes {
+		try inner.kdfExpandSecret(prk: prk, info: info, length: length)
+	}
+	func sign(privateKey: MLS.SignatureSecretKey, content: Data) throws -> Data {
+		try inner.sign(privateKey: privateKey, content: content)
+	}
+	func verify(
+		publicKey: MLS.SignaturePublicKey, content: Data, signature: Data
+	) throws -> Bool {
+		try inner.verify(publicKey: publicKey, content: content, signature: signature)
+	}
+	func aeadSeal(key: Data, nonce: Data, aad: Data?, plaintext: Data) throws -> Data {
+		try inner.aeadSeal(key: key, nonce: nonce, aad: aad, plaintext: plaintext)
+	}
+	func aeadOpen(key: Data, nonce: Data, aad: Data?, ciphertext: Data) throws -> Data {
+		try inner.aeadOpen(key: key, nonce: nonce, aad: aad, ciphertext: ciphertext)
+	}
+	func hpkeGenerateKeyPair() throws -> (MLS.HpkeSecretKey, MLS.HpkePublicKey) {
+		try inner.hpkeGenerateKeyPair()
+	}
+	func hpkeSeal(
+		publicKey: MLS.HpkePublicKey, info: Data, aad: Data?, plaintext: Data
+	) throws -> (enc: Data, ciphertext: Data) {
+		try inner.hpkeSeal(publicKey: publicKey, info: info, aad: aad, plaintext: plaintext)
+	}
+	func hpkeOpen(
+		enc: Data, secretKey: MLS.HpkeSecretKey, info: Data, aad: Data?, ciphertext: Data
+	) throws -> Data {
+		try inner.hpkeOpen(
+			enc: enc, secretKey: secretKey, info: info, aad: aad, ciphertext: ciphertext
+		)
+	}
+	func hpkeDeriveKeyPair(
+		ikm: some ContiguousBytes
+	) throws -> (MLS.HpkeSecretKey, MLS.HpkePublicKey) {
+		try inner.hpkeDeriveKeyPair(ikm: ikm)
+	}
+	func validateHpkePublicKey(_ key: MLS.HpkePublicKey) throws {
+		validatedKeys.append(key)
+		if rejectedKeys.contains(key) {
+			throw MLS.CryptoError.invalidPublicKey
+		}
+	}
 }
