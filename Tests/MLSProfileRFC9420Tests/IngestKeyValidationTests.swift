@@ -239,14 +239,51 @@ struct IngestKeyValidationTests {
 
 	// MARK: Update
 
+	private static func pairWithInvalidKeyUpdate() throws -> (
+		pair: ProposalValidationTests.Pair, store: MLS.RFC9420.ProposalStore,
+		ref: MLS.HashReference
+	) {
+		let pair = try ProposalValidationTests.pair()
+		var leaf = pair.bob.keyPackage.leafNode
+		leaf.encryptionKey = Self.invalidKey
+		leaf.source = .update
+		leaf.signature = try MLS.signWithLabel(
+			Self.provider, privateKey: pair.bob.signingKey, label: "LeafNodeTBS",
+			content: try leaf.toBeSigned(
+				placement: .inGroup(
+					groupID: pair.groupB.context.groupID,
+					leafIndex: pair.groupB.myLeafIndex)))
+		let verified = try ProposalValidationTests.verifiedProposal(
+			.update(leaf), framedBy: pair.groupB, signingKey: pair.bob.signingKey)
+		var store = MLS.RFC9420.ProposalStore()
+		let ref = try store.insert(verified, Self.provider)
+		return (pair, store, ref)
+	}
+
 	@Test("receiving a commit of an Update whose leaf encryption_key is invalid is rejected")
 	func receivingRejectsUpdateWithInvalidKey() throws {
-		Issue.record("unimplemented")
+		let (pair, store, ref) = try Self.pairWithInvalidKeyUpdate()
+		let commit = try ProposalValidationTests.craftedCommit(
+			group: pair.groupA, signingKey: pair.alice.signingKey,
+			proposals: [.reference(ref)])
+		Self.expectInvalidPublicKey {
+			_ = try pair.groupB.processing(
+				Self.provider, commit: commit, proposals: store, psk: { _ in nil })
+		}
 	}
 
 	@Test("committing an Update with an invalid leaf key is refused before any signature")
 	func committingRefusesUpdateWithInvalidKeyBeforeSigning() throws {
-		Issue.record("unimplemented")
+		let (pair, store, ref) = try Self.pairWithInvalidKeyUpdate()
+		let recorder = SignerSeamTests.RoleRecorder(
+			provider: Self.provider, key: pair.alice.signingKey)
+		Self.expectInvalidPublicKey {
+			_ = try pair.groupA.committing(
+				Self.provider, proposals: [.reference(ref)], proposalStore: store,
+				sign: recorder.sign, randomness: .generate(Self.provider),
+				lifetimeCheck: .unchecked)
+		}
+		#expect(recorder.roles.isEmpty)
 	}
 
 	// MARK: UpdatePath, receive
