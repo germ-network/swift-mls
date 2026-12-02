@@ -12,6 +12,10 @@ import Testing
 struct FramingTests {
 	typealias Slim = MLS.Slim
 
+	private static func varintPrefix(_ count: Int) -> [UInt8] {
+		count < 0x40 ? [UInt8(count)] : [0x40 | UInt8(count >> 8), UInt8(count & 0xFF)]
+	}
+
 	private static func encodeAuth(
 		_ auth: Slim.FramedContentAuthData, contentType: MLS.ContentType,
 		in envelope: Slim.Envelope
@@ -295,15 +299,38 @@ struct FramingTests {
 		#expect(try Slim.ProposalOrRef(mlsEncoded: expectedRef) == ref)
 	}
 
-	@Test(
-		"a SlimCommit without a path round-trips with its presence octet",
-		.disabled("pending implementation"))
-	func commitWithoutPathRoundTrips() throws {}
+	@Test("a SlimCommit without a path round-trips with its presence octet")
+	func commitWithoutPathRoundTrips() throws {
+		let commits = [
+			Slim.Commit(proposals: [], path: nil),
+			Slim.Commit(
+				proposals: [
+					.proposal(.remove(MLS.LeafIndex(value: 1))),
+					.reference(
+						MLS.HashReference(Data(repeating: 0xAA, count: 32))),
+				],
+				path: nil),
+		]
+		for commit in commits {
+			let bytes = try commit.mlsEncoded()
+			let decoded = try Slim.Commit(mlsEncoded: bytes)
+			#expect(decoded == commit)
+			#expect(try decoded.mlsEncoded() == bytes)
+		}
+		#expect(throws: MLS.CodecError.invalidOptionalPresence(2)) {
+			_ = try Slim.Commit(mlsEncoded: Data([0x00, 0x02]))
+		}
+	}
 
-	@Test(
-		"a pathless SlimCommit is the proposals vector then presence octet 0",
-		.disabled("pending implementation"))
-	func commitWithoutPathKnownAnswer() throws {}
+	@Test("a pathless SlimCommit is the proposals vector then presence octet 0")
+	func commitWithoutPathKnownAnswer() throws {
+		let commit = Slim.Commit(
+			proposals: [.reference(MLS.HashReference(Data([0xAA, 0xBB])))],
+			path: nil)
+		let expected = Data([0x04, 0x02, 0x02, 0xAA, 0xBB, 0x00])
+		#expect(try commit.mlsEncoded() == expected)
+		#expect(try Slim.Commit(mlsEncoded: expected) == commit)
+	}
 
 	@Test(
 		"a SlimCommit with an update path round-trips", .disabled("pending implementation"),
@@ -312,8 +339,28 @@ struct FramingTests {
 
 	@Test(
 		"SlimUpdatePathNode is a key ref then a vector of ciphertext refs",
-		.disabled("pending implementation"), arguments: Fixture.suites)
-	func updatePathNodeKnownAnswer(suite: MLS.CipherSuite) throws {}
+		arguments: Fixture.suites)
+	func updatePathNodeKnownAnswer(suite: MLS.CipherSuite) throws {
+		let provider = try Fixture.provider(suite)
+		let nh = try provider.hash(Data()).count
+		let keyBytes = [UInt8](repeating: 0x11, count: nh)
+		let ct1Bytes = [UInt8](repeating: 0x22, count: nh)
+		let ct2Bytes = [UInt8](repeating: 0x33, count: nh)
+		let node = Slim.UpdatePathNode(
+			encryptionKeyRef: Slim.HPKEPublicKeyRef(Data(keyBytes)),
+			encryptedPathSecretRefs: [
+				Slim.HPKECiphertextRef(Data(ct1Bytes)),
+				Slim.HPKECiphertextRef(Data(ct2Bytes)),
+			])
+		let ct1Encoded = Self.varintPrefix(nh) + ct1Bytes
+		let ct2Encoded = Self.varintPrefix(nh) + ct2Bytes
+		let vectorBody = ct1Encoded + ct2Encoded
+		let expected = Data(
+			Self.varintPrefix(nh) + keyBytes + Self.varintPrefix(vectorBody.count)
+				+ vectorBody)
+		#expect(try node.mlsEncoded() == expected)
+		#expect(try Slim.UpdatePathNode(mlsEncoded: expected) == node)
+	}
 
 	@Test(
 		"SlimFramedContent bytes for application content",

@@ -338,31 +338,37 @@ extension MLS.Slim.ProposalOrRef: MLSCodable {
 
 extension MLS.Slim.UpdatePathNode: MLSCodable {
 	public func encode(to writer: inout MLS.Writer) throws {
-		fatalError("unimplemented")
+		try writer.encode(encryptionKeyRef)
+		try writer.encodeVector(encryptedPathSecretRefs)
 	}
 
 	public init(from reader: inout MLS.Reader) throws {
-		fatalError("unimplemented")
+		encryptionKeyRef = try reader.decode()
+		encryptedPathSecretRefs = try reader.decodeVector()
 	}
 }
 
 extension MLS.Slim.UpdatePath: MLSCodable {
 	public func encode(to writer: inout MLS.Writer) throws {
-		fatalError("unimplemented")
+		try writer.encode(leafNode)
+		try writer.encodeVector(nodes)
 	}
 
 	public init(from reader: inout MLS.Reader) throws {
-		fatalError("unimplemented")
+		leafNode = try reader.decode()
+		nodes = try reader.decodeVector()
 	}
 }
 
 extension MLS.Slim.Commit: MLSCodable {
 	public func encode(to writer: inout MLS.Writer) throws {
-		fatalError("unimplemented")
+		try writer.encodeVector(proposals)
+		try writer.encodeOptional(path)
 	}
 
 	public init(from reader: inout MLS.Reader) throws {
-		fatalError("unimplemented")
+		proposals = try reader.decodeVector()
+		path = try reader.decodeOptional()
 	}
 }
 
