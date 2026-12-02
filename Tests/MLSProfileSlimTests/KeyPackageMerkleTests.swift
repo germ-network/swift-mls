@@ -1,9 +1,8 @@
 import Foundation
 import MLSCodec
 import MLSCrypto
+import MLSProfileSlim
 import Testing
-
-@testable import MLSProfileSlim
 
 @Suite("SlimKeyPackage batch Merkle tree (draft-robert-mls-slim-01 §7.1)")
 struct KeyPackageMerkleTests {
@@ -207,7 +206,7 @@ struct KeyPackageMerkleTests {
 		}
 	}
 
-	@Test("a proof claiming the largest tree runs out of path rather than overflowing")
+	@Test("a proof claiming tree_size UInt32.max is rejected as too short, without trapping")
 	func maximalTreeSizeHandled() throws {
 		let (provider, leaves, _) = try width3Proof()
 		let proof = Slim.KeyPackageMerkleProof(

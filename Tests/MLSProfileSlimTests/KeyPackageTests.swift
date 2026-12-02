@@ -3,10 +3,9 @@ import MLSCodec
 import MLSCrypto
 import MLSExtensions
 import MLSFraming
+import MLSProfileSlim
 import MLSVocabulary
 import Testing
-
-@testable import MLSProfileSlim
 
 @Suite("SlimKeyPackage (draft-robert-mls-slim-01 §7, §7.2)")
 struct KeyPackageTests {
