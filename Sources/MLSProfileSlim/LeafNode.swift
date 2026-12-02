@@ -20,6 +20,7 @@ extension MLS.Slim {
 		}
 	}
 
+	/// Why a Slim leaf node or its TBS cannot be built (-01 §5.1).
 	public enum LeafNodeError: Error, Sendable, Equatable {
 		/// A Merkle proof given for a leaf whose source is not
 		/// `key_package`, or none given for one whose source is: -01 §5.1's
@@ -27,7 +28,7 @@ extension MLS.Slim {
 		case proofDoesNotMatchSource
 		/// A leaf whose source is `update` or `commit` placed in a
 		/// KeyPackage, which belongs to no group.
-		case leafNodeSourceNotKeyPackage
+		case sourceNotKeyPackage
 	}
 
 	/// -01 §5.1 `SlimLeafNodeTBS`: the unsigned part of a ``LeafNode``, plus
@@ -45,7 +46,9 @@ extension MLS.Slim {
 		public let extensions: [MLS.Extension]
 		public let placement: LeafNode.Placement
 
-		/// Throws ``LeafNodeError/leafNodeSourceNotKeyPackage`` for an
+		/// Creates the TBS for a leaf with these fields found at `placement`.
+		///
+		/// Throws ``LeafNodeError/sourceNotKeyPackage`` for an
 		/// `update` or `commit` source placed in a KeyPackage. A
 		/// `key_package` leaf placed in a group is valid (a member added but
 		/// never updated) and carries no group binding, so its placement is
@@ -60,7 +63,7 @@ extension MLS.Slim {
 			case (.keyPackage, _):
 				self.placement = .keyPackage
 			case (.update, .keyPackage), (.commit, .keyPackage):
-				throw LeafNodeError.leafNodeSourceNotKeyPackage
+				throw LeafNodeError.sourceNotKeyPackage
 			case (.update, .inGroup), (.commit, .inGroup):
 				self.placement = placement
 			}
@@ -96,16 +99,16 @@ extension MLS.Slim {
 		public let capabilities: MLS.Capabilities
 		public let source: MLS.LeafNodeSource
 		public let extensions: [MLS.Extension]
-		public let signature: SignatureRef
+		public let signatureRef: SignatureRef
 		/// Present exactly when `source` is `key_package`.
 		public let proof: KeyPackageMerkleProof?
 
-		/// The leaf `tbs` describes, with its signature reference and, for
-		/// a `key_package` leaf, its batch inclusion proof. Throws
+		/// Creates the leaf `tbs` describes, with its signature reference
+		/// and, for a `key_package` leaf, its batch inclusion proof. Throws
 		/// ``LeafNodeError/proofDoesNotMatchSource`` unless `proof` is
 		/// present exactly when the source is `key_package`.
 		public init(
-			_ tbs: LeafNodeTBS, signature: SignatureRef, proof: KeyPackageMerkleProof?
+			tbs: LeafNodeTBS, signatureRef: SignatureRef, proof: KeyPackageMerkleProof?
 		) throws {
 			var isKeyPackage = false
 			if case .keyPackage = tbs.source { isKeyPackage = true }
@@ -118,7 +121,7 @@ extension MLS.Slim {
 			capabilities = tbs.capabilities
 			source = tbs.source
 			extensions = tbs.extensions
-			self.signature = signature
+			self.signatureRef = signatureRef
 			self.proof = proof
 		}
 
@@ -132,7 +135,7 @@ extension MLS.Slim {
 		}
 
 		/// This leaf's ``LeafNodeTBS`` at `placement`. Throws
-		/// ``LeafNodeError/leafNodeSourceNotKeyPackage`` for an `update` or
+		/// ``LeafNodeError/sourceNotKeyPackage`` for an `update` or
 		/// `commit` leaf at `.keyPackage`.
 		public func toBeSigned(placement: Placement) throws -> LeafNodeTBS {
 			try LeafNodeTBS(
@@ -195,7 +198,7 @@ extension MLS.Slim.LeafNode: MLSCodable {
 		try writer.encodeLeafNodeFields(
 			encryptionKeyRef, signatureKeyRef, credentialRef, capabilities, source,
 			extensions)
-		try writer.encode(signature)
+		try writer.encode(signatureRef)
 		if let proof { try writer.encode(proof) }
 	}
 
@@ -206,7 +209,7 @@ extension MLS.Slim.LeafNode: MLSCodable {
 		capabilities = try reader.decode()
 		source = try reader.decode()
 		extensions = try reader.decodeExtensionList()
-		signature = try reader.decode()
+		signatureRef = try reader.decode()
 		if case .keyPackage = source {
 			proof = try reader.decode(MLS.Slim.KeyPackageMerkleProof.self)
 		} else {

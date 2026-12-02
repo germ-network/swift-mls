@@ -144,7 +144,7 @@ struct KeyPackageTests {
 					data: try dictionary.mlsEncoded())
 			])
 		let leaf = try Slim.LeafNode(
-			tbs, signature: LeafNodeTests.ref(0x44), proof: LeafNodeTests.proof)
+			tbs: tbs, signatureRef: LeafNodeTests.ref(0x44), proof: LeafNodeTests.proof)
 		let decoded = try Slim.LeafNode(mlsEncoded: leaf.mlsEncoded())
 		let extensionData = try #require(decoded.extensions.first).data
 		let components = try MLS.Extensions.AppDataDictionary(mlsEncoded: extensionData)
@@ -222,12 +222,13 @@ struct KeyPackageTests {
 				])
 		}
 		let leafHashes = try tbsList.map { try $0.merkleLeafHash(using: provider) }
-		let root = try Slim.KeyPackageMerkle.root(leafHashes: leafHashes, using: provider)
+		let root = try Slim.KeyPackageMerkle.root(over: leafHashes, using: provider)
 		for (index, (outer, tbs)) in zip(outers, tbsList).enumerated() {
 			let proof = try Slim.KeyPackageMerkle.proof(
-				leafHashes: leafHashes, index: UInt32(index), using: provider)
+				forLeafAt: UInt32(index), in: leafHashes, using: provider)
 			let leaf = try Slim.LeafNode(
-				tbs, signature: LeafNodeTests.ref(0x44, refLength), proof: proof)
+				tbs: tbs, signatureRef: LeafNodeTests.ref(0x44, refLength),
+				proof: proof)
 			let received = try Slim.KeyPackage(
 				mlsEncoded: Slim.KeyPackage(outerKeyPackage: outer, leafNode: leaf)
 					.mlsEncoded())

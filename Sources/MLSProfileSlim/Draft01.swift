@@ -25,13 +25,18 @@ extension MLS.Slim {
 		/// -01 §7.1's KeyPackage-batch Merkle hash labels, as given to
 		/// ``hashWithLabel(_:label:value:)`` (which adds the prefix).
 		public enum MerkleLabel {
+			/// Labels a leaf hash over a TBS. No "MLS 1.0 " prefix here.
 			public static let leaf = "SlimKeyPackageLeaf"
+			/// Labels a parent hash over two child hashes. No "MLS 1.0 "
+			/// prefix here.
 			public static let node = "SlimKeyPackageNode"
 		}
 
 		/// -01 §7.1's batch signature label, for `SignWithLabel` and
 		/// `VerifyWithLabel`.
 		public enum SignatureLabel {
+			/// Signs a ``MLS/Slim/KeyPackageBatchTBS``; SignWithLabel adds
+			/// the "MLS 1.0 " prefix.
 			public static let keyPackageBatch = "SlimKeyPackageBatchTBS"
 		}
 

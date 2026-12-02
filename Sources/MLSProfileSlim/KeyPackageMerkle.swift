@@ -23,7 +23,7 @@ extension MLS.Slim {
 	package enum KeyPackageMerkle {
 		/// The Merkle root over `leafHashes`, in batch order.
 		package static func root(
-			leafHashes: [Data], using provider: any MLS.CipherSuiteProvider
+			over leafHashes: [Data], using provider: any MLS.CipherSuiteProvider
 		) throws -> Data {
 			guard !leafHashes.isEmpty else { throw KeyPackageMerkleError.emptyBatch }
 			var level = leafHashes
@@ -33,11 +33,11 @@ extension MLS.Slim {
 			return level[0]
 		}
 
-		/// The inclusion proof for the leaf at `index`, path ordered from the
-		/// leaf level toward the root. Throws for an empty batch or an index
-		/// outside it.
+		/// The inclusion proof for the leaf at `index` in `leafHashes`, path
+		/// ordered from the leaf level toward the root. Throws for an empty
+		/// batch or an index outside it.
 		package static func proof(
-			leafHashes: [Data], index: UInt32,
+			forLeafAt index: UInt32, in leafHashes: [Data],
 			using provider: any MLS.CipherSuiteProvider
 		) throws -> MLS.Slim.KeyPackageMerkleProof {
 			guard !leafHashes.isEmpty else { throw KeyPackageMerkleError.emptyBatch }

@@ -79,7 +79,7 @@ struct KeyPackageMerkleTests {
 	func rootKnownAnswer(suite: UInt16, width: Int, expectedHex: String) throws {
 		let provider = try Fixture.provider(.init(id: suite))
 		let root = try Slim.KeyPackageMerkle.root(
-			leafHashes: try Self.leafHashes(width, provider), using: provider)
+			over: try Self.leafHashes(width, provider), using: provider)
 		#expect(root == Data(hex: expectedHex))
 	}
 
@@ -100,10 +100,10 @@ struct KeyPackageMerkleTests {
 		let provider = try Fixture.provider(suite)
 		let leaves = try Self.leafHashes(1, provider)
 		#expect(
-			try Slim.KeyPackageMerkle.root(leafHashes: leaves, using: provider)
+			try Slim.KeyPackageMerkle.root(over: leaves, using: provider)
 				== leaves[0])
 		let proof = try Slim.KeyPackageMerkle.proof(
-			leafHashes: leaves, index: 0, using: provider)
+			forLeafAt: 0, in: leaves, using: provider)
 		#expect(proof == Slim.KeyPackageMerkleProof(leafIndex: 0, treeSize: 1, path: []))
 		#expect(
 			try Slim.KeyPackageMerkle.reconstructedRoot(
@@ -117,11 +117,10 @@ struct KeyPackageMerkleTests {
 		let provider = try Fixture.provider(suite)
 		for width in 1...9 {
 			let leaves = try Self.leafHashes(width, provider)
-			let root = try Slim.KeyPackageMerkle.root(
-				leafHashes: leaves, using: provider)
+			let root = try Slim.KeyPackageMerkle.root(over: leaves, using: provider)
 			for index in 0..<width {
 				let proof = try Slim.KeyPackageMerkle.proof(
-					leafHashes: leaves, index: UInt32(index), using: provider)
+					forLeafAt: UInt32(index), in: leaves, using: provider)
 				#expect(proof.leafIndex == UInt32(index))
 				#expect(proof.treeSize == UInt32(width))
 				#expect(
@@ -139,7 +138,7 @@ struct KeyPackageMerkleTests {
 		let leaves = try Self.leafHashes(5, provider)
 		func pathLength(_ index: UInt32) throws -> Int {
 			try Slim.KeyPackageMerkle.proof(
-				leafHashes: leaves, index: index, using: provider
+				forLeafAt: index, in: leaves, using: provider
 			)
 			.path.count
 		}
@@ -153,7 +152,7 @@ struct KeyPackageMerkleTests {
 	func emptyBatchRejected() throws {
 		let provider = try Fixture.provider(.init(id: 0x0001))
 		#expect(throws: Slim.KeyPackageMerkleError.emptyBatch) {
-			try Slim.KeyPackageMerkle.root(leafHashes: [], using: provider)
+			try Slim.KeyPackageMerkle.root(over: [], using: provider)
 		}
 	}
 
@@ -161,12 +160,11 @@ struct KeyPackageMerkleTests {
 	func proofGenerationRejectsBadInput() throws {
 		let provider = try Fixture.provider(.init(id: 0x0001))
 		#expect(throws: Slim.KeyPackageMerkleError.emptyBatch) {
-			try Slim.KeyPackageMerkle.proof(leafHashes: [], index: 0, using: provider)
+			try Slim.KeyPackageMerkle.proof(forLeafAt: 0, in: [], using: provider)
 		}
 		let leaves = try Self.leafHashes(3, provider)
 		#expect(throws: Slim.KeyPackageMerkleError.leafIndexOutOfRange) {
-			try Slim.KeyPackageMerkle.proof(
-				leafHashes: leaves, index: 3, using: provider)
+			try Slim.KeyPackageMerkle.proof(forLeafAt: 3, in: leaves, using: provider)
 		}
 	}
 
@@ -178,8 +176,7 @@ struct KeyPackageMerkleTests {
 		let leaves = try Self.leafHashes(3, provider)
 		return (
 			provider, leaves,
-			try Slim.KeyPackageMerkle.proof(
-				leafHashes: leaves, index: 0, using: provider)
+			try Slim.KeyPackageMerkle.proof(forLeafAt: 0, in: leaves, using: provider)
 		)
 	}
 
@@ -243,7 +240,7 @@ struct KeyPackageMerkleTests {
 	@Test("a wrong sibling or a wrong leaf changes the reconstructed root")
 	func tamperedProofChangesRoot() throws {
 		let (provider, leaves, good) = try width3Proof()
-		let root = try Slim.KeyPackageMerkle.root(leafHashes: leaves, using: provider)
+		let root = try Slim.KeyPackageMerkle.root(over: leaves, using: provider)
 		for position in good.path.indices {
 			var path = good.path
 			path[position][path[position].startIndex] ^= 1

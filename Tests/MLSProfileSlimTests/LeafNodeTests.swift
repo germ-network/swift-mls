@@ -53,10 +53,10 @@ struct LeafNodeTests {
 		var isKeyPackage = false
 		if case .keyPackage = source { isKeyPackage = true }
 		return try Slim.LeafNode(
-			tbs(
+			tbs: tbs(
 				source, placement: isKeyPackage ? .keyPackage : inGroup,
 				refLength: refLength),
-			signature: ref(0x44, refLength), proof: isKeyPackage ? proof : nil)
+			signatureRef: ref(0x44, refLength), proof: isKeyPackage ? proof : nil)
 	}
 
 	static let sources: [MLS.LeafNodeSource] = [keyPackageSource, .update, commitSource]
@@ -177,10 +177,11 @@ struct LeafNodeTests {
 		let keyPackage = try Self.tbs(Self.keyPackageSource, placement: .keyPackage)
 		let update = try Self.tbs(.update, placement: Self.inGroup)
 		#expect(throws: Slim.LeafNodeError.proofDoesNotMatchSource) {
-			try Slim.LeafNode(keyPackage, signature: Self.ref(0x44), proof: nil)
+			try Slim.LeafNode(tbs: keyPackage, signatureRef: Self.ref(0x44), proof: nil)
 		}
 		#expect(throws: Slim.LeafNodeError.proofDoesNotMatchSource) {
-			try Slim.LeafNode(update, signature: Self.ref(0x44), proof: Self.proof)
+			try Slim.LeafNode(
+				tbs: update, signatureRef: Self.ref(0x44), proof: Self.proof)
 		}
 	}
 
@@ -241,8 +242,9 @@ struct LeafNodeTests {
 	func toBeSignedIgnoresSignatureAndProof() throws {
 		let tbs = try Self.tbs(Self.keyPackageSource, placement: .keyPackage)
 		let other = Slim.KeyPackageMerkleProof(leafIndex: 0, treeSize: 1, path: [])
-		let first = try Slim.LeafNode(tbs, signature: Self.ref(0x44), proof: Self.proof)
-		let second = try Slim.LeafNode(tbs, signature: Self.ref(0x99), proof: other)
+		let first = try Slim.LeafNode(
+			tbs: tbs, signatureRef: Self.ref(0x44), proof: Self.proof)
+		let second = try Slim.LeafNode(tbs: tbs, signatureRef: Self.ref(0x99), proof: other)
 		#expect(first != second)
 		#expect(
 			try first.toBeSigned(placement: .keyPackage).mlsEncoded()
@@ -263,7 +265,7 @@ struct LeafNodeTests {
 		)
 	}
 
-	@Test("toBeSigned then init(_:signature:proof:) rebuilds the same leaf")
+	@Test("toBeSigned then init(tbs:signatureRef:proof:) rebuilds the same leaf")
 	func leafRebuildsFromItsTBS() throws {
 		for source in Self.sources {
 			let leaf = try Self.leaf(source)
@@ -272,7 +274,9 @@ struct LeafNodeTests {
 			let tbs = try leaf.toBeSigned(
 				placement: isKeyPackage ? .keyPackage : Self.inGroup)
 			#expect(
-				try Slim.LeafNode(tbs, signature: leaf.signature, proof: leaf.proof)
+				try Slim.LeafNode(
+					tbs: tbs, signatureRef: leaf.signatureRef, proof: leaf.proof
+				)
 					== leaf)
 		}
 	}
@@ -281,11 +285,11 @@ struct LeafNodeTests {
 		"an update or commit leaf placed in a KeyPackage is refused",
 		arguments: [MLS.LeafNodeSource.update, Self.commitSource])
 	func groupSourcedLeafInKeyPackageRefused(source: MLS.LeafNodeSource) throws {
-		#expect(throws: Slim.LeafNodeError.leafNodeSourceNotKeyPackage) {
+		#expect(throws: Slim.LeafNodeError.sourceNotKeyPackage) {
 			try Self.tbs(source, placement: .keyPackage)
 		}
 		let leaf = try Self.leaf(source)
-		#expect(throws: Slim.LeafNodeError.leafNodeSourceNotKeyPackage) {
+		#expect(throws: Slim.LeafNodeError.sourceNotKeyPackage) {
 			try leaf.toBeSigned(placement: .keyPackage)
 		}
 	}
