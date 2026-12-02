@@ -16,6 +16,14 @@ extension MLS.Slim {
 		/// `WelcomeGroupInfo`.
 		case encrypted
 
+		/// The slim wire format a message in this envelope is framed as.
+		package var wireFormat: MLS.WireFormat {
+			switch self {
+			case .clear: Draft01.WireFormat.publicMessage
+			case .encrypted: Draft01.WireFormat.privateMessage
+			}
+		}
+
 		/// The only `SignatureOrRef` variant this envelope admits.
 		public var requiredSignatureType: SignatureOrRefType {
 			switch self {

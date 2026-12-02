@@ -3,6 +3,8 @@ import MLSCodec
 import MLSCrypto
 import MLSFraming
 import MLSGroupEngine
+import MLSKeySchedule
+import MLSTreeKEM
 import MLSTreeMath
 import MLSVocabulary
 import SecretBytes
@@ -25,8 +27,11 @@ extension MLS.Slim.Group {
 	/// The returned group is the old epoch with any spent handshake
 	/// generation; the epoch advance is `SentCommit.pending`. A copath key
 	/// this member does not hold throws ``MLS/Slim/UnresolvedReferences``
-	/// naming it. Defaulted parameters precede `sign` and `randomness`,
-	/// following the RFC 9420 profile's `committing`.
+	/// naming it; `sign` may already have been asked for the path leaf's
+	/// signature by then. `psk` may be called more than once for a PSK
+	/// proposal, so it must return the same secret each time. Defaulted
+	/// parameters precede `sign` and `randomness`, following the RFC 9420
+	/// profile's `committing`.
 	public func committing(
 		_ provider: any MLS.CipherSuiteProvider,
 		proposals: [MLS.Slim.ProposalOrRef] = [],
@@ -41,7 +46,196 @@ extension MLS.Slim.Group {
 		psk: (MLS.PreSharedKeyIdentifier) throws -> SecretBytes? = { _ in nil },
 		newIdentity: MLS.NewSigningIdentity? = nil
 	) throws -> MLS.Slim.Transition<MLS.Slim.SentCommit> {
-		fatalError("unimplemented")
+		typealias Slim = MLS.Slim
+		let me = myLeafIndex
+		guard let current = core.memberViews[me] else {
+			throw MLS.GroupError.ownLeafNotFound
+		}
+		let resolver = try resolver(carrier: carrier, using: provider)
+		let resolved = try resolvedProposals(
+			proposals, sender: me, verifiedProposals: verifiedProposals,
+			from: resolver, using: provider)
+		try Self.requireSlimMLS(resolved.map(\.proposal))
+		var learnedKeys = Dictionary(
+			resolved.compactMap { $0.proposal.leaf?.keyEntry }
+		) { first, _ in first }
+		var learnedSignatures = Dictionary(
+			resolved.compactMap { $0.proposal.leaf?.signatureEntry }
+		) { first, _ in first }
+		let known = keys.merging(learnedKeys) { first, _ in first }
+
+		var outgoing = carrier
+		var missing: Set<Slim.ReferenceID> = []
+		var sealing:
+			(
+				framed: Slim.FramedContent,
+				signedContent: MLS.Framing.SignedContent,
+				signature: Slim.Signature
+			)?
+		let constructed: MLS.GroupEngine.ConstructedCommit<Slim.EngineProjection>
+		do {
+			constructed = try core.constructedCommit(
+				committer: me, proposals: resolved.map { ($0.proposal, $0.sender) },
+				pathRandomness: randomness.map {
+					(
+						$0.firstPathSecret, $0.leafEncryptionPublicKey,
+						$0.leafEncryptionSecretKey
+					)
+				},
+				requiresPath: newIdentity != nil, memberships: [membership],
+				migratedUpdateSecrets: [:], psk: psk,
+				currentTime: lifetimeCheck.unixSeconds, provider: provider,
+				keyFor: { _, slot in
+					if let key = known[slot] { return key }
+					missing.insert(Slim.ReferenceID(slot))
+					return nil
+				},
+				signLeaf: { parentHash, newTree, provisionalExtensions in
+					guard let randomness else {
+						throw MLS.GroupError.pathRequired
+					}
+					let signatureKey =
+						newIdentity?.signatureKey ?? current.signatureKey
+					let credential =
+						newIdentity?.credential ?? current.credential
+					let tbs = try Slim.LeafNodeTBS(
+						encryptionKeyRef: .compute(
+							for: randomness.leafEncryptionPublicKey,
+							using: provider),
+						signatureKeyRef: .compute(
+							for: signatureKey, using: provider),
+						credentialRef: .compute(
+							for: credential, using: provider),
+						capabilities: current.capabilities,
+						source: .commit(parentHash: parentHash),
+						extensions: current.extensions,
+						placement: .inGroup(
+							groupID: context.groupID, leafIndex: me))
+					if let newIdentity {
+						try checkRotation(
+							newIdentity, tbs: tbs, proposals: resolved,
+							extensions: provisionalExtensions)
+					}
+					let signature = Slim.Signature(
+						try MLS.sign(
+							sign, role: .leafNode, label: "LeafNodeTBS",
+							content: try tbs.mlsEncoded()))
+					let signatureRef = try Slim.SignatureRef.compute(
+						for: signature, using: provider)
+					let leaf = try Slim.LeafNode(
+						tbs: tbs, signatureRef: signatureRef, proof: nil)
+					let objects = Slim.LargeObjectCarrier(
+						hpkePublicKeys: [
+							randomness.leafEncryptionPublicKey
+						],
+						signaturePublicKeys: [signatureKey],
+						credentials: [credential],
+						signatures: [signature])
+					outgoing.merge(objects)
+					learnedKeys[leaf.encryptionKeyRef] =
+						randomness.leafEncryptionPublicKey
+					learnedSignatures[signatureRef] = signature
+					var pathResolver = Slim.LargeObjectResolver()
+					try pathResolver.add(objects, using: provider)
+					return try Slim.ResolvedLeafNode(
+						resolving: leaf, from: pathResolver,
+						using: provider,
+						authentication: leafAuthentication)
+				},
+				frame: { path in
+					let updatePath = try path.map {
+						try Self.updatePath(
+							leaf: $0.leaf.leafNode, nodes: $0.nodes,
+							provider,
+							carrier: &outgoing, keys: &learnedKeys)
+					}
+					let framed = Slim.FramedContent(
+						groupID: context.groupID, epoch: context.epoch,
+						sender: .member(me), authenticatedData: Data(),
+						content: .commit(
+							Slim.Commit(
+								proposals: proposals,
+								path: updatePath)))
+					let signedContent = try framed.signedContent(
+						wireFormat: framing.wireFormat,
+						groupContext: context)
+					let signature = Slim.Signature(
+						try MLS.sign(
+							sign, role: .framedContent,
+							label: "FramedContentTBS",
+							content: try signedContent.toBeSigned()))
+					guard
+						try MLS.verifyWithLabel(
+							provider, publicKey: current.signatureKey,
+							label: "FramedContentTBS",
+							content: try signedContent.toBeSigned(),
+							signature: signature.data)
+					else { throw MLS.CryptoError.signatureVerificationFailed }
+					sealing = (framed, signedContent, signature)
+					return try Slim.AuthenticatedContent(
+						wireFormat: framing.wireFormat, content: framed,
+						auth: Slim.FramedContentAuthData(
+							signature: .signature(signature),
+							confirmationTag: nil)
+					).confirmedTranscriptHashInput()
+				})
+		} catch MLS.TreeKEM.TreeError.unresolvedEncryptionKeys where !missing.isEmpty {
+			throw Slim.UnresolvedReferences(missing: missing)
+		}
+		guard let (framed, signedContent, signature) = sealing else {
+			throw MLS.CryptoError.signatureVerificationFailed
+		}
+
+		let confirmationTag = constructed.confirmationTag
+		let welcomeInputs = Slim.PendingCommit.WelcomeInputs(
+			joinerSecret: constructed.joinerSecret,
+			welcomeSecret: constructed.welcomeSecret,
+			pskSecret: try pskSecret(of: resolved.map(\.proposal), psk: psk, provider),
+			addedLeaves: constructed.addedLeaves, pathSecrets: constructed.pathSecrets)
+		let pending = Slim.PendingCommit(
+			constructed.takeValidated(), learnedKeys: learnedKeys,
+			learnedSignatures: learnedSignatures, welcomeInputs: welcomeInputs,
+			confirmationTag: confirmationTag)
+
+		var sealed = self
+		let message: Slim.Message
+		let auth: Slim.FramedContentAuthData
+		switch framing {
+		case .clear:
+			outgoing.signatures.append(signature)
+			auth = Slim.FramedContentAuthData(
+				signature: .signatureRef(
+					try .compute(for: signature, using: provider)),
+				confirmationTag: confirmationTag)
+			var authWriter = MLS.Writer()
+			try auth.encode(contentType: .commit, in: .clear, to: &authWriter)
+			message = .publicMessage(
+				Slim.PublicMessage(
+					content: framed, auth: auth,
+					membershipTag: try MLS.Framing.membershipTag(
+						provider, membershipKey: core.epoch.membershipKey,
+						signedContent: signedContent,
+						encodedAuthData: Data(authWriter.bytes))))
+		case .encrypted:
+			auth = Slim.FramedContentAuthData(
+				signature: .signature(signature), confirmationTag: confirmationTag)
+			message = .privateMessage(
+				try sealed.core.seal(
+					try Slim.PrivateMessageContent(
+						content: framed.content, auth: auth
+					)
+					.encode(paddingLength: 0),
+					as: &sealed.membership, epoch: context.epoch,
+					contentType: .commit,
+					authenticatedData: Data(),
+					reuseGuard: reuseGuard
+						?? MLS.Framing.ReuseGuard(provider.randomBytes(4)),
+					paddingLength: paddingLength, provider))
+		}
+		return Slim.Transition(
+			group: sealed,
+			output: Slim.SentCommit(
+				message: message, carrier: outgoing, pending: pending))
 	}
 
 	/// Frames `proposal` from this member. A private proposal spends a
@@ -88,5 +282,219 @@ extension MLS.Slim.Group {
 		paddingLength: Int = 0
 	) throws -> MLS.PrivateMessage {
 		fatalError("unimplemented")
+	}
+}
+
+extension MLS.Slim.Group {
+	/// The wire path for `nodes`, adding their keys and ciphertexts to
+	/// `carrier` and their keys to `keys`.
+	static func updatePath(
+		leaf: MLS.Slim.LeafNode, nodes: [MLS.TreeKEM.PathNode<MLS.HpkePublicKey>],
+		_ provider: any MLS.CipherSuiteProvider,
+		carrier: inout MLS.Slim.LargeObjectCarrier,
+		keys: inout [MLS.Slim.HPKEPublicKeyRef: MLS.HpkePublicKey]
+	) throws -> MLS.Slim.UpdatePath {
+		var wireNodes: [MLS.Slim.UpdatePathNode] = []
+		for node in nodes {
+			let ciphertexts = node.encryptedPathSecrets.compactMap { $0 }
+			let keyRef = try MLS.Slim.HPKEPublicKeyRef.compute(
+				for: node.encryptionKey, using: provider)
+			keys[keyRef] = node.encryptionKey
+			carrier.merge(
+				MLS.Slim.LargeObjectCarrier(
+					hpkePublicKeys: [node.encryptionKey],
+					hpkeCiphertexts: ciphertexts))
+			wireNodes.append(
+				MLS.Slim.UpdatePathNode(
+					encryptionKeyRef: keyRef,
+					encryptedPathSecretRefs: try ciphertexts.map {
+						try .compute(for: $0, using: provider)
+					}))
+		}
+		return MLS.Slim.UpdatePath(leafNode: leaf, nodes: wireNodes)
+	}
+
+	/// The objects any message can be resolved against: the call's `carrier`,
+	/// then what this member already holds (-01 §6 local cache).
+	func resolver(
+		carrier: MLS.Slim.LargeObjectCarrier, using provider: any MLS.CipherSuiteProvider
+	) throws -> MLS.Slim.LargeObjectResolver {
+		var resolver = MLS.Slim.LargeObjectResolver()
+		try resolver.add(carrier, using: provider)
+		for key in keys.values { try resolver.add(key, using: provider) }
+		for view in core.memberViews.values {
+			try resolver.add(view.credential, using: provider)
+			try resolver.add(view.signatureKey, using: provider)
+		}
+		return resolver
+	}
+
+	/// `list` resolved in order, each as framed by `sender` unless it is a
+	/// reference to a verified proposal. Every missing object of every
+	/// by-value proposal is reported at once.
+	func resolvedProposals(
+		_ list: [MLS.Slim.ProposalOrRef], sender: MLS.LeafIndex,
+		verifiedProposals: [MLS.Slim.VerifiedProposal],
+		from resolver: MLS.Slim.LargeObjectResolver,
+		using provider: any MLS.CipherSuiteProvider
+	) throws -> [(proposal: MLS.Slim.ResolvedProposal, sender: MLS.Sender)] {
+		var result: [(proposal: MLS.Slim.ResolvedProposal, sender: MLS.Sender)] = []
+		var missing: Set<MLS.Slim.ReferenceID> = []
+		for entry in list {
+			switch entry {
+			case .proposal(let proposal):
+				do {
+					result.append(
+						(
+							try MLS.Slim.ResolvedProposal(
+								resolving: proposal, from: resolver,
+								using: provider,
+								classifier: classifier,
+								authentication: leafAuthentication),
+							.member(sender)
+						))
+				} catch let error as MLS.Slim.UnresolvedReferences {
+					missing.formUnion(error.missing)
+				}
+			case .reference(let ref):
+				guard
+					let verified = verifiedProposals.first(where: {
+						$0.ref == ref
+					})
+				else { throw MLS.GroupError.unknownProposalReference }
+				guard verified.groupID == context.groupID else {
+					throw MLS.GroupError.wrongGroup
+				}
+				guard verified.epoch == context.epoch else {
+					throw MLS.GroupError.referencedProposalWrongEpoch(
+						expected: context.epoch, actual: verified.epoch)
+				}
+				result.append((verified.resolved, .member(verified.sender)))
+			}
+		}
+		if !missing.isEmpty { throw MLS.Slim.UnresolvedReferences(missing: missing) }
+		return result
+	}
+
+	/// Rejects an Add whose leaf does not list `slim_mls`, and a
+	/// GroupContextExtensions proposal that drops it. This package's reading
+	/// of -01 §12, not the draft's.
+	static func requireSlimMLS(_ proposals: [MLS.Slim.ResolvedProposal]) throws {
+		let slim = MLS.Slim.Draft01.ExtensionType.slimMLS
+		for proposal in proposals {
+			switch proposal {
+			case .add(let keyPackage), .customAdd(_, let keyPackage):
+				guard
+					keyPackage.keyPackage.leafNode.capabilities.extensions
+						.contains(slim)
+				else { throw MLS.Slim.WireRuleError.slimMLSExtensionRequired }
+			case .groupContextExtensions(let extensions):
+				guard extensions.contains(where: { $0.type == slim }) else {
+					throw MLS.Slim.WireRuleError.slimMLSExtensionRequired
+				}
+			default: break
+			}
+		}
+	}
+
+	/// What a rotating commit's path leaf must satisfy against the members
+	/// that remain once `proposals` apply, so a rotation peers would reject
+	/// is refused before anything is signed for it.
+	func checkRotation(
+		_ identity: MLS.NewSigningIdentity, tbs: MLS.Slim.LeafNodeTBS,
+		proposals: [(proposal: MLS.Slim.ResolvedProposal, sender: MLS.Sender)],
+		extensions: [MLS.Extension]
+	) throws {
+		let others = try MLS.Slim.EngineProjection.applyProposals(
+			proposals, committer: myLeafIndex, to: core.tree,
+			memberViews: core.memberViews
+		).memberViews.filter { $0.key != myLeafIndex }
+		let members = MLS.Slim.EngineProjection.memberRoster(of: others)
+		let view = MLS.GroupEngine.LeafView(
+			encryptionKey: tbs.encryptionKeyRef, signatureKey: identity.signatureKey,
+			credential: identity.credential, capabilities: tbs.capabilities,
+			source: tbs.source, extensions: tbs.extensions)
+		try MLS.GroupEngine.validateLeafPolicy(
+			view, in: .commitUpdatePath,
+			roster: MLS.GroupEngine.LeafPolicyRoster(
+				groupRequirements: try MLS.GroupEngine.requiredCapabilities(
+					in: extensions),
+				memberCredentialTypes: members.credentialTypes,
+				memberCapabilities: Array(members.byLeaf.values)),
+			currentTime: nil, maxTotalLifetime: nil)
+		if let clash = others.first(where: {
+			$0.value.signatureKey == identity.signatureKey
+		}) {
+			throw MLS.GroupError.duplicateSignatureKey(leaf: clash.key)
+		}
+	}
+
+	/// The PSK secret a commit over `proposals` derives, all-zero without PSK
+	/// proposals.
+	func pskSecret(
+		of proposals: [MLS.Slim.ResolvedProposal],
+		psk: (MLS.PreSharedKeyIdentifier) throws -> SecretBytes?,
+		_ provider: any MLS.CipherSuiteProvider
+	) throws -> SecretBytes {
+		var resolved: [(encodedID: Data, psk: SecretBytes)] = []
+		for case .preSharedKey(let id) in proposals {
+			guard let secret = try core.resolvedPsk(for: id, external: psk) else {
+				throw MLS.GroupError.unresolvedPreSharedKey
+			}
+			resolved.append((try id.mlsEncoded(), secret))
+		}
+		return try MLS.KeySchedule.pskSecret(provider, psks: resolved)
+	}
+
+	/// Drops keys and signatures the current tree no longer references.
+	mutating func pruneStores() throws {
+		let tree = core.tree
+		var slots: Set<MLS.Slim.HPKEPublicKeyRef> = []
+		var signatureRefs: Set<MLS.Slim.SignatureRef> = []
+		for index in 0..<tree.nodeCount {
+			if MLS.TreeMath.isLeaf(index) {
+				guard let record = tree.leaf(at: MLS.LeafIndex(value: index / 2))
+				else { continue }
+				slots.insert(record.encryptionKey)
+				signatureRefs.insert(
+					try MLS.Slim.LeafNode(mlsEncoded: record.encoded)
+						.signatureRef)
+			} else if let parent = tree.parent(at: index) {
+				slots.insert(parent.encryptionKey)
+			}
+		}
+		keys = keys.filter { slots.contains($0.key) }
+		signatures = signatures.filter { signatureRefs.contains($0.key) }
+	}
+}
+
+extension MLS.Slim.ResolvedProposal {
+	/// The leaf this proposal places in the tree, if it places one.
+	var leaf: MLS.Slim.ResolvedLeafNode? {
+		switch self {
+		case .add(let keyPackage), .customAdd(_, let keyPackage): keyPackage.leaf
+		case .update(let leaf), .customUpdate(_, let leaf): leaf
+		default: nil
+		}
+	}
+}
+
+extension MLS.Slim.ResolvedLeafNode {
+	var keyEntry: (MLS.Slim.HPKEPublicKeyRef, MLS.HpkePublicKey)? {
+		encryptionKey.map { (leafNode.encryptionKeyRef, $0) }
+	}
+
+	var signatureEntry: (MLS.Slim.SignatureRef, MLS.Slim.Signature) {
+		(leafNode.signatureRef, signature)
+	}
+}
+
+extension MLS.Slim.LargeObjectCarrier {
+	mutating func merge(_ other: Self) {
+		hpkePublicKeys += other.hpkePublicKeys
+		signaturePublicKeys += other.signaturePublicKeys
+		credentials += other.credentials
+		hpkeCiphertexts += other.hpkeCiphertexts
+		signatures += other.signatures
 	}
 }

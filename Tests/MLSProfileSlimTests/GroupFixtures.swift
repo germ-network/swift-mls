@@ -60,4 +60,45 @@ extension Fixture {
 			keyPackage: batch.keyPackages[0], carrier: batch.carrier,
 			initSecretKey: initSecretKey)
 	}
+
+	/// A commit sent by `group`'s member and applied to the sender.
+	struct Sent {
+		let message: MLS.Slim.Message
+		let carrier: MLS.Slim.LargeObjectCarrier
+		/// The sender's group before the commit applies, with any generation
+		/// the seal spent.
+		let before: MLS.Slim.Group
+		/// The sender's group at the new epoch.
+		let after: MLS.Slim.Group
+		let effects: MLS.CommitEffects
+	}
+
+	static func commit(
+		_ group: MLS.Slim.Group, _ member: Member,
+		proposals: [MLS.Slim.ProposalOrRef] = [],
+		verifiedProposals: [MLS.Slim.VerifiedProposal] = [],
+		carrier: MLS.Slim.LargeObjectCarrier = .init(), path: Bool = true,
+		framing: MLS.Slim.Envelope = .clear,
+		psk: (MLS.PreSharedKeyIdentifier) throws -> SecretBytes? = { _ in nil },
+		newIdentity: MLS.NewSigningIdentity? = nil, sign: MLS.SigningClosure? = nil
+	) throws -> Sent {
+		let transition = try group.committing(
+			member.provider, proposals: proposals, verifiedProposals: verifiedProposals,
+			carrier: carrier, sign: sign ?? member.sign,
+			randomness: path ? try .generate(member.provider) : nil,
+			lifetimeCheck: .unchecked, framing: framing, psk: psk,
+			newIdentity: newIdentity)
+		let before = transition.group
+		let sent = transition.takeOutput()
+		let message = sent.message
+		let sentCarrier = sent.carrier
+		let applied = try sent.takePending().apply(onto: before)
+		return Sent(
+			message: message, carrier: sentCarrier, before: before,
+			after: applied.group, effects: applied.output)
+	}
+
+	static func add(_ joiner: Member) -> MLS.Slim.ProposalOrRef {
+		.proposal(.add(joiner.keyPackage))
+	}
 }

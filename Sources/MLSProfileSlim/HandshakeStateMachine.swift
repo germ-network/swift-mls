@@ -145,7 +145,17 @@ extension MLS.Slim {
 		public consuming func apply(onto live: Group) throws
 			-> Transition<MLS.CommitEffects>
 		{
-			fatalError("unimplemented")
+			let removed = !delta.removedMemberships.isEmpty
+			let (core, memberships) = try delta.apply(
+				onto: live.core, memberships: [live.membership])
+			if removed { return Transition(group: live, output: effects) }
+			var result = live
+			result.core = core
+			result.membership = memberships[0]
+			result.keys.merge(learnedKeys) { first, _ in first }
+			result.signatures.merge(learnedSignatures) { first, _ in first }
+			try result.pruneStores()
+			return Transition(group: result, output: effects)
 		}
 	}
 
