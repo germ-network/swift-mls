@@ -17,7 +17,7 @@ extension MLS.Slim {
 		case encrypted
 
 		/// The only `SignatureOrRef` variant this envelope admits.
-		public var signatureType: SignatureOrRefType {
+		public var requiredSignatureType: SignatureOrRefType {
 			switch self {
 			case .clear: .signatureRef
 			case .encrypted: .signature
@@ -38,14 +38,14 @@ extension MLS.Slim {
 		/// A commit without a framing signature: -01 §9.4's single-signature
 		/// construction. This package does not implement §9.4 and always
 		/// signs commits, a declared deviation from -01 §9.2.
-		case singleSignatureCommit
+		case commitSignatureMissing
 		/// A `leaf_node_index` recipient in a Welcome whose `GroupInfo` is
 		/// encrypted (-01 §8.2).
-		case leafIndexRecipientWithEncryptedGroupInfo
+		case leafNodeIndexRecipientWithEncryptedGroupInfo
 		/// A recipient identifier type with no defined layout (-01 §8.2).
 		case unknownRecipientIdentifierType(RecipientIdentifierType)
 		/// An RFC 9420 GroupInfo extension that -01 §13/§14 replace
 		/// (`ratchet_tree`, `external_pub`).
-		case rfc9420Extension(MLS.ExtensionType)
+		case replacedRFC9420Extension(MLS.ExtensionType)
 	}
 }

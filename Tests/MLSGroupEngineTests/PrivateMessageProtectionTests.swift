@@ -35,7 +35,7 @@ import Testing
 			_ body: Data, paddingLength: Int = 0,
 			senderData: MLS.Framing.SenderData? = nil
 		) throws -> MLS.PrivateMessage {
-			try MLS.GroupEngine.sealEnvelope(
+			try MLS.GroupEngine.sealPrivateMessage(
 				provider, key: key, nonce: nonce,
 				senderData: senderData ?? self.senderData,
 				senderDataSecret: senderDataSecret,
@@ -197,7 +197,7 @@ import Testing
 	private static func forged(
 		leaf: MLS.LeafIndex, generation: UInt32
 	) throws -> MLS.PrivateMessage {
-		try MLS.GroupEngine.sealEnvelope(
+		try MLS.GroupEngine.sealPrivateMessage(
 			provider, key: Data(repeating: 0xEE, count: 16),
 			nonce: Data(repeating: 0xEE, count: 12),
 			senderData: MLS.Framing.SenderData(
@@ -211,7 +211,7 @@ import Testing
 	private static func open(
 		_ receiver: inout Core, _ envelope: MLS.PrivateMessage,
 		localLeaves: [MLS.LeafIndex] = [local]
-	) throws -> Core.OpenedEnvelope<Data> {
+	) throws -> Core.OpenedPrivateMessage<Data> {
 		try receiver.openPrivate(envelope, localLeaves: localLeaves, provider) {
 			try Data($0.readBytes(body.count))
 		}

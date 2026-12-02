@@ -169,7 +169,7 @@ struct WelcomeTests {
 			cipherSuite: .init(id: 0x0001),
 			secrets: [leafSecret],
 			groupInfo: info)
-		#expect(throws: Slim.WireRuleError.leafIndexRecipientWithEncryptedGroupInfo) {
+		#expect(throws: Slim.WireRuleError.leafNodeIndexRecipientWithEncryptedGroupInfo) {
 			_ = try bad.mlsEncoded()
 		}
 
@@ -177,7 +177,7 @@ struct WelcomeTests {
 		try writer.encode(MLS.CipherSuite(id: 0x0001))
 		try writer.encodeVector([leafSecret])
 		try writer.encodeOptional(Optional(info))
-		#expect(throws: Slim.WireRuleError.leafIndexRecipientWithEncryptedGroupInfo) {
+		#expect(throws: Slim.WireRuleError.leafNodeIndexRecipientWithEncryptedGroupInfo) {
 			_ = try Slim.Welcome(mlsEncoded: writer.data)
 		}
 	}

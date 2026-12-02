@@ -229,7 +229,7 @@ extension MLS.RFC9420 {
 			for: leafIndex, generation: generation,
 			contentType: content.content.contentType)
 
-		return try MLS.GroupEngine.sealEnvelope(
+		return try MLS.GroupEngine.sealPrivateMessage(
 			provider, key: key, nonce: nonce,
 			senderData: MLS.Framing.SenderData(
 				leafIndex: leafIndex, generation: generation,

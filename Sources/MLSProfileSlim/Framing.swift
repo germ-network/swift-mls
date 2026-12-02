@@ -135,9 +135,11 @@ extension MLS.Slim {
 	/// } SlimFramedContentAuthData;
 	/// ```
 	/// Not `MLSCodable`: the codec needs the content type and the
-	/// ``Envelope``. It enforces -01 §9.2's rules: a signature is present
+	/// ``Envelope``; use
+	/// ``encode(contentType:in:to:)`` and ``decode(contentType:in:from:)``. It
+	/// enforces -01 §9.2's rules: a signature is present
 	/// (an absent one on a commit is
-	/// ``WireRuleError/singleSignatureCommit``) and uses the envelope's
+	/// ``WireRuleError/commitSignatureMissing``) and uses the envelope's
 	/// variant.
 	public struct FramedContentAuthData: Sendable, Equatable {
 		public var signature: SignatureOrRef
@@ -156,9 +158,9 @@ extension MLS.Slim {
 			to writer: inout MLS.Writer
 		) throws {
 			try Self.requireKnown(contentType)
-			guard signature.signatureType == envelope.signatureType else {
+			guard signature.signatureType == envelope.requiredSignatureType else {
 				throw WireRuleError.wrongSignatureType(
-					required: envelope.signatureType)
+					required: envelope.requiredSignatureType)
 			}
 			try writer.encodeOptional(Optional(signature))
 			if contentType == .commit {
@@ -176,13 +178,13 @@ extension MLS.Slim {
 			try Self.requireKnown(contentType)
 			guard let signature = try reader.decodeOptional(SignatureOrRef.self) else {
 				if contentType == .commit {
-					throw WireRuleError.singleSignatureCommit
+					throw WireRuleError.commitSignatureMissing
 				}
 				throw WireRuleError.signatureMissing(contentType)
 			}
-			guard signature.signatureType == envelope.signatureType else {
+			guard signature.signatureType == envelope.requiredSignatureType else {
 				throw WireRuleError.wrongSignatureType(
-					required: envelope.signatureType)
+					required: envelope.requiredSignatureType)
 			}
 			let confirmationTag =
 				contentType == .commit
@@ -306,14 +308,14 @@ extension MLS.Slim.AuthenticatedContent {
 		).confirmedTranscriptHashInput(encodedSignature: Data())
 	}
 
-	/// `RefHash(Draft01.proposalRefLabel, Encode(self))`. This package's
-	/// reading, not the draft's (see ``MLS/Slim/Draft01/proposalRefLabel``).
+	/// `RefHash(Draft01.RefHashLabel.proposal, Encode(self))`. This package's
+	/// reading, not the draft's (see ``MLS/Slim/Draft01/RefHashLabel/proposal``).
 	public func proposalRef(_ provider: any MLS.CipherSuiteProvider) throws
 		-> MLS.HashReference
 	{
 		try MLS.HashReference.compute(
 			provider,
-			label: MLS.Slim.Draft01.proposalRefLabel,
+			label: MLS.Slim.Draft01.RefHashLabel.proposal,
 			value: try mlsEncoded())
 	}
 }

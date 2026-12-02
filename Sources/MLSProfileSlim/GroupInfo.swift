@@ -16,7 +16,8 @@ extension MLS.Slim {
 	/// } SlimGroupInfo;
 	/// ```
 	/// Not `MLSCodable`: the `signature` variant it may carry depends on its
-	/// ``Envelope``, which `init(from:)` cannot receive.
+	/// ``Envelope``, which `init(from:)` cannot receive; use
+	/// ``encode(in:to:)`` and ``decode(in:from:)``.
 	public struct GroupInfo: Sendable, Equatable {
 		public var groupContext: MLS.GroupContext
 		/// Never RFC 9420's `ratchet_tree` or `external_pub`; -01 §13/§14
@@ -48,7 +49,7 @@ extension MLS.Slim.GroupInfo {
 
 	private static func validateExtensions(_ extensions: [MLS.Extension]) throws {
 		for ext in extensions where replacedRFC9420Extensions.contains(ext.type.rawValue) {
-			throw MLS.Slim.WireRuleError.rfc9420Extension(ext.type)
+			throw MLS.Slim.WireRuleError.replacedRFC9420Extension(ext.type)
 		}
 	}
 
@@ -64,9 +65,9 @@ extension MLS.Slim.GroupInfo {
 	/// extension, so a malformed GroupInfo can't be emitted.
 	public func encode(in envelope: MLS.Slim.Envelope, to writer: inout MLS.Writer) throws {
 		try Self.validateExtensions(extensions)
-		guard signature.signatureType == envelope.signatureType else {
+		guard signature.signatureType == envelope.requiredSignatureType else {
 			throw MLS.Slim.WireRuleError.wrongSignatureType(
-				required: envelope.signatureType)
+				required: envelope.requiredSignatureType)
 		}
 		try encodeTBS(to: &writer)
 		try writer.encode(signature)
@@ -82,9 +83,9 @@ extension MLS.Slim.GroupInfo {
 		let confirmationTag = try MLS.ConfirmationTag(from: &reader)
 		let signer = try MLS.LeafIndex(from: &reader)
 		let signature = try MLS.Slim.SignatureOrRef(from: &reader)
-		guard signature.signatureType == envelope.signatureType else {
+		guard signature.signatureType == envelope.requiredSignatureType else {
 			throw MLS.Slim.WireRuleError.wrongSignatureType(
-				required: envelope.signatureType)
+				required: envelope.requiredSignatureType)
 		}
 		return Self(
 			groupContext: groupContext,

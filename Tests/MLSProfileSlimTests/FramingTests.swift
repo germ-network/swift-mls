@@ -167,7 +167,7 @@ struct FramingTests {
 	func commitWithoutSignatureIsSingleSignatureCommit() throws {
 		let bytes = Data([0x00, 0x02, 0xEE, 0xFF])
 		for envelope: Slim.Envelope in [.clear, .encrypted] {
-			#expect(throws: Slim.WireRuleError.singleSignatureCommit) {
+			#expect(throws: Slim.WireRuleError.commitSignatureMissing) {
 				_ = try Self.decodeAuth(
 					bytes, contentType: .commit, in: envelope)
 			}

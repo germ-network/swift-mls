@@ -183,7 +183,7 @@ extension MLS.Slim.Welcome: MLSCodable {
 				return false
 			})
 		{
-			throw MLS.Slim.WireRuleError.leafIndexRecipientWithEncryptedGroupInfo
+			throw MLS.Slim.WireRuleError.leafNodeIndexRecipientWithEncryptedGroupInfo
 		}
 	}
 

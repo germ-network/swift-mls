@@ -13,8 +13,9 @@ extension MLS.Slim {
 	/// for the revision, so moving to a later one is a visible rename at every
 	/// use site rather than a silent change of values.
 	public enum Draft01 {
-		/// -01 §4 Table 1's RefHash labels, verbatim. They already include
-		/// the "MLS 1.0 " prefix; `MLS.refHash` uses its label as given.
+		/// -01 §4 Table 1's RefHash labels, verbatim except ``proposal``. They
+		/// already include the "MLS 1.0 " prefix; `MLS.refHash` uses its label
+		/// as given.
 		public enum RefHashLabel {
 			public static let hpkePublicKey = "MLS 1.0 SlimMLS HPKEPublicKey"
 			public static let signaturePublicKey = "MLS 1.0 SlimMLS SignaturePublicKey"
@@ -22,6 +23,11 @@ extension MLS.Slim {
 			public static let hpkeCiphertext = "MLS 1.0 SlimMLS HPKECiphertext"
 			public static let signature = "MLS 1.0 SlimMLS Signature"
 			public static let keyPackage = "MLS 1.0 SlimMLS KeyPackage Reference"
+			/// -01 never says what a slim `ProposalRef` hashes (§9 keeps RFC
+			/// 9420's `ProposalOrRef`). This package reads it as RFC 9420 §5.2's
+			/// `MakeProposalRef` with this label over the encoded slim
+			/// `AuthenticatedContent`. This package's reading, not the draft's.
+			public static let proposal = "MLS 1.0 Proposal Reference"
 		}
 
 		/// -01 §7.1's KeyPackage-batch Merkle hash labels, as given to
@@ -71,12 +77,6 @@ extension MLS.Slim {
 			public static let keyPackageRef = MLS.Slim.RecipientIdentifierType(id: 1)
 			public static let leafNodeIndex = MLS.Slim.RecipientIdentifierType(id: 2)
 		}
-
-		/// -01 never says what a slim `ProposalRef` hashes (§9 keeps RFC 9420's
-		/// `ProposalOrRef`). This package reads it as RFC 9420 §5.2's
-		/// `MakeProposalRef` with this label over the encoded slim
-		/// `AuthenticatedContent`. This package's reading, not the draft's.
-		public static let proposalRefLabel = "MLS 1.0 Proposal Reference"
 
 		/// -01 §7.1 uses `HashWithLabel` without defining it. This package
 		/// reads it as RFC 9420 §5.2's RefHash shape with the

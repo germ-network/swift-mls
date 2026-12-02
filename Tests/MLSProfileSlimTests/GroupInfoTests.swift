@@ -215,11 +215,11 @@ struct GroupInfoTests {
 		let sig = Slim.SignatureOrRef.signatureRef(
 			Slim.SignatureRef(Data(repeating: 0x44, count: 32)))
 		let info = Self.makeGroupInfo(extensions: [ext], signature: sig)
-		#expect(throws: Slim.WireRuleError.rfc9420Extension(rfcType)) {
+		#expect(throws: Slim.WireRuleError.replacedRFC9420Extension(rfcType)) {
 			_ = try Self.encode(info, in: .clear)
 		}
 		let raw = try Self.rawBytes(extensions: [ext], signature: sig)
-		#expect(throws: Slim.WireRuleError.rfc9420Extension(rfcType)) {
+		#expect(throws: Slim.WireRuleError.replacedRFC9420Extension(rfcType)) {
 			_ = try Self.decode(raw, in: .clear)
 		}
 	}
@@ -231,11 +231,11 @@ struct GroupInfoTests {
 		let sig = Slim.SignatureOrRef.signatureRef(
 			Slim.SignatureRef(Data(repeating: 0x44, count: 32)))
 		let info = Self.makeGroupInfo(extensions: [ext], signature: sig)
-		#expect(throws: Slim.WireRuleError.rfc9420Extension(rfcType)) {
+		#expect(throws: Slim.WireRuleError.replacedRFC9420Extension(rfcType)) {
 			_ = try Self.encode(info, in: .clear)
 		}
 		let raw = try Self.rawBytes(extensions: [ext], signature: sig)
-		#expect(throws: Slim.WireRuleError.rfc9420Extension(rfcType)) {
+		#expect(throws: Slim.WireRuleError.replacedRFC9420Extension(rfcType)) {
 			_ = try Self.decode(raw, in: .clear)
 		}
 	}
