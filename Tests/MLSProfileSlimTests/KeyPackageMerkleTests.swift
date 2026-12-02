@@ -15,7 +15,6 @@ struct KeyPackageMerkleTests {
 	/// Expected roots were computed independently (Python hashlib).
 	@Test(
 		"Merkle root known answers, odd widths promote the last node",
-		.disabled("pending implementation"),
 		arguments: [
 			(
 				UInt16(0x0001), 1,
@@ -78,44 +77,185 @@ struct KeyPackageMerkleTests {
 				"7afbcf86705acb77b878b44bb4b5a3e7433564e227f5de07cb4abca6529f8a774eb1b060605c286e44028db957169745d7b93ac7ad105787bdbe320bdbdf973c"
 			),
 		])
-	func rootKnownAnswer(suite: UInt16, width: Int, expectedHex: String) throws {}
+	func rootKnownAnswer(suite: UInt16, width: Int, expectedHex: String) throws {
+		let provider = try Fixture.provider(.init(id: suite))
+		let root = try Slim.KeyPackageMerkle.root(
+			leafHashes: try Self.leafHashes(width, provider), using: provider)
+		#expect(root == Data(hex: expectedHex))
+	}
+
+	static func leafHashes(
+		_ width: Int, _ provider: any MLS.CipherSuiteProvider
+	) throws -> [Data] {
+		try (0..<width).map {
+			try Slim.Draft01.hashWithLabel(
+				provider, label: Slim.Draft01.MerkleLabel.leaf,
+				value: Data([UInt8($0)]))
+		}
+	}
 
 	@Test(
 		"a one-leaf batch's root is its leaf hash and its proof has an empty path",
-		.disabled("pending implementation"), arguments: Fixture.suites)
-	func singleLeafBatch(suite: MLS.CipherSuite) throws {}
+		arguments: Fixture.suites)
+	func singleLeafBatch(suite: MLS.CipherSuite) throws {
+		let provider = try Fixture.provider(suite)
+		let leaves = try Self.leafHashes(1, provider)
+		#expect(
+			try Slim.KeyPackageMerkle.root(leafHashes: leaves, using: provider)
+				== leaves[0])
+		let proof = try Slim.KeyPackageMerkle.proof(
+			leafHashes: leaves, index: 0, using: provider)
+		#expect(proof == Slim.KeyPackageMerkleProof(leafIndex: 0, treeSize: 1, path: []))
+		#expect(
+			try Slim.KeyPackageMerkle.reconstructedRoot(
+				from: proof, leafHash: leaves[0], using: provider) == leaves[0])
+	}
 
 	@Test(
 		"every leaf's proof reconstructs the root, widths 1 to 9",
-		.disabled("pending implementation"), arguments: Fixture.suites)
-	func proofRoundTrip(suite: MLS.CipherSuite) throws {}
+		arguments: Fixture.suites)
+	func proofRoundTrip(suite: MLS.CipherSuite) throws {
+		let provider = try Fixture.provider(suite)
+		for width in 1...9 {
+			let leaves = try Self.leafHashes(width, provider)
+			let root = try Slim.KeyPackageMerkle.root(
+				leafHashes: leaves, using: provider)
+			for index in 0..<width {
+				let proof = try Slim.KeyPackageMerkle.proof(
+					leafHashes: leaves, index: UInt32(index), using: provider)
+				#expect(proof.leafIndex == UInt32(index))
+				#expect(proof.treeSize == UInt32(width))
+				#expect(
+					try Slim.KeyPackageMerkle.reconstructedRoot(
+						from: proof, leafHash: leaves[index],
+						using: provider) == root,
+					"width \(width) index \(index)")
+			}
+		}
+	}
 
-	@Test("an empty batch has no root", .disabled("pending implementation"))
-	func emptyBatchRejected() throws {}
+	@Test("promoted nodes consume no path entry")
+	func promotionPathLengths() throws {
+		let provider = try Fixture.provider(.init(id: 0x0001))
+		let leaves = try Self.leafHashes(5, provider)
+		func pathLength(_ index: UInt32) throws -> Int {
+			try Slim.KeyPackageMerkle.proof(
+				leafHashes: leaves, index: index, using: provider
+			)
+			.path.count
+		}
+		// Width 5: leaf 4 is promoted twice, then pairs with the left subtree.
+		#expect(try pathLength(4) == 1)
+		#expect(try pathLength(0) == 3)
+		#expect(try pathLength(2) == 3)
+	}
 
-	@Test(
-		"proof generation refuses an empty batch or an index outside it",
-		.disabled("pending implementation"))
-	func proofGenerationRejectsBadInput() throws {}
+	@Test("an empty batch has no root")
+	func emptyBatchRejected() throws {
+		let provider = try Fixture.provider(.init(id: 0x0001))
+		#expect(throws: Slim.KeyPackageMerkleError.emptyBatch) {
+			try Slim.KeyPackageMerkle.root(leafHashes: [], using: provider)
+		}
+	}
 
-	@Test("a proof with tree_size 0 is rejected", .disabled("pending implementation"))
-	func zeroTreeSizeRejected() throws {}
+	@Test("proof generation refuses an empty batch or an index outside it")
+	func proofGenerationRejectsBadInput() throws {
+		let provider = try Fixture.provider(.init(id: 0x0001))
+		#expect(throws: Slim.KeyPackageMerkleError.emptyBatch) {
+			try Slim.KeyPackageMerkle.proof(leafHashes: [], index: 0, using: provider)
+		}
+		let leaves = try Self.leafHashes(3, provider)
+		#expect(throws: Slim.KeyPackageMerkleError.leafIndexOutOfRange) {
+			try Slim.KeyPackageMerkle.proof(
+				leafHashes: leaves, index: 3, using: provider)
+		}
+	}
 
-	@Test(
-		"a proof with leaf_index >= tree_size is rejected",
-		.disabled("pending implementation"))
-	func badIndexRejected() throws {}
+	/// A valid width-3 proof for leaf 0, to damage.
+	private func width3Proof() throws -> (
+		any MLS.CipherSuiteProvider, [Data], Slim.KeyPackageMerkleProof
+	) {
+		let provider = try Fixture.provider(.init(id: 0x0001))
+		let leaves = try Self.leafHashes(3, provider)
+		return (
+			provider, leaves,
+			try Slim.KeyPackageMerkle.proof(
+				leafHashes: leaves, index: 0, using: provider)
+		)
+	}
 
-	@Test("a proof whose path runs out is rejected", .disabled("pending implementation"))
-	func shortPathRejected() throws {}
+	@Test("a proof with tree_size 0 is rejected")
+	func zeroTreeSizeRejected() throws {
+		let (provider, leaves, _) = try width3Proof()
+		let proof = Slim.KeyPackageMerkleProof(leafIndex: 0, treeSize: 0, path: [])
+		#expect(throws: Slim.KeyPackageMerkleError.emptyBatch) {
+			try Slim.KeyPackageMerkle.reconstructedRoot(
+				from: proof, leafHash: leaves[0], using: provider)
+		}
+	}
 
-	@Test(
-		"a proof with unconsumed path entries is rejected",
-		.disabled("pending implementation"))
-	func leftoverPathEntriesRejected() throws {}
+	@Test("a proof with leaf_index >= tree_size is rejected")
+	func badIndexRejected() throws {
+		let (provider, leaves, good) = try width3Proof()
+		for index: UInt32 in [3, 4, .max] {
+			let proof = Slim.KeyPackageMerkleProof(
+				leafIndex: index, treeSize: 3, path: good.path)
+			#expect(throws: Slim.KeyPackageMerkleError.leafIndexOutOfRange) {
+				try Slim.KeyPackageMerkle.reconstructedRoot(
+					from: proof, leafHash: leaves[0], using: provider)
+			}
+		}
+	}
 
-	@Test(
-		"a wrong sibling or a wrong leaf changes the reconstructed root",
-		.disabled("pending implementation"))
-	func tamperedProofChangesRoot() throws {}
+	@Test("a proof claiming the largest tree runs out of path rather than overflowing")
+	func maximalTreeSizeHandled() throws {
+		let (provider, leaves, _) = try width3Proof()
+		let proof = Slim.KeyPackageMerkleProof(
+			leafIndex: .max - 1, treeSize: .max, path: [leaves[1]])
+		#expect(throws: Slim.KeyPackageMerkleError.pathTooShort) {
+			try Slim.KeyPackageMerkle.reconstructedRoot(
+				from: proof, leafHash: leaves[0], using: provider)
+		}
+	}
+
+	@Test("a proof whose path runs out is rejected")
+	func shortPathRejected() throws {
+		let (provider, leaves, good) = try width3Proof()
+		#expect(good.path.count == 2)
+		let proof = Slim.KeyPackageMerkleProof(
+			leafIndex: 0, treeSize: 3, path: Array(good.path.dropLast()))
+		#expect(throws: Slim.KeyPackageMerkleError.pathTooShort) {
+			try Slim.KeyPackageMerkle.reconstructedRoot(
+				from: proof, leafHash: leaves[0], using: provider)
+		}
+	}
+
+	@Test("a proof with unconsumed path entries is rejected")
+	func leftoverPathEntriesRejected() throws {
+		let (provider, leaves, good) = try width3Proof()
+		let proof = Slim.KeyPackageMerkleProof(
+			leafIndex: 0, treeSize: 3, path: good.path + [good.path[0]])
+		#expect(throws: Slim.KeyPackageMerkleError.leftoverPathEntries) {
+			try Slim.KeyPackageMerkle.reconstructedRoot(
+				from: proof, leafHash: leaves[0], using: provider)
+		}
+	}
+
+	@Test("a wrong sibling or a wrong leaf changes the reconstructed root")
+	func tamperedProofChangesRoot() throws {
+		let (provider, leaves, good) = try width3Proof()
+		let root = try Slim.KeyPackageMerkle.root(leafHashes: leaves, using: provider)
+		for position in good.path.indices {
+			var path = good.path
+			path[position][path[position].startIndex] ^= 1
+			let proof = Slim.KeyPackageMerkleProof(
+				leafIndex: 0, treeSize: 3, path: path)
+			#expect(
+				try Slim.KeyPackageMerkle.reconstructedRoot(
+					from: proof, leafHash: leaves[0], using: provider) != root)
+		}
+		#expect(
+			try Slim.KeyPackageMerkle.reconstructedRoot(
+				from: good, leafHash: leaves[1], using: provider) != root)
+	}
 }
