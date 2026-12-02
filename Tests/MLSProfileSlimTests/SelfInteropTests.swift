@@ -1,8 +1,10 @@
 import Foundation
 import MLSCodec
 import MLSCrypto
+import MLSExtensions
 import MLSProfileSlim
 import MLSVocabulary
+import SecretBytes
 import Testing
 
 /// Two and three Slim members interoperating through the group API.
@@ -88,42 +90,164 @@ import Testing
 	}
 
 	@Test(
-		"two members: create, add by KeyPackage, then path commits each way",
-		.disabled("Pending implementation"))
-	func twoMemberAddAndPathCommit() throws {}
+		"two members: create, add by KeyPackage, then path commits each way")
+	func twoMemberAddAndPathCommit() throws {
+		for framing in [MLS.Slim.Envelope.clear, .encrypted] {
+			let (alice, bob, a, b) = try Fixture.pair(framing: framing)
+			#expect(a.context == b.context)
+			let fromAlice = try Fixture.commit(a, alice, framing: framing)
+			let bobAfter = try Fixture.receive(b, bob, fromAlice).applied
+			#expect(bobAfter.context == fromAlice.after.context)
+			let fromBob = try Fixture.commit(bobAfter, bob, framing: framing)
+			let aliceAfter = try Fixture.receive(fromAlice.after, alice, fromBob)
+				.applied
+			#expect(aliceAfter.context == fromBob.after.context)
+			#expect(aliceAfter.epoch == 3)
+		}
+	}
 
 	@Test(
-		"the committer of an Add can send a path commit next without a fetch",
-		.disabled("Pending implementation"))
-	func pathCommitAfterAdd() throws {}
+		"the committer of an Add can send a path commit next without a fetch")
+	func pathCommitAfterAdd() throws {
+		let alice = try Fixture.member()
+		let bob = try Fixture.member(identity: "bob")
+		let added = try Fixture.commit(
+			try alice.create(), alice, proposals: [Fixture.add(bob)],
+			carrier: bob.carrier,
+			path: false)
+		#expect(added.after.unresolvedEncryptionKeys.isEmpty)
+		let next = try Fixture.commit(added.after, alice)
+		let bobAfter = try Fixture.receive(try Fixture.join(bob, added, at: 1), bob, next)
+		#expect(try bobAfter.applied.context == next.after.context)
+	}
 
 	@Test(
-		"three members: add, remove and path commits, each processed by all",
-		.disabled("Pending implementation"))
-	func threeMemberLifecycle() throws {}
+		"three members: add, remove and path commits, each processed by all")
+	func threeMemberLifecycle() throws {
+		let (alice, bob, a, b) = try Fixture.pair()
+		let carol = try Fixture.member(identity: "carol")
+		let adding = try Fixture.commit(
+			a, alice, proposals: [Fixture.add(carol)], carrier: carol.carrier)
+		let bobAt2 = try Fixture.receive(b, bob, adding).applied
+		let carolAt2 = try Fixture.join(carol, adding, at: 2)
+		#expect(bobAt2.context == carolAt2.context)
+		#expect(bobAt2.unresolvedEncryptionKeys.isEmpty)
+		let refresh = try Fixture.commit(adding.after, alice)
+		let carolRefreshed = try Fixture.receive(carolAt2, carol, refresh).applied
+		#expect(carolRefreshed.unresolvedEncryptionKeys.isEmpty)
+		#expect(carolAt2.roster.count == 3)
+
+		let removing = try Fixture.commit(
+			adding.after, alice,
+			proposals: [.proposal(.remove(MLS.LeafIndex(value: 1)))],
+			framing: .encrypted)
+		let carolAt3 = try Fixture.receive(carolAt2, carol, removing).applied
+		let evicted = try Fixture.receive(bobAt2, bob, removing)
+		#expect(carolAt3.context == removing.after.context)
+		#expect(carolAt3.roster.map(\.leaf.value) == [0, 2])
+		#expect(removing.after.roster.map(\.leaf.value) == [0, 2])
+		guard case .applied(let effects) = evicted.result else {
+			throw Fixture.Failure("removal not applied")
+		}
+		#expect(
+			effects.events.contains(
+				.membershipRemoved(
+					leaf: MLS.LeafIndex(value: 1),
+					committer: MLS.LeafIndex(value: 0))))
+
+		let fromCarol = try Fixture.commit(carolAt3, carol)
+		let aliceAt4 = try Fixture.receive(removing.after, alice, fromCarol).applied
+		#expect(aliceAt4.context == fromCarol.after.context)
+	}
 
 	@Test(
-		"an external PSK proposal commits and processes at every member",
-		.disabled("Pending implementation"))
-	func externalPskCommits() throws {}
+		"an external PSK proposal commits and processes at every member")
+	func externalPskCommits() throws {
+		let (alice, bob, a, b) = try Fixture.pair()
+		let nonce = Data(repeating: 7, count: alice.provider.hashSize)
+		let identifier = MLS.PreSharedKeyIdentifier.external(
+			pskID: Data("psk".utf8), nonce: nonce)
+		let secret = try SecretBytes(
+			bytes: Data(repeating: 9, count: alice.provider.hashSize))
+		let sent = try Fixture.commit(
+			a, alice, proposals: [.proposal(.preSharedKey(identifier))], path: false,
+			psk: { _ in secret })
+		let received = try Fixture.receive(
+			b, bob, sent.message, carrier: sent.carrier, psk: { _ in secret })
+		#expect(try received.applied.context == sent.after.context)
+
+		let without = try Fixture.receive(b, bob, sent)
+		#expect(without.rejection as? MLS.GroupError == .unresolvedPreSharedKey)
+	}
 
 	@Test(
-		"an application (psk_type 3) PSK proposal commits and processes at every member",
-		.disabled("Pending implementation"))
-	func applicationPskCommits() throws {}
+		"an application (psk_type 3) PSK proposal commits and processes at every member")
+	func applicationPskCommits() throws {
+		let (alice, bob, a, b) = try Fixture.pair()
+		let identifier = MLS.PreSharedKeyIdentifier.application(
+			componentID: MLS.Extensions.ComponentID(1), pskID: Data("psk".utf8),
+			nonce: Data(repeating: 7, count: alice.provider.hashSize))
+		let secret = try SecretBytes(
+			bytes: Data(repeating: 9, count: alice.provider.hashSize))
+		let sent = try Fixture.commit(
+			a, alice, proposals: [.proposal(.preSharedKey(identifier))],
+			framing: .encrypted, psk: { _ in secret })
+		let received = try Fixture.receive(
+			b, bob, sent.message, carrier: sent.carrier, psk: { _ in secret })
+		#expect(try received.applied.context == sent.after.context)
+	}
 
-	@Test("a pathless commit processes at every member", .disabled("Pending implementation"))
-	func pathlessCommitProcesses() throws {}
+	@Test("a pathless commit processes at every member")
+	func pathlessCommitProcesses() throws {
+		let (alice, bob, a, b) = try Fixture.pair()
+		let carol = try Fixture.member(identity: "carol")
+		let sent = try Fixture.commit(
+			a, alice, proposals: [Fixture.add(carol)], carrier: carol.carrier,
+			path: false)
+		let received = try Fixture.receive(b, bob, sent).applied
+		#expect(received.context == sent.after.context)
+		#expect(received.roster.count == 3)
+	}
 
 	@Test(
-		"a signature-key-rotating commit processes and the member's next commit verifies under the new key",
-		.disabled("Pending implementation"))
-	func signatureKeyRotation() throws {}
+		"a signature-key-rotating commit processes and the member's next commit verifies under the new key"
+	)
+	func signatureKeyRotation() throws {
+		let (alice, bob, a, b) = try Fixture.pair()
+		let rotated = try Fixture.Signer(alice.signer.suite, identity: "alice-2")
+		let provider = alice.provider
+		let sign: MLS.SigningClosure = { request in
+			try provider.sign(
+				privateKey: request.role == .framedContent
+					? alice.signer.secretKey : rotated.secretKey,
+				content: request.signContent)
+		}
+		let rotating = try Fixture.commit(
+			a, alice,
+			newIdentity: MLS.NewSigningIdentity(
+				credential: rotated.credential, signatureKey: rotated.publicKey),
+			sign: sign)
+		let bobAt2 = try Fixture.receive(b, bob, rotating).applied
+		#expect(bobAt2.roster.first?.presentation.credential == rotated.credential)
+
+		let next = try Fixture.commit(rotating.after, alice, sign: rotated.signingClosure)
+		#expect(
+			try Fixture.receive(bobAt2, bob, next).applied.context == next.after.context
+		)
+	}
 
 	@Test(
-		"the two-member lifecycle runs on every test suite",
-		.disabled("Pending implementation"))
-	func allSuites() throws {}
+		"the two-member lifecycle runs on every test suite")
+	func allSuites() throws {
+		for suite in Fixture.suites {
+			let (alice, bob, a, b) = try Fixture.pair(suite)
+			let fromAlice = try Fixture.commit(a, alice)
+			let bobAt2 = try Fixture.receive(b, bob, fromAlice).applied
+			let fromBob = try Fixture.commit(bobAt2, bob, framing: .encrypted)
+			let aliceAt3 = try Fixture.receive(fromAlice.after, alice, fromBob).applied
+			#expect(aliceAt3.context == fromBob.after.context)
+		}
+	}
 
 	@Test(
 		"a joiner resolves every credential, signature key and signature in the tree from the committer's tree objects alone"

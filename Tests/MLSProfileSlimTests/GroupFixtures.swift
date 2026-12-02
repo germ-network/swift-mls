@@ -28,7 +28,8 @@ extension Fixture {
 
 		func create(
 			groupID: Data = Data("group".utf8), extensions: [MLS.Extension] = [],
-			epochSecret: SecretBytes? = nil
+			epochSecret: SecretBytes? = nil,
+			postCommitCheck: MLS.Slim.Group.StateCheck? = nil
 		) throws -> MLS.Slim.Group {
 			try MLS.Slim.Group.create(
 				provider, groupID: groupID, keyPackage: keyPackage,
@@ -36,7 +37,8 @@ extension Fixture {
 				leafSecretKey: leafSecretKey, extensions: extensions,
 				epochSecret: epochSecret
 					?? SecretBytes(randomByteCount: provider.hashSize),
-				lifetimeCheck: .unchecked)
+				lifetimeCheck: .unchecked, leafAuthentication: .standard,
+				classifier: .opaque, postCommitCheck: postCommitCheck)
 		}
 	}
 
@@ -119,7 +121,8 @@ extension Fixture {
 	static func join(
 		_ joiner: Member, _ sent: Sent, at leaf: UInt32,
 		carrier: MLS.Slim.LargeObjectCarrier? = nil, signer: UInt32 = 0,
-		context: MLS.GroupContext? = nil, tree: [MLS.Slim.Node?]? = nil
+		context: MLS.GroupContext? = nil, tree: [MLS.Slim.Node?]? = nil,
+		postCommitCheck: MLS.Slim.Group.StateCheck? = nil
 	) throws -> MLS.Slim.Group {
 		let index = MLS.LeafIndex(value: leaf)
 		return try MLS.Slim.Group.makeJoined(
@@ -132,10 +135,104 @@ extension Fixture {
 			pskSecret: sent.welcome.inputs.pskSecret,
 			pathSecret: sent.welcome.inputs.pathSecrets[index],
 			confirmationTag: sent.welcome.confirmationTag,
-			leafAuthentication: .standard, classifier: .opaque)
+			leafAuthentication: .standard, classifier: .opaque,
+			postCommitCheck: postCommitCheck)
 	}
 
 	static func add(_ joiner: Member) -> MLS.Slim.ProposalOrRef {
 		.proposal(.add(joiner.keyPackage))
+	}
+
+	/// What receiving a commit produced, with the transition's group.
+	struct Received {
+		let group: MLS.Slim.Group
+		let result: Result
+
+		enum Result {
+			case applied(MLS.CommitEffects)
+			case rejected(any Error)
+			case unresolved(MLS.Slim.UnresolvedMessage)
+		}
+
+		/// The group after applying the commit; fails the test otherwise.
+		var applied: MLS.Slim.Group {
+			get throws {
+				guard case .applied = result else {
+					throw Failure("commit was not applied: \(result)")
+				}
+				return group
+			}
+		}
+
+		var rejection: (any Error)? {
+			if case .rejected(let error) = result { return error }
+			return nil
+		}
+
+		var unresolved: MLS.Slim.UnresolvedMessage? {
+			if case .unresolved(let held) = result { return held }
+			return nil
+		}
+	}
+
+	struct Failure: Error {
+		let reason: String
+		init(_ reason: String) { self.reason = reason }
+	}
+
+	/// `member` receiving `message` in `group`, applying it when valid.
+	static func receive(
+		_ group: MLS.Slim.Group, _ member: Member, _ message: MLS.Slim.Message,
+		carrier: MLS.Slim.LargeObjectCarrier,
+		verifiedProposals: [MLS.Slim.VerifiedProposal] = [],
+		psk: (MLS.PreSharedKeyIdentifier) throws -> SecretBytes? = { _ in nil },
+		lifetimeCheck: MLS.LifetimeCheck = .unchecked
+	) throws -> Received {
+		let transition = try group.validating(
+			member.provider, commit: message, carrier: carrier,
+			verifiedProposals: verifiedProposals, psk: psk, lifetimeCheck: lifetimeCheck
+		)
+		let live = transition.group
+		return try outcome(transition.takeOutput(), live)
+	}
+
+	static func outcome(
+		_ validation: consuming MLS.Slim.CommitValidation, _ live: MLS.Slim.Group
+	) throws -> Received {
+		switch consume validation {
+		case .pending(let pending):
+			let applied = try pending.apply(onto: live)
+			return Received(group: applied.group, result: .applied(applied.output))
+		case .rejected(let rejection):
+			return Received(group: live, result: .rejected(rejection.reason))
+		case .unresolved(let held):
+			return Received(group: live, result: .unresolved(held))
+		}
+	}
+
+	static func receive(
+		_ group: MLS.Slim.Group, _ member: Member, _ sent: Sent,
+		carrier: MLS.Slim.LargeObjectCarrier? = nil
+	) throws -> Received {
+		try receive(group, member, sent.message, carrier: carrier ?? sent.carrier)
+	}
+
+	/// Alice's two-member group with bob joined: both at epoch 1.
+	static func pair(
+		_ suite: MLS.CipherSuite = .init(id: 0x0001), framing: MLS.Slim.Envelope = .clear,
+		groupID: Data = Data("group".utf8),
+		postCommitCheck: MLS.Slim.Group.StateCheck? = nil
+	) throws -> (
+		alice: Member, bob: Member, a: MLS.Slim.Group, b: MLS.Slim.Group
+	) {
+		let alice = try member(suite)
+		let bob = try member(suite, identity: "bob")
+		let sent = try commit(
+			try alice.create(groupID: groupID), alice, proposals: [add(bob)],
+			carrier: bob.carrier, path: false, framing: framing)
+		return (
+			alice, bob, sent.after,
+			try join(bob, sent, at: 1, postCommitCheck: postCommitCheck)
+		)
 	}
 }
