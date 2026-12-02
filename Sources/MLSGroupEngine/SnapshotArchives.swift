@@ -4,6 +4,7 @@ import MLSExtensions
 import MLSKeySchedule
 import MLSSecretTree
 import MLSTreeKEM
+import MLSTreeMath
 import MLSVocabulary
 import SecretBytes
 
@@ -856,7 +857,24 @@ extension MLS.GroupEngine.CoreArchive {
 	/// Throws ``MLS/GroupError/exporterTreeUnavailable`` when the current
 	/// epoch has no Exporter Tree.
 	package init<P>(_ core: MLS.GroupEngine.Core<P>, ratchetTree: Data) throws {
-		fatalError("unimplemented")
+		guard let currentExporterTree = core.exporterTrees[core.context.epoch] else {
+			throw MLS.GroupError.exporterTreeUnavailable
+		}
+		self.init(
+			groupContext: try core.context.mlsEncoded(),
+			ratchetTree: ratchetTree,
+			interimTranscriptHash: core.interimTranscriptHash,
+			epochSecrets: MLS.GroupEngine.EpochSecretsArchive(core.epoch),
+			resumptionPsks: MLS.GroupEngine.resumptionPskArchive(
+				core.resumptionPsks, epoch: core.context.epoch,
+				policy: core.retention),
+			messageSecrets: try MLS.GroupEngine.messageSecretsArchive(
+				core.messageSecrets, epoch: core.context.epoch,
+				policy: core.retention),
+			retention: try MLS.GroupEngine.RetentionArchive(narrowing: core.retention),
+			config: nil,
+			exporterTree: MLS.GroupEngine.SecretTreeStateArchive(
+				exporterTree: currentExporterTree))
 	}
 
 	/// Validates this section (spec/snapshot.md §4.1.1, §4.3) and builds the
@@ -871,7 +889,48 @@ extension MLS.GroupEngine.CoreArchive {
 			memberViews: [MLS.LeafIndex: MLS.GroupEngine.LeafView<P.Slot>]
 		)
 	) throws -> MLS.GroupEngine.Core<P> {
-		fatalError("unimplemented")
+		guard config == nil else {
+			throw MLS.SnapshotError.unexpectedConfig
+		}
+
+		let context = try MLS.GroupContext(mlsEncoded: groupContext)
+		try context.requireEpoch(below: MLS.GroupContext.restoreEpochLimit)
+		guard provider.cipherSuite == context.cipherSuite else {
+			throw MLS.SnapshotError.cipherSuiteMismatch
+		}
+		let nh = provider.hashSize
+		let nk = provider.aeadKeySize
+		let nn = provider.aeadNonceSize
+
+		try MLS.GroupEngine.requireLength(
+			interimTranscriptHash.count, expected: nh, field: "interim_transcript_hash")
+		let epoch = try epochSecrets.restoredSecrets(hashSize: nh)
+
+		let (restoredTree, memberViews) = try tree(ratchetTree)
+
+		let resumptionPsks = try MLS.GroupEngine.restoredResumptionPsks(
+			from: self.resumptionPsks, epoch: context.epoch, retention: retention,
+			hashSize: nh)
+		let messageSecrets = try MLS.GroupEngine.restoredMessageSecrets(
+			from: self.messageSecrets, context: context, contextBytes: groupContext,
+			retention: retention, hashSize: nh, aeadKeySize: nk, aeadNonceSize: nn)
+
+		var core = MLS.GroupEngine.Core<P>(
+			context: context, tree: restoredTree, memberViews: memberViews,
+			interimTranscriptHash: interimTranscriptHash, epoch: epoch,
+			retention: retention.policy, resumptionPsks: resumptionPsks,
+			messageSecrets: messageSecrets)
+
+		// spec/snapshot.md §4.6: rebuild the Exporter Tree from its persisted
+		// frontier, never a root, so consumed-component deletions survive the
+		// round-trip. Absent only in a migration source that predates it; the
+		// group then has none until it advances an epoch.
+		if let exporterTree {
+			core.exporterTrees = [
+				context.epoch: try exporterTree.restoredExporterTree(hashSize: nh)
+			]
+		}
+		return core
 	}
 }
 
@@ -879,7 +938,19 @@ extension MLS.GroupEngine.MembershipArchive {
 	/// The section of `membership` for `currentEpoch`; its own send ratchets
 	/// are omitted when unseeded or tagged for another epoch.
 	package init(_ membership: MLS.Membership, currentEpoch: UInt64) {
-		fatalError("unimplemented")
+		self.init(
+			treeSecretKeys: MLS.GroupEngine.IntegerKeyedMap(
+				Dictionary(
+					uniqueKeysWithValues: membership.secretKeys.map {
+						(
+							UInt64($0.key),
+							SecretField(wrappedValue: $0.value.data)
+						)
+					})),
+			pendingUpdate: MLS.GroupEngine.PendingUpdateEntryArchive.entries(
+				for: membership.pendingUpdate),
+			ownSend: MLS.GroupEngine.OwnSendArchive(
+				seeded: membership.ownSend, currentEpoch: currentEpoch))
 	}
 
 	/// Validates this section against `tree` (spec/snapshot.md §4.1.2): the
@@ -891,6 +962,66 @@ extension MLS.GroupEngine.MembershipArchive {
 		leafKey: UInt64, tree: MLS.TreeKEM.RatchetTree<Slot>, currentEpoch: UInt64,
 		using provider: any MLS.CipherSuiteProvider
 	) throws -> MLS.Membership {
-		fatalError("unimplemented")
+		// `leaf(at:)` computes `2 * index` as a trapping UInt32 multiply, so an
+		// out-of-range key is rejected first (decode never traps).
+		guard leafKey < UInt64(tree.leafCount.value) else {
+			throw MLS.SnapshotError.myLeafIndexBlank(UInt32(clamping: leafKey))
+		}
+		let leafIndex = MLS.LeafIndex(value: UInt32(leafKey))
+		guard tree.leaf(at: leafIndex) != nil else {
+			throw MLS.SnapshotError.myLeafIndexBlank(leafIndex.value)
+		}
+		let nsk = provider.hpkeSecretKeySize
+		let secretKeys = try restoredTreeSecretKeys(
+			myLeafIndex: leafIndex, tree: tree, nsk: nsk)
+		let pendingUpdate = try pendingUpdate.map {
+			try MLS.GroupEngine.PendingUpdateEntryArchive.restoredUpdate(
+				from: $0, leafIndex: leafIndex, currentEpoch: currentEpoch,
+				secretKeySize: nsk)
+		}
+		let ownSend = try MLS.GroupEngine.OwnSendArchive.restoredState(
+			from: ownSend, currentEpoch: currentEpoch, hashSize: provider.hashSize,
+			aeadKeySize: provider.aeadKeySize, aeadNonceSize: provider.aeadNonceSize)
+		return MLS.Membership(
+			leafIndex: leafIndex, secretKeys: secretKeys, pendingUpdate: pendingUpdate,
+			ownSend: ownSend)
+	}
+
+	/// spec/snapshot.md §4.1.2 key 0: node indices lie on the member's own
+	/// direct path (own leaf included) at non-blank nodes, never empty. When
+	/// `nsk` is given each secret is length-checked against it (§3.1).
+	private func restoredTreeSecretKeys<Slot>(
+		myLeafIndex: MLS.LeafIndex, tree: MLS.TreeKEM.RatchetTree<Slot>, nsk: Int?
+	) throws -> [UInt32: MLS.HpkeSecretKey] {
+		guard !treeSecretKeys.entries.isEmpty else {
+			throw MLS.SnapshotError.unexpectedlyEmpty(field: "tree_secret_keys")
+		}
+		let ownLeafNode = 2 * myLeafIndex.value
+		var onDirectPath: Set<UInt32> = [ownLeafNode]
+		for step in MLS.TreeMath.directPath(from: ownLeafNode, leafCount: tree.leafCount) {
+			onDirectPath.insert(step.path)
+		}
+		var secretKeys: [UInt32: MLS.HpkeSecretKey] = [:]
+		for (nodeKey, secret) in treeSecretKeys.entries {
+			guard let node = UInt32(exactly: nodeKey), onDirectPath.contains(node)
+			else {
+				throw MLS.SnapshotError.treeSecretKeyOffDirectPath(
+					node: UInt32(clamping: nodeKey))
+			}
+			let occupied =
+				MLS.TreeMath.isLeaf(node)
+				? tree.leaf(at: MLS.LeafIndex(value: node / 2)) != nil
+				: tree.parent(at: node) != nil
+			guard occupied else {
+				throw MLS.SnapshotError.treeSecretKeyOffDirectPath(node: node)
+			}
+			if let nsk {
+				try MLS.GroupEngine.requireLength(
+					secret.wrappedValue.byteCount, expected: nsk,
+					field: "tree_secret_keys")
+			}
+			secretKeys[node] = try MLS.HpkeSecretKey(secret.wrappedValue)
+		}
+		return secretKeys
 	}
 }
