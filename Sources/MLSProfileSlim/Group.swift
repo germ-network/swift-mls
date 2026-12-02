@@ -330,11 +330,20 @@ extension MLS.Slim {
 
 		/// Adds the HPKE public keys in `carrier` that the current tree
 		/// references and this member does not yet hold. Each key is validated
-		/// once, here. Objects the tree does not reference are ignored.
+		/// once, here. Objects the tree does not reference are ignored. On a throw
+		/// no key is added.
 		public mutating func supply(
 			_ carrier: LargeObjectCarrier, using provider: any MLS.CipherSuiteProvider
 		) throws {
-			fatalError("unimplemented")
+			let slots = treeSlots
+			var supplied = keys
+			for key in carrier.hpkePublicKeys {
+				let ref = try HPKEPublicKeyRef.compute(for: key, using: provider)
+				guard slots.contains(ref), supplied[ref] == nil else { continue }
+				try provider.validateHpkePublicKey(key)
+				supplied[ref] = key
+			}
+			keys = supplied
 		}
 	}
 }

@@ -454,10 +454,15 @@ extension MLS.Slim.Group {
 		return core.tree.parent(at: index)?.encryptionKey
 	}
 
+	/// The key slots of the tree's non-blank nodes.
+	var treeSlots: Set<MLS.Slim.HPKEPublicKeyRef> {
+		Set((0..<core.tree.nodeCount).compactMap { slot(atNode: $0) })
+	}
+
 	/// Drops keys and signatures the current tree no longer references.
 	mutating func pruneStores() throws {
 		let tree = core.tree
-		let slots = Set((0..<tree.nodeCount).compactMap { slot(atNode: $0) })
+		let slots = treeSlots
 		let signatureRefs = Set(
 			try tree.nonBlankLeaves().map {
 				try MLS.Slim.LeafNode(mlsEncoded: $0.record.encoded).signatureRef
