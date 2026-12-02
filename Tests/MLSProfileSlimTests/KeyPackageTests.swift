@@ -23,6 +23,11 @@ struct KeyPackageTests {
 	func nonCanonicalRejected() throws {}
 
 	@Test(
+		"duplicate extension types in OuterKeyPackage are rejected",
+		.disabled("pending implementation"))
+	func outerDuplicateExtensionTypesRejected() throws {}
+
+	@Test(
 		"KeyPackageRef is RefHash(\"MLS 1.0 SlimMLS KeyPackage Reference\", Encode(kp)), known answer",
 		.disabled("pending implementation"), arguments: Fixture.suites)
 	func keyPackageRefKnownAnswer(suite: MLS.CipherSuite) throws {}

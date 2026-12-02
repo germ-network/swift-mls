@@ -27,6 +27,11 @@ struct LeafNodeTests {
 		.disabled("pending implementation"))
 	func proofOnNonKeyPackageLeafRejected() throws {}
 
+	@Test(
+		"a key_package leaf with an absent or truncated proof is rejected",
+		.disabled("pending implementation"))
+	func keyPackageLeafWithoutProofRejected() throws {}
+
 	@Test("duplicate extension types are rejected", .disabled("pending implementation"))
 	func duplicateExtensionTypesRejected() throws {}
 
@@ -49,6 +54,16 @@ struct LeafNodeTests {
 		"the TBS never contains the signature or proof",
 		.disabled("pending implementation"))
 	func toBeSignedExcludesSignatureAndProof() throws {}
+
+	@Test(
+		"a key_package leaf placed in a group encodes no group binding",
+		.disabled("pending implementation"))
+	func keyPackageLeafInGroupHasNoBinding() throws {}
+
+	@Test(
+		"toBeSigned then init(_:signature:proof:) rebuilds the same leaf",
+		.disabled("pending implementation"))
+	func leafRebuildsFromItsTBS() throws {}
 
 	@Test(
 		"an update or commit leaf placed in a KeyPackage is refused",

@@ -20,15 +20,47 @@ extension MLS.Slim {
 		}
 	}
 
-	/// Thrown when a `LeafNode` would carry a Merkle proof that disagrees
-	/// with its source: -01 §5.1's `proof` is present exactly when
-	/// `leaf_node_source = key_package`.
 	public enum LeafNodeError: Error, Sendable, Equatable {
-		case proofRequiresKeyPackageSource
-		case keyPackageSourceRequiresProof
+		/// A Merkle proof given for a leaf whose source is not
+		/// `key_package`, or none given for one whose source is: -01 §5.1's
+		/// `proof` is present exactly when `leaf_node_source = key_package`.
+		case proofDoesNotMatchSource
 		/// A leaf whose source is `update` or `commit` placed in a
 		/// KeyPackage, which belongs to no group.
 		case leafNodeSourceNotKeyPackage
+	}
+
+	/// -01 §5.1 `SlimLeafNodeTBS`: the unsigned part of a ``LeafNode``, plus
+	/// `group_id` and `leaf_index` for `update` and `commit` leaves. It is
+	/// what an `update` or `commit` leaf signs, and the KeyPackage-batch
+	/// Merkle leaf for a `key_package` leaf (-01 §7.1). Built first by a
+	/// sender, which then signs it or puts it in a batch. Encode-only: it is
+	/// never sent.
+	public struct LeafNodeTBS: Equatable, Sendable, MLSEncodable {
+		public let encryptionKeyRef: HPKEPublicKeyRef
+		public let signatureKeyRef: SignaturePublicKeyRef
+		public let credentialRef: CredentialRef
+		public let capabilities: MLS.Capabilities
+		public let source: MLS.LeafNodeSource
+		public let extensions: [MLS.Extension]
+		public let placement: LeafNode.Placement
+
+		/// Throws ``LeafNodeError/leafNodeSourceNotKeyPackage`` for an
+		/// `update` or `commit` source placed in a KeyPackage. A
+		/// `key_package` leaf placed in a group is valid (a member added but
+		/// never updated) and carries no group binding.
+		public init(
+			encryptionKeyRef: HPKEPublicKeyRef, signatureKeyRef: SignaturePublicKeyRef,
+			credentialRef: CredentialRef, capabilities: MLS.Capabilities,
+			source: MLS.LeafNodeSource, extensions: [MLS.Extension],
+			placement: LeafNode.Placement
+		) throws {
+			fatalError("unimplemented")
+		}
+
+		public func encode(to writer: inout MLS.Writer) throws {
+			fatalError("unimplemented")
+		}
 	}
 
 	/// -01 §5.1 `SlimLeafNode`: RFC 9420's `LeafNode` with the encryption
@@ -47,13 +79,12 @@ extension MLS.Slim {
 		/// Present exactly when `source` is `key_package`.
 		public let proof: KeyPackageMerkleProof?
 
-		/// Throws ``LeafNodeError`` unless `proof` is present exactly when
-		/// `source` is `key_package`.
+		/// The leaf `tbs` describes, with its signature reference and, for
+		/// a `key_package` leaf, its batch inclusion proof. Throws
+		/// ``LeafNodeError/proofDoesNotMatchSource`` unless `proof` is
+		/// present exactly when the source is `key_package`.
 		public init(
-			encryptionKeyRef: HPKEPublicKeyRef, signatureKeyRef: SignaturePublicKeyRef,
-			credentialRef: CredentialRef, capabilities: MLS.Capabilities,
-			source: MLS.LeafNodeSource, extensions: [MLS.Extension],
-			signature: SignatureRef, proof: KeyPackageMerkleProof?
+			_ tbs: LeafNodeTBS, signature: SignatureRef, proof: KeyPackageMerkleProof?
 		) throws {
 			fatalError("unimplemented")
 		}
@@ -67,22 +98,8 @@ extension MLS.Slim {
 			case keyPackage
 		}
 
-		/// This leaf's -01 §5.1 `SlimLeafNodeTBS` at `placement`.
+		/// This leaf's ``LeafNodeTBS`` at `placement`.
 		public func toBeSigned(placement: Placement) throws -> LeafNodeTBS {
-			fatalError("unimplemented")
-		}
-	}
-
-	/// -01 §5.1 `SlimLeafNodeTBS`: a ``LeafNode`` without its signature and
-	/// proof, plus `group_id` and `leaf_index` for `update` and `commit`
-	/// leaves. Signed directly for those leaves; for `key_package` leaves it
-	/// is the KeyPackage-batch Merkle leaf (-01 §7.1). Encode-only: it is
-	/// never sent.
-	public struct LeafNodeTBS: Equatable, Sendable, MLSEncodable {
-		public let leafNode: LeafNode
-		public let placement: LeafNode.Placement
-
-		public func encode(to writer: inout MLS.Writer) throws {
 			fatalError("unimplemented")
 		}
 	}

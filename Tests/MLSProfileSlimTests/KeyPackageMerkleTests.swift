@@ -93,6 +93,11 @@ struct KeyPackageMerkleTests {
 	@Test("an empty batch has no root", .disabled("pending implementation"))
 	func emptyBatchRejected() throws {}
 
+	@Test(
+		"proof generation refuses an empty batch or an index outside it",
+		.disabled("pending implementation"))
+	func proofGenerationRejectsBadInput() throws {}
+
 	@Test("a proof with tree_size 0 is rejected", .disabled("pending implementation"))
 	func zeroTreeSizeRejected() throws {}
 

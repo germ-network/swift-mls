@@ -187,7 +187,7 @@ let package = Package(
             name: "MLSProfileSlim",
             dependencies: [
                 "MLSCodec", "MLSCrypto", "MLSFraming", "MLSVocabulary", "MLSExtensions",
-                "MLSTreeKEM",
+                "MLSTreeKEM", "MLSTreeMath",
             ]
         ),
         .target(

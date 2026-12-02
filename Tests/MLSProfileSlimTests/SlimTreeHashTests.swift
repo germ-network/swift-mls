@@ -21,9 +21,14 @@ struct SlimTreeHashTests {
 	func treeHashKnownAnswer(suite: MLS.CipherSuite) throws {}
 
 	@Test(
-		"parent hash over SlimParentHashInput, known answer, and the chain validates",
+		"parent hash over SlimParentHashInput, known answer",
 		.disabled("pending implementation"), arguments: Fixture.suites)
 	func parentHashKnownAnswer(suite: MLS.CipherSuite) throws {}
+
+	@Test(
+		"a slim tree's parent-hash chain validates, and a changed key ref breaks it",
+		.disabled("pending implementation"), arguments: Fixture.suites)
+	func parentHashChainValidates(suite: MLS.CipherSuite) throws {}
 
 	@Test(
 		"swapping a node's key ref changes the tree hash",

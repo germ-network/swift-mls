@@ -23,15 +23,17 @@ extension MLS.Slim {
 	package enum KeyPackageMerkle {
 		/// The Merkle root over `leafHashes`, in batch order.
 		package static func root(
-			leafHashes: [Data], _ provider: any MLS.CipherSuiteProvider
+			leafHashes: [Data], using provider: any MLS.CipherSuiteProvider
 		) throws -> Data {
 			fatalError("unimplemented")
 		}
 
 		/// The inclusion proof for the leaf at `index`, path ordered from the
-		/// leaf level toward the root.
+		/// leaf level toward the root. Throws for an empty batch or an index
+		/// outside it.
 		package static func proof(
-			leafHashes: [Data], index: UInt32, _ provider: any MLS.CipherSuiteProvider
+			leafHashes: [Data], index: UInt32,
+			using provider: any MLS.CipherSuiteProvider
 		) throws -> MLS.Slim.KeyPackageMerkleProof {
 			fatalError("unimplemented")
 		}
@@ -41,9 +43,9 @@ extension MLS.Slim {
 		/// hash is the Merkle root", is the caller's: the root is only known by
 		/// verifying the batch signature over a `KeyPackageBatchTBS` that
 		/// carries it.
-		package static func root(
-			verifying proof: MLS.Slim.KeyPackageMerkleProof, leafHash: Data,
-			_ provider: any MLS.CipherSuiteProvider
+		package static func reconstructedRoot(
+			from proof: MLS.Slim.KeyPackageMerkleProof, leafHash: Data,
+			using provider: any MLS.CipherSuiteProvider
 		) throws -> Data {
 			fatalError("unimplemented")
 		}

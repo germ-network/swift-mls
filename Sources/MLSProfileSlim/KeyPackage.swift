@@ -89,8 +89,9 @@ extension MLS.Slim {
 
 extension MLS.Slim.LeafNodeTBS {
 	/// `HashWithLabel("SlimKeyPackageLeaf", SlimLeafNodeTBS)`, the -01 §7.1
-	/// Merkle leaf hash.
-	package func merkleLeafHash(_ provider: any MLS.CipherSuiteProvider) throws -> Data {
+	/// Merkle leaf hash. Meaningful only for a `key_package` leaf, the only
+	/// kind a batch holds.
+	package func merkleLeafHash(using provider: any MLS.CipherSuiteProvider) throws -> Data {
 		fatalError("unimplemented")
 	}
 }
