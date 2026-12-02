@@ -1,4 +1,7 @@
+import Foundation
 import MLSCodec
+import MLSCrypto
+import MLSExtensions
 
 extension MLS.Slim {
 	/// The home for every draft-robert-mls-slim-01 label and code point this
@@ -17,6 +20,38 @@ extension MLS.Slim {
 			public static let hpkeCiphertext = "MLS 1.0 SlimMLS HPKECiphertext"
 			public static let signature = "MLS 1.0 SlimMLS Signature"
 			public static let keyPackage = "MLS 1.0 SlimMLS KeyPackage Reference"
+		}
+
+		/// -01 §7.1's KeyPackage-batch Merkle hash labels, as given to
+		/// ``hashWithLabel(_:label:value:)`` (which adds the prefix).
+		public enum MerkleLabel {
+			public static let leaf = "SlimKeyPackageLeaf"
+			public static let node = "SlimKeyPackageNode"
+		}
+
+		/// -01 §7.1's batch signature label, for `SignWithLabel` and
+		/// `VerifyWithLabel`.
+		public enum SignatureLabel {
+			public static let keyPackageBatch = "SlimKeyPackageBatchTBS"
+		}
+
+		/// `app_data_dictionary` component ids. -01 §7.2 says only "component
+		/// identifier TBD" and §16 requests none. 0x8001 is the first value of
+		/// draft-ietf-mls-extensions-09 §7.5's private-use range; this
+		/// package's reading, not the draft's.
+		public enum ComponentID {
+			public static let outerKeyPackageHash = MLS.Extensions.ComponentID(0x8001)
+		}
+
+		/// -01 §7.1 uses `HashWithLabel` without defining it. This package
+		/// reads it as RFC 9420 §5.2's RefHash shape with the
+		/// SignWithLabel-style prefix: `Hash(struct { opaque label<V> =
+		/// "MLS 1.0 " + label; opaque value<V>; })`. This package's reading,
+		/// not the draft's.
+		package static func hashWithLabel(
+			_ provider: any MLS.CipherSuiteProvider, label: String, value: Data
+		) throws -> Data {
+			try MLS.refHash(provider, label: "MLS 1.0 " + label, value: value)
 		}
 	}
 }
