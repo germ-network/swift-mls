@@ -47,6 +47,26 @@ extension Fixture {
 			}
 		}
 
+		/// The same keys under another credential.
+		func with(credential: MLS.Credential) -> Signer {
+			Signer(
+				suite: suite, provider: provider, secretKey: secretKey,
+				publicKey: publicKey,
+				credential: credential)
+		}
+
+		private init(
+			suite: MLS.CipherSuite, provider: any MLS.CipherSuiteProvider,
+			secretKey: MLS.SignatureSecretKey, publicKey: MLS.SignaturePublicKey,
+			credential: MLS.Credential
+		) {
+			self.suite = suite
+			self.provider = provider
+			self.secretKey = secretKey
+			self.publicKey = publicKey
+			self.credential = credential
+		}
+
 		var signatureKeyRef: MLS.Slim.SignaturePublicKeyRef {
 			get throws { try .compute(for: publicKey, using: provider) }
 		}
