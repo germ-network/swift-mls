@@ -157,10 +157,12 @@ extension MLS.Slim {
 		/// A custom type the engine neither validates nor applies.
 		case custom(MLS.ProposalType, body: Data)
 
-		/// Resolves `proposal`'s leaf or KeyPackage, if it carries one.
+		/// Resolves `proposal`'s leaf or KeyPackage, if it carries one; a
+		/// custom proposal is classified by `classifier` first.
 		package init(
 			resolving proposal: Proposal, from resolver: LargeObjectResolver,
 			using provider: any MLS.CipherSuiteProvider,
+			classifier: CustomProposalClassifier = .opaque,
 			authentication: LeafAuthentication = .standard
 		) throws {
 			switch proposal {
@@ -181,6 +183,11 @@ extension MLS.Slim {
 			case .groupContextExtensions(let extensions):
 				self = .groupContextExtensions(extensions)
 			case .appDataUpdate(let update): self = .appDataUpdate(update)
+			case .custom(let type, let body):
+				try self.init(
+					resolvingCustom: type, body: body, from: resolver,
+					using: provider,
+					classifier: classifier, authentication: authentication)
 			}
 		}
 

@@ -16,6 +16,14 @@ extension MLS.Slim {
 		/// `WelcomeGroupInfo`.
 		case encrypted
 
+		/// The slim wire format a message in this envelope is framed as.
+		package var wireFormat: MLS.WireFormat {
+			switch self {
+			case .clear: Draft01.WireFormat.publicMessage
+			case .encrypted: Draft01.WireFormat.privateMessage
+			}
+		}
+
 		/// The only `SignatureOrRef` variant this envelope admits.
 		public var requiredSignatureType: SignatureOrRefType {
 			switch self {
@@ -47,5 +55,10 @@ extension MLS.Slim {
 		/// An RFC 9420 GroupInfo extension that -01 §13/§14 replace
 		/// (`ratchet_tree`, `external_pub`).
 		case replacedRFC9420Extension(MLS.ExtensionType)
+		/// A group without the `slim_mls` GroupContext extension (-01 §12), a
+		/// GroupContextExtensions proposal that drops it, or a leaf that does
+		/// not list it in its capabilities. Only the first is -01's rule; the
+		/// rest are this package's reading, not the draft's.
+		case slimMLSExtensionRequired
 	}
 }

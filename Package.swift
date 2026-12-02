@@ -80,7 +80,8 @@ let package = Package(
             // Capabilities, the proposal bodies draft-robert-mls-slim-01 leaves
             // as they are), the shared WireError and GroupError, and the
             // per-group state value types (Membership, EpochSecrets,
-            // RetentionPolicy). No library product: each profile re-exports
+            // RetentionPolicy), and the commit inputs and outcomes both
+            // profiles share (CommitRandomness, CommitEffects, CommitRejection). No library product: each profile re-exports
             // what it uses under its own namespace via typealias. Depends on
             // no profile and no group engine.
             name: "MLSVocabulary",
@@ -188,7 +189,8 @@ let package = Package(
             name: "MLSProfileSlim",
             dependencies: [
                 "MLSCodec", "MLSCrypto", "MLSFraming", "MLSVocabulary", "MLSExtensions",
-                "MLSTreeKEM", "MLSTreeMath", "MLSGroupEngine",
+                "MLSTreeKEM", "MLSTreeMath", "MLSGroupEngine", "MLSKeySchedule",
+                .product(name: "SecretBytes", package: "swift-secret-bytes"),
             ]
         ),
         .target(
@@ -316,6 +318,8 @@ let package = Package(
             dependencies: [
                 "MLSProfileSlim", "MLSCodec", "MLSCrypto", "MLSFraming", "MLSVocabulary",
                 "MLSExtensions", "MLSTreeKEM", "MLSTreeMath", "MLSGroupEngine",
+                "MLSKeySchedule",
+                .product(name: "SecretBytes", package: "swift-secret-bytes"),
             ]
         ),
         .testTarget(

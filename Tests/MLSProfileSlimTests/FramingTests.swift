@@ -306,16 +306,6 @@ struct FramingTests {
 		}
 	}
 
-	@Test("an unknown or custom proposal type is rejected")
-	func unknownProposalTypeRejected() throws {
-		for raw: UInt16 in [0x0000, 0x0009, 0xF001, 0xFD07, 0xFD09] {
-			let bytes = Data([UInt8(raw >> 8), UInt8(raw & 0xFF), 0x00])
-			#expect(throws: MLS.WireError.unknownProposalType(raw)) {
-				_ = try Slim.Proposal(mlsEncoded: bytes)
-			}
-		}
-	}
-
 	@Test(
 		"a ProposalOrRef round-trips as a proposal and as a reference; an unknown tag is rejected"
 	)

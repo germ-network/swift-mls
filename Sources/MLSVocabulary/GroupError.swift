@@ -79,8 +79,7 @@ extension MLS {
 		/// The commit's `group_id`, or a resumption PSK's `psk_group_id`,
 		/// names a different group.
 		case wrongGroup
-		/// A `PublicMessage` that isn't a commit was handed to commit
-		/// processing.
+		/// A message that isn't a commit was handed to commit processing.
 		case notACommit
 		/// `Group.verifying(proposal:)` was given a message whose framed content
 		/// isn't a proposal (also `ProposalStore.insert`'s defensive guard,
@@ -324,6 +323,9 @@ extension MLS {
 		/// silently strand the device unable to derive its own future secrets
 		/// once the leaf lands. A supplied `leafSecret` that fails its own
 		/// checks throws `migratedUpdateSecretMismatch` instead of this.
+		/// Also thrown when an Update is proposed without a retained secret
+		/// key for its new leaf, for example a hand-built Update handed to a
+		/// generic proposing entry instead of the profile's Update entry.
 		case migratedUpdateHasNoPendingSecret
 		/// `@_spi(Migration) Group.insertMigratedOwnUpdate`: sealing a probe to
 		/// a public key and opening it with the secret claimed to pair with it
