@@ -44,7 +44,30 @@ extension MLS.GroupEngine {
 		authenticatedData: Data,
 		body: Data, paddingLength: Int
 	) throws -> PrivateEnvelope {
-		fatalError("unimplemented")
+		let paddedBody = MLS.Framing.padded(body, toLength: body.count + paddingLength)
+		let guardedNonce = senderData.reuseGuard.applied(to: nonce)
+
+		let aad = MLS.Framing.PrivateContentAAD(
+			groupID: groupID, epoch: epoch, contentType: contentType,
+			authenticatedData: authenticatedData)
+		var aadWriter = MLS.Writer()
+		try aad.encode(to: &aadWriter)
+		let ciphertext = try provider.aeadSeal(
+			key: key, nonce: guardedNonce, aad: Data(aadWriter.bytes),
+			plaintext: paddedBody)
+
+		let senderDataAAD = MLS.Framing.SenderDataAAD(
+			groupID: groupID, epoch: epoch, contentType: contentType)
+		let (senderDataKey, senderDataNonce) = try MLS.Framing.senderDataKeyNonce(
+			provider, secret: senderDataSecret, ciphertextSample: ciphertext)
+		let encryptedSenderData = try MLS.Framing.sealSenderData(
+			provider, key: senderDataKey, nonce: senderDataNonce,
+			senderData: senderData, aad: senderDataAAD)
+
+		return PrivateEnvelope(
+			groupID: groupID, epoch: epoch, contentType: contentType,
+			authenticatedData: authenticatedData,
+			encryptedSenderData: encryptedSenderData, ciphertext: ciphertext)
 	}
 
 	/// Opens only the sender data. A stateful caller must not consume a
@@ -55,7 +78,14 @@ extension MLS.GroupEngine {
 		_ envelope: PrivateEnvelope,
 		senderDataSecret: some ContiguousBytes
 	) throws -> MLS.Framing.SenderData {
-		fatalError("unimplemented")
+		let senderDataAAD = MLS.Framing.SenderDataAAD(
+			groupID: envelope.groupID, epoch: envelope.epoch,
+			contentType: envelope.contentType)
+		let (senderDataKey, senderDataNonce) = try MLS.Framing.senderDataKeyNonce(
+			provider, secret: senderDataSecret, ciphertextSample: envelope.ciphertext)
+		return try MLS.Framing.openSenderData(
+			provider, key: senderDataKey, nonce: senderDataNonce,
+			ciphertext: envelope.encryptedSenderData, aad: senderDataAAD)
 	}
 
 	/// AEAD-opens the content under (`key`, `nonce` with the sender's reuse
@@ -67,7 +97,18 @@ extension MLS.GroupEngine {
 		key: Data, nonce: Data,
 		decode: (inout MLS.Reader) throws -> Body
 	) throws -> Body {
-		fatalError("unimplemented")
+		let guardedNonce = senderData.reuseGuard.applied(to: nonce)
+
+		let aad = MLS.Framing.PrivateContentAAD(
+			groupID: envelope.groupID, epoch: envelope.epoch,
+			contentType: envelope.contentType,
+			authenticatedData: envelope.authenticatedData)
+		var aadWriter = MLS.Writer()
+		try aad.encode(to: &aadWriter)
+		let plaintext = try provider.aeadOpen(
+			key: key, nonce: guardedNonce, aad: Data(aadWriter.bytes),
+			ciphertext: envelope.ciphertext)
+		return try decodePadded(plaintext, decode)
 	}
 
 	/// Decodes `body` from `plaintext`, then requires every remaining byte to
@@ -75,7 +116,13 @@ extension MLS.GroupEngine {
 	package static func decodePadded<Body>(
 		_ plaintext: Data, _ body: (inout MLS.Reader) throws -> Body
 	) throws -> Body {
-		fatalError("unimplemented")
+		var reader = MLS.Reader(plaintext)
+		let value = try body(&reader)
+		guard try reader.readBytes(reader.bytesRemaining).allSatisfy({ $0 == 0 })
+		else {
+			throw MLS.FramingError.paddingNotZero
+		}
+		return value
 	}
 }
 
