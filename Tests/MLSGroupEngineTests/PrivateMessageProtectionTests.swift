@@ -120,41 +120,276 @@ import Testing
 /// Receive-side ratchet consumption and the shared private-receive order on
 /// `Core`, over a profile that is not RFC 9420.
 @Suite struct PrivateReceiveOrderTests {
+	private typealias Core = MLS.GroupEngine.Core<SyntheticProjection>
+	private typealias ChainKey = MLS.GroupEngine.MessageSecrets.ChainKey
+
+	private static let provider = SwiftCryptoProvider().cipherSuiteProvider(
+		for: .curve25519Aes128)!
+	private static let senderDataSecret = Data(repeating: 0x33, count: 32)
+	private static let body = Data("a signed body".utf8)
+	private static let guardBytes = MLS.Framing.ReuseGuard(Data(repeating: 0, count: 4))
+	private static let remote = MLS.LeafIndex(value: 1)
+	private static let local = MLS.LeafIndex(value: 0)
+
+	private static func context(epoch: UInt64) -> MLS.GroupContext {
+		MLS.GroupContext(
+			version: .mls10, cipherSuite: .curve25519Aes128, groupID: syntheticGroupID,
+			epoch: epoch, treeHash: Data([0xAA]), confirmedTranscriptHash: Data([0xBB]),
+			extensions: [])
+	}
+
+	/// Every party built from the same inputs shares epoch secrets, so one
+	/// party's `seal` is another's `openPrivate`.
+	private static func core(
+		leaves: [SyntheticLeaf?]? = nil, epochs: [UInt64] = [1],
+		retention: MLS.RetentionPolicy = MLS.RetentionPolicy()
+	) throws -> Core {
+		let tree = try syntheticTree(
+			leaves ?? [syntheticLeaf("a", at: 0), syntheticLeaf("b", at: 1)])
+		var core = Core(
+			context: context(epoch: epochs[0]), tree: tree,
+			interimTranscriptHash: Data([0xCC]),
+			epoch: MLS.EpochSecrets(
+				restoringInitSecret: try SecretBytes(
+					bytes: Data(repeating: 0x01, count: 32)),
+				exporterSecret: try SecretBytes(
+					bytes: Data(repeating: 0x02, count: 32)),
+				epochAuthenticator: Data(repeating: 0x03, count: 32),
+				membershipKey: try SecretBytes(
+					bytes: Data(repeating: 0x04, count: 32))),
+			retention: retention, resumptionPsks: [:], messageSecrets: [:],
+			exporterTrees: [:])
+		for epoch in epochs {
+			try core.installMessageSecrets(
+				context: context(epoch: epoch), senderDataSecret: senderDataSecret,
+				encryptionSecret: Data(repeating: UInt8(epoch) &+ 0x40, count: 32),
+				applicationExportSecret: Data(repeating: 0x77, count: 32),
+				tree: tree)
+		}
+		return core
+	}
+
+	private static func membership(_ leaf: MLS.LeafIndex) -> MLS.Membership {
+		MLS.Membership(leafIndex: leaf, secretKeys: [:])
+	}
+
+	/// `count` consecutive messages from `leaf`, sealed by a sender that shares
+	/// this group's secrets.
+	private static func messages(
+		from leaf: MLS.LeafIndex, count: Int, leaves: [SyntheticLeaf?]? = nil,
+		contentType: MLS.ContentType = .application
+	) throws -> [MLS.GroupEngine.PrivateEnvelope] {
+		var sender = try core(leaves: leaves)
+		var member = membership(leaf)
+		return try (0..<count).map { _ in
+			try sender.seal(
+				body, as: &member, epoch: 1, contentType: contentType,
+				authenticatedData: Data(),
+				reuseGuard: Self.guardBytes,
+				paddingLength: 0, provider)
+		}
+	}
+
+	/// Sender data naming (`leaf`, `generation`) sealed under the group's real
+	/// sender-data secret, over a ciphertext that was not made with the real key.
+	private static func forged(
+		leaf: MLS.LeafIndex, generation: UInt32
+	) throws -> MLS.GroupEngine.PrivateEnvelope {
+		try MLS.GroupEngine.sealEnvelope(
+			provider, key: Data(repeating: 0xEE, count: 16),
+			nonce: Data(repeating: 0xEE, count: 12),
+			senderData: MLS.Framing.SenderData(
+				leafIndex: leaf, generation: generation,
+				reuseGuard: Self.guardBytes),
+			senderDataSecret: senderDataSecret, groupID: syntheticGroupID, epoch: 1,
+			contentType: .application, authenticatedData: Data(), body: body,
+			paddingLength: 0)
+	}
+
+	private static func open(
+		_ receiver: inout Core, _ envelope: MLS.GroupEngine.PrivateEnvelope,
+		excluding localLeaves: [MLS.LeafIndex] = [local]
+	) throws -> Core.OpenedPrivate<Data> {
+		try receiver.openPrivate(envelope, excluding: localLeaves, provider) {
+			try Data($0.readBytes(body.count))
+		}
+	}
+
+	private static func chain(
+		_ core: Core, leaf: MLS.LeafIndex, isHandshake: Bool = false
+	) -> MLS.KeySchedule.RatchetChain? {
+		core.messageSecrets[1]?.chains[ChainKey(leaf: leaf, isHandshake: isHandshake)]
+	}
+
+	private static func derive(
+		_ core: inout Core, generation: UInt32, leaf: MLS.LeafIndex = remote
+	) throws -> Core.PendingConsumption {
+		try core.deriveMessageKey(
+			epoch: 1, leaf: leaf, generation: generation, isHandshake: false, provider
+		).pending
+	}
+
 	/// Forged sender data over garbage ciphertext fails at the content AEAD
 	/// and consumes nothing: the real message at that generation still opens.
-	@Test(.disabled("contract skeleton"))
-	func forgedSenderDataConsumesNothing() throws {}
+	@Test func forgedSenderDataConsumesNothing() throws {
+		let real = try Self.messages(from: Self.remote, count: 1)[0]
+		var receiver = try Self.core()
+		#expect(throws: (any Error).self) {
+			try Self.open(&receiver, try Self.forged(leaf: Self.remote, generation: 0))
+		}
+		#expect(Self.chain(receiver, leaf: Self.remote)?.headGeneration == 0)
+
+		let opened = try Self.open(&receiver, real)
+		#expect(opened.body == Self.body)
+		#expect(opened.senderData.leafIndex == Self.remote)
+		receiver.commitConsumption(opened.pending)
+		#expect(Self.chain(receiver, leaf: Self.remote)?.headGeneration == 1)
+	}
 
 	/// A message naming a local leaf throws `cannotDecryptOwnMessage`, and
 	/// neither ratchet chain for that leaf exists afterwards.
-	@Test(.disabled("contract skeleton"))
-	func ownLeafRefusedBeforeDerivation() throws {}
+	@Test func ownLeafRefusedBeforeDerivation() throws {
+		let message = try Self.messages(from: Self.remote, count: 1)[0]
+		var receiver = try Self.core()
+		#expect(throws: MLS.GroupError.cannotDecryptOwnMessage) {
+			try Self.open(&receiver, message, excluding: [Self.local, Self.remote])
+		}
+		#expect(Self.chain(receiver, leaf: Self.remote) == nil)
+		#expect(Self.chain(receiver, leaf: Self.remote, isHandshake: true) == nil)
+	}
 
 	/// A sender leaf blank in the message's epoch throws `blankSenderLeaf`,
 	/// and neither ratchet chain for that leaf exists afterwards.
-	@Test(.disabled("contract skeleton"))
-	func blankSenderLeafRefusedBeforeDerivation() throws {}
+	@Test func blankSenderLeafRefusedBeforeDerivation() throws {
+		let leaves = [syntheticLeaf("a", at: 0), nil, syntheticLeaf("c", at: 2)]
+		let message = try Self.messages(from: Self.remote, count: 1, leaves: leaves)[0]
+		var receiver = try Self.core(leaves: leaves)
+		#expect(throws: MLS.GroupError.blankSenderLeaf) {
+			try Self.open(&receiver, message)
+		}
+		#expect(Self.chain(receiver, leaf: Self.remote) == nil)
+		#expect(Self.chain(receiver, leaf: Self.remote, isHandshake: true) == nil)
+	}
 
 	/// A generation more than `maxForwardJump` past the head is refused.
-	@Test(.disabled("contract skeleton"))
-	func generationJumpBounded() throws {}
+	@Test func generationJumpBounded() throws {
+		var receiver = try Self.core(
+			retention: MLS.RetentionPolicy(
+				maxForwardJump: 4, maxSkippedKeysPerSender: 100))
+		#expect(
+			throws: MLS.GroupError.generationJumpTooLarge(requested: 5, head: 0)
+		) {
+			try Self.derive(&receiver, generation: 5)
+		}
+		#expect(Self.chain(receiver, leaf: Self.remote)?.headGeneration == 0)
+		_ = try Self.derive(&receiver, generation: 4)
+	}
 
 	/// Skipping more than `maxSkippedKeysPerSender` generations is refused.
-	@Test(.disabled("contract skeleton"))
-	func skippedKeyCapEnforced() throws {}
+	@Test func skippedKeyCapEnforced() throws {
+		var receiver = try Self.core(
+			retention: MLS.RetentionPolicy(
+				maxForwardJump: 10, maxSkippedKeysPerSender: 3))
+		#expect(throws: MLS.GroupError.tooManySkippedKeys(leaf: Self.remote)) {
+			try Self.derive(&receiver, generation: 4)
+		}
+		_ = try Self.derive(&receiver, generation: 3)
+	}
 
 	/// A generation already consumed, from the head or the skipped cache,
 	/// is refused as `generationAlreadyConsumed`.
-	@Test(.disabled("contract skeleton"))
-	func consumedGenerationRejected() throws {}
+	@Test func consumedGenerationRejected() throws {
+		var receiver = try Self.core()
+		receiver.commitConsumption(try Self.derive(&receiver, generation: 2))
+		#expect(throws: MLS.GroupError.generationAlreadyConsumed(generation: 2)) {
+			try Self.derive(&receiver, generation: 2)
+		}
+
+		receiver.commitConsumption(try Self.derive(&receiver, generation: 0))
+		#expect(throws: MLS.GroupError.generationAlreadyConsumed(generation: 0)) {
+			try Self.derive(&receiver, generation: 0)
+		}
+		_ = try Self.derive(&receiver, generation: 1)
+	}
 
 	/// The first own send seeds both own ratchets from one leaf secret, and a
 	/// send in a new epoch starts from a fresh, unseeded state.
-	@Test(.disabled("contract skeleton"))
-	func ownSendSeedsBothChainsAndResetsAcrossEpoch() throws {}
+	@Test func ownSendSeedsBothChainsAndResetsAcrossEpoch() throws {
+		var core = try Self.core(epochs: [1, 2])
+		var member = Self.membership(Self.local)
+		func send(_ type: MLS.ContentType, epoch: UInt64) throws -> UInt32 {
+			let envelope = try core.seal(
+				Self.body, as: &member, epoch: epoch, contentType: type,
+				authenticatedData: Data(),
+				reuseGuard: Self.guardBytes,
+				paddingLength: 0, Self.provider)
+			return try MLS.GroupEngine.openSenderData(
+				Self.provider, envelope, senderDataSecret: Self.senderDataSecret
+			).generation
+		}
+
+		#expect(try send(.application, epoch: 1) == 0)
+		#expect(member.ownSend.epoch == 1)
+		#expect(member.ownSend.applicationChain?.headGeneration == 1)
+		#expect(member.ownSend.handshakeChain?.headGeneration == 0)
+
+		#expect(try send(.application, epoch: 1) == 1)
+		#expect(try send(.proposal, epoch: 1) == 0)
+		#expect(member.ownSend.applicationChain?.headGeneration == 2)
+		#expect(member.ownSend.handshakeChain?.headGeneration == 1)
+
+		#expect(try send(.application, epoch: 2) == 0)
+		#expect(member.ownSend.epoch == 2)
+		#expect(member.ownSend.applicationChain?.headGeneration == 1)
+		#expect(member.ownSend.handshakeChain?.headGeneration == 0)
+	}
 
 	/// After a real open has bootstrapped a sender's chain, a failed content
 	/// AEAD leaves its head generation and skipped keys unchanged.
-	@Test(.disabled("contract skeleton"))
-	func failedOpenLeavesRatchetUntouched() throws {}
+	@Test func failedOpenLeavesRatchetUntouched() throws {
+		let real = try Self.messages(from: Self.remote, count: 4)
+		var receiver = try Self.core()
+		receiver.commitConsumption(try Self.open(&receiver, real[0]).pending)
+		receiver.commitConsumption(try Self.open(&receiver, real[3]).pending)
+		let before = try #require(Self.chain(receiver, leaf: Self.remote))
+		#expect(before.headGeneration == 4)
+		#expect(Set(before.skipped.keys) == [1, 2])
+
+		for generation: UInt32 in [1, 5] {
+			#expect(throws: (any Error).self) {
+				try Self.open(
+					&receiver,
+					try Self.forged(leaf: Self.remote, generation: generation))
+			}
+			let after = try #require(Self.chain(receiver, leaf: Self.remote))
+			#expect(after.headGeneration == 4)
+			#expect(Set(after.skipped.keys) == [1, 2])
+		}
+		#expect(try Self.open(&receiver, real[1]).body == Self.body)
+	}
+
+	/// A send whose next generation would be the last representable one is
+	/// refused rather than wrapping the ratchet.
+	@Test func sendGenerationExhausted() throws {
+		var core = try Self.core()
+		var member = Self.membership(Self.local)
+		member.ownSend = MLS.Membership.OwnSendState(epoch: 1)
+		member.ownSend.applicationChain = MLS.KeySchedule.RatchetChain(
+			headGeneration: .max, headSecret: nil)
+		#expect(throws: MLS.GroupError.sendGenerationExhausted) {
+			try core.seal(
+				Self.body, as: &member, epoch: 1, contentType: .application,
+				authenticatedData: Data(), reuseGuard: Self.guardBytes,
+				paddingLength: 0, Self.provider)
+		}
+	}
+
+	/// A message for another group is refused before anything is opened.
+	@Test func foreignGroupRefused() throws {
+		var message = try Self.messages(from: Self.remote, count: 1)[0]
+		message.groupID = Data("other".utf8)
+		var receiver = try Self.core()
+		#expect(throws: MLS.GroupError.wrongGroup) { try Self.open(&receiver, message) }
+		#expect(Self.chain(receiver, leaf: Self.remote) == nil)
+	}
 }
