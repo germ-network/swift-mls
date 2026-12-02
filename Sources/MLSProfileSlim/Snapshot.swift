@@ -50,7 +50,7 @@ extension MLS.Slim.Group {
 	/// ``treeObjects()`` in the one order and multiplicity an archive holds:
 	/// each list deduplicated and sorted bytewise by each object's TLS
 	/// encoding, with no HPKE ciphertexts. Equal state gives equal bytes.
-	package func canonicalTreeObjects() throws -> MLS.Slim.LargeObjectCarrier {
+	func canonicalTreeObjects() throws -> MLS.Slim.LargeObjectCarrier {
 		let objects = treeObjects()
 		return MLS.Slim.LargeObjectCarrier(
 			hpkePublicKeys: try Self.canonical(objects.hpkePublicKeys),

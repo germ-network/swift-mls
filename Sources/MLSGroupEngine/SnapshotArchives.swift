@@ -884,7 +884,7 @@ extension MLS.GroupEngine.CoreArchive {
 	/// the length checks and the suite match, never a cryptographic operation.
 	package func restoredCore<P>(
 		using provider: any MLS.CipherSuiteProvider,
-		tree: (Data) throws -> (
+		tree: (_ ratchetTree: Data) throws -> (
 			tree: MLS.TreeKEM.RatchetTree<P.Slot>,
 			memberViews: [MLS.LeafIndex: MLS.GroupEngine.LeafView<P.Slot>]
 		)

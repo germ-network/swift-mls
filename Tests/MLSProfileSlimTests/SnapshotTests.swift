@@ -473,6 +473,21 @@ import Testing
 		#expect(opened.sender == MLS.LeafIndex(value: 0))
 	}
 
+	/// A restored group authenticates leaves with the policy restore was
+	/// given, not the standard one.
+	@Test func restoredGroupKeepsLeafAuthentication() throws {
+		struct Marker: Error {}
+		let (alice, bob, a, b) = try Fixture.pair()
+		let rejecting = Slim.LeafAuthentication { _, _, _ in throw Marker() }
+		let restored = try Slim.Group.restore(
+			from: try b.archive(), bob.provider, leafAuthentication: rejecting,
+			classifier: .opaque, postCommitCheck: nil)
+		let sent = try Fixture.commit(a, alice)
+		guard case .rejected(let error) = try Fixture.receive(restored, bob, sent).result
+		else { throw Fixture.Failure("commit accepted") }
+		#expect(error is Marker)
+	}
+
 	// MARK: Rejection
 
 	/// An RFC 9420 archive is an unsupported format to Slim restore.
