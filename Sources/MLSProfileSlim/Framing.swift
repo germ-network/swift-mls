@@ -155,6 +155,7 @@ extension MLS.Slim {
 			contentType: MLS.ContentType, in envelope: Envelope,
 			to writer: inout MLS.Writer
 		) throws {
+			try Self.requireKnown(contentType)
 			guard signature.signatureType == envelope.signatureType else {
 				throw WireRuleError.wrongSignatureType(
 					required: envelope.signatureType)
@@ -172,6 +173,7 @@ extension MLS.Slim {
 			contentType: MLS.ContentType, in envelope: Envelope,
 			from reader: inout MLS.Reader
 		) throws -> Self {
+			try Self.requireKnown(contentType)
 			guard let signature = try reader.decodeOptional(SignatureOrRef.self) else {
 				if contentType == .commit {
 					throw WireRuleError.singleSignatureCommit
@@ -186,6 +188,12 @@ extension MLS.Slim {
 				contentType == .commit
 				? try MLS.ConfirmationTag(from: &reader) : nil
 			return Self(signature: signature, confirmationTag: confirmationTag)
+		}
+
+		private static func requireKnown(_ contentType: MLS.ContentType) throws {
+			guard [.application, .proposal, .commit].contains(contentType) else {
+				throw MLS.WireError.unknownContentType(contentType)
+			}
 		}
 	}
 

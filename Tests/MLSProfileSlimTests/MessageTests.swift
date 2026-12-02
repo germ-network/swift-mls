@@ -11,43 +11,10 @@ import Testing
 struct MessageTests {
 	typealias Slim = MLS.Slim
 
-	private static func makeGroupInfo(signature: Slim.SignatureOrRef) -> Slim.GroupInfo {
-		Slim.GroupInfo(
-			groupContext: MLS.GroupContext(
-				version: .mls10,
-				cipherSuite: .init(id: 0x0001),
-				groupID: Data([0xAA]),
-				epoch: 1,
-				treeHash: Data([0x11, 0x22]),
-				confirmedTranscriptHash: Data([0x33, 0x44]),
-				extensions: [Slim.slimMLSExtension]),
-			extensions: [],
-			confirmationTag: MLS.ConfirmationTag(Data([0x55, 0x66])),
-			signer: MLS.LeafIndex(value: 0),
-			signature: signature)
-	}
-
-	private static let clearGroupInfo = makeGroupInfo(
-		signature: .signatureRef(Slim.SignatureRef(Data([0x77, 0x88]))))
-
-	private static let inlineGroupInfo = makeGroupInfo(
-		signature: .signature(Slim.Signature(Data([0x99, 0xAA]))))
-
-	private static let clearGroupInfoBytes = Data([
-		0x00, 0x01, 0x00, 0x01, 0x01, 0xAA,
-		0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
-		0x02, 0x11, 0x22, 0x02, 0x33, 0x44,
-		0x03, 0x00, 0x0C, 0x00,
-		0x00,
-		0x02, 0x55, 0x66,
-		0x00, 0x00, 0x00, 0x00,
-		0x02, 0x02, 0x77, 0x88,
-	])
-
 	@Test("a message starts with mls10 then the slim wire format")
 	func headerKnownAnswer() throws {
-		let giMsg = Slim.Message.groupInfo(Self.clearGroupInfo)
-		let expectedGI = Data([0x00, 0x01, 0x00, 0x09]) + Self.clearGroupInfoBytes
+		let giMsg = Slim.Message.groupInfo(Fixture.clearGroupInfo)
+		let expectedGI = Data([0x00, 0x01, 0x00, 0x09]) + Fixture.clearGroupInfoBytes
 		#expect(try giMsg.mlsEncoded() == expectedGI)
 		#expect(try Slim.Message(mlsEncoded: expectedGI) == giMsg)
 
@@ -80,7 +47,7 @@ struct MessageTests {
 					encryptedGroupSecrets: MLS.HpkeCiphertext(
 						kemOutput: Data([0x11]), ciphertext: Data([0x22])))
 			],
-			groupInfo: .plaintext(Self.clearGroupInfo))
+			groupInfo: .plaintext(Fixture.clearGroupInfo))
 		let publicMsg = Slim.PublicMessage(
 			content: Slim.FramedContent(
 				groupID: Data([0xAA]), epoch: 1,
@@ -99,7 +66,7 @@ struct MessageTests {
 
 		let cases: [(Slim.Message, MLS.WireFormat)] = [
 			(.welcome(welcome), Slim.Draft01.WireFormat.welcome),
-			(.groupInfo(Self.clearGroupInfo), Slim.Draft01.WireFormat.groupInfo),
+			(.groupInfo(Fixture.clearGroupInfo), Slim.Draft01.WireFormat.groupInfo),
 			(.publicMessage(publicMsg), Slim.Draft01.WireFormat.publicMessage),
 			(.privateMessage(privateMsg), Slim.Draft01.WireFormat.privateMessage),
 		]
@@ -116,29 +83,7 @@ struct MessageTests {
 	func keyPackageWireFormatRoundTrips(suite: MLS.CipherSuite) throws {
 		let provider = try Fixture.provider(suite)
 		let nh = try provider.hash(Data()).count
-		let caps = MLS.Capabilities(
-			versions: [.mls10], cipherSuites: [suite],
-			extensions: [], proposals: [], credentials: [.init(.basic)])
-		let tbs = try Slim.LeafNodeTBS(
-			encryptionKeyRef: Slim.HPKEPublicKeyRef(Data(repeating: 0x11, count: nh)),
-			signatureKeyRef: Slim.SignaturePublicKeyRef(
-				Data(repeating: 0x22, count: nh)),
-			credentialRef: Slim.CredentialRef(Data(repeating: 0x33, count: nh)),
-			capabilities: caps,
-			source: .keyPackage(MLS.Lifetime(notBefore: 10, notAfter: 20)),
-			extensions: [],
-			placement: .keyPackage)
-		let leaf = try Slim.LeafNode(
-			tbs: tbs,
-			signatureRef: Slim.SignatureRef(Data(repeating: 0x44, count: nh)),
-			proof: Slim.KeyPackageMerkleProof(leafIndex: 0, treeSize: 1, path: []))
-		let kp = Slim.KeyPackage(
-			outerKeyPackage: Slim.OuterKeyPackage(
-				version: .mls10,
-				cipherSuite: suite,
-				initKeyRef: Slim.HPKEPublicKeyRef(Data(repeating: 0xAA, count: nh)),
-				extensions: []),
-			leafNode: leaf)
+		let kp = try Fixture.keyPackage(suite: suite, nh: nh)
 		let msg = Slim.Message.keyPackage(kp)
 		#expect(msg.wireFormat == Slim.Draft01.WireFormat.keyPackage)
 		let bytes = try msg.mlsEncoded()
@@ -196,7 +141,7 @@ struct MessageTests {
 
 	@Test("a standalone GroupInfo with an inline signature is rejected")
 	func standaloneGroupInfoRejectsInlineSignature() throws {
-		let bad = Slim.Message.groupInfo(Self.inlineGroupInfo)
+		let bad = Slim.Message.groupInfo(Fixture.inlineGroupInfo)
 		#expect(throws: Slim.WireRuleError.wrongSignatureType(required: .signatureRef)) {
 			_ = try bad.mlsEncoded()
 		}
@@ -204,7 +149,7 @@ struct MessageTests {
 		var writer = MLS.Writer()
 		try writer.encode(MLS.ProtocolVersion.mls10)
 		try writer.encode(Slim.Draft01.WireFormat.groupInfo)
-		try Self.inlineGroupInfo.encode(in: .encrypted, to: &writer)
+		try Fixture.inlineGroupInfo.encode(in: .encrypted, to: &writer)
 		#expect(throws: Slim.WireRuleError.wrongSignatureType(required: .signatureRef)) {
 			_ = try Slim.Message(mlsEncoded: writer.data)
 		}

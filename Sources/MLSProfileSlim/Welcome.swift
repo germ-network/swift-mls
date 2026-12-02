@@ -19,7 +19,7 @@ extension MLS.Slim {
 	/// The `select` arms of -01 §8.2's `SlimEncryptedGroupSecrets`.
 	public enum Recipient: Hashable, Sendable {
 		case keyPackageRef(KeyPackageRef)
-		/// -01 §8.2: valid only with a plaintext `WelcomeGroupInfo`.
+		/// -01 §8.2: rejected beside an encrypted `WelcomeGroupInfo`.
 		case leafNodeIndex(MLS.LeafIndex)
 
 		public var recipientType: RecipientIdentifierType {

@@ -12,10 +12,6 @@ import Testing
 struct ExtensionsTests {
 	typealias Slim = MLS.Slim
 
-	private static func varintPrefix(_ count: Int) -> [UInt8] {
-		count < 0x40 ? [UInt8(count)] : [0x40 | UInt8(count >> 8), UInt8(count & 0xFF)]
-	}
-
 	@Test("the slim_mls extension is type 0x000C with an empty body")
 	func slimMLSExtensionHasEmptyBody() throws {
 		#expect(Slim.slimMLSExtension.type == Slim.Draft01.ExtensionType.slimMLS)
@@ -32,7 +28,7 @@ struct ExtensionsTests {
 		let nh = try provider.hash(Data()).count
 		let refBytes = [UInt8](repeating: 0xAB, count: nh)
 		let extPub = Slim.ExternalPub(externalPubRef: Slim.HPKEPublicKeyRef(Data(refBytes)))
-		let expected = Data(Self.varintPrefix(nh) + refBytes)
+		let expected = Data(Fixture.varintPrefix(nh) + refBytes)
 		#expect(try extPub.mlsEncoded() == expected)
 		#expect(try Slim.ExternalPub(mlsEncoded: expected) == extPub)
 	}
@@ -73,11 +69,11 @@ struct ExtensionsTests {
 
 		let parentPayload: [UInt8] =
 			[0x01, 0x02]
-			+ Self.varintPrefix(nh) + keyBytes
+			+ Fixture.varintPrefix(nh) + keyBytes
 			+ [0x02, 0xDE, 0xAD]
 			+ [0x04, 0x00, 0x00, 0x00, 0x01]
 		let body: [UInt8] = [0x00] + parentPayload
-		let expected = Data(Self.varintPrefix(body.count) + body)
+		let expected = Data(Fixture.varintPrefix(body.count) + body)
 
 		#expect(try Slim.encodeRatchetTree(nodes) == expected)
 		#expect(try Slim.decodeRatchetTree(expected) == nodes)
@@ -90,22 +86,10 @@ struct ExtensionsTests {
 		let caps = MLS.Capabilities(
 			versions: [.mls10], cipherSuites: [suite],
 			extensions: [], proposals: [], credentials: [.init(.basic)])
-		let lifetime = MLS.Lifetime(notBefore: 10, notAfter: 20)
-		let kpTBS = try Slim.LeafNodeTBS(
-			encryptionKeyRef: Slim.HPKEPublicKeyRef(Data(repeating: 0x11, count: nh)),
-			signatureKeyRef: Slim.SignaturePublicKeyRef(
-				Data(repeating: 0x22, count: nh)),
-			credentialRef: Slim.CredentialRef(Data(repeating: 0x33, count: nh)),
-			capabilities: caps,
-			source: .keyPackage(lifetime),
-			extensions: [],
-			placement: .keyPackage)
-		let proof = Slim.KeyPackageMerkleProof(
-			leafIndex: 0, treeSize: 1, path: [])
-		let kpLeaf = try Slim.LeafNode(
-			tbs: kpTBS,
-			signatureRef: Slim.SignatureRef(Data(repeating: 0x44, count: nh)),
-			proof: proof)
+		let kpLeaf = try Fixture.leaf(
+			source: .keyPackage(MLS.Lifetime(notBefore: 10, notAfter: 20)),
+			placement: .keyPackage, nh: nh, suite: suite,
+			proof: Slim.KeyPackageMerkleProof(leafIndex: 0, treeSize: 1, path: []))
 
 		let updateTBS = try Slim.LeafNodeTBS(
 			encryptionKeyRef: Slim.HPKEPublicKeyRef(Data(repeating: 0x55, count: nh)),

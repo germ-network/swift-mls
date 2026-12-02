@@ -11,43 +11,6 @@ import Testing
 struct WelcomeTests {
 	typealias Slim = MLS.Slim
 
-	private static func varintPrefix(_ count: Int) -> [UInt8] {
-		count < 0x40 ? [UInt8(count)] : [0x40 | UInt8(count >> 8), UInt8(count & 0xFF)]
-	}
-
-	private static func makeGroupInfo(signature: Slim.SignatureOrRef) -> Slim.GroupInfo {
-		Slim.GroupInfo(
-			groupContext: MLS.GroupContext(
-				version: .mls10,
-				cipherSuite: .init(id: 0x0001),
-				groupID: Data([0xAA]),
-				epoch: 1,
-				treeHash: Data([0x11, 0x22]),
-				confirmedTranscriptHash: Data([0x33, 0x44]),
-				extensions: [Slim.slimMLSExtension]),
-			extensions: [],
-			confirmationTag: MLS.ConfirmationTag(Data([0x55, 0x66])),
-			signer: MLS.LeafIndex(value: 0),
-			signature: signature)
-	}
-
-	private static let clearGroupInfo = makeGroupInfo(
-		signature: .signatureRef(Slim.SignatureRef(Data([0x77, 0x88]))))
-
-	private static let inlineGroupInfo = makeGroupInfo(
-		signature: .signature(Slim.Signature(Data([0x99, 0xAA]))))
-
-	private static let clearGroupInfoBytes = Data([
-		0x00, 0x01, 0x00, 0x01, 0x01, 0xAA,
-		0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
-		0x02, 0x11, 0x22, 0x02, 0x33, 0x44,
-		0x03, 0x00, 0x0C, 0x00,
-		0x00,
-		0x02, 0x55, 0x66,
-		0x00, 0x00, 0x00, 0x00,
-		0x02, 0x02, 0x77, 0x88,
-	])
-
 	@Test(
 		"encrypted group secrets are the type octet, the arm, then the ciphertext, for each recipient type",
 		arguments: Fixture.suites)
@@ -63,7 +26,7 @@ struct WelcomeTests {
 		let byRef = Slim.EncryptedGroupSecrets(
 			recipient: .keyPackageRef(Slim.KeyPackageRef(Data(refBytes))),
 			encryptedGroupSecrets: ciphertext)
-		let expectedByRef = Data([0x01] + Self.varintPrefix(nh) + refBytes + ctBytes)
+		let expectedByRef = Data([0x01] + Fixture.varintPrefix(nh) + refBytes + ctBytes)
 		#expect(try byRef.mlsEncoded() == expectedByRef)
 		#expect(try Slim.EncryptedGroupSecrets(mlsEncoded: expectedByRef) == byRef)
 
@@ -92,7 +55,7 @@ struct WelcomeTests {
 	func welcomeGroupInfoRoundTripsEachVariant() throws {
 		let variants: [Slim.WelcomeGroupInfo] = [
 			.encrypted(Data([0xAA, 0xBB, 0xCC])),
-			.plaintext(Self.clearGroupInfo),
+			.plaintext(Fixture.clearGroupInfo),
 		]
 		for variant in variants {
 			let bytes = try variant.mlsEncoded()
@@ -110,8 +73,8 @@ struct WelcomeTests {
 		#expect(try encrypted.mlsEncoded() == expectedEncrypted)
 		#expect(try Slim.WelcomeGroupInfo(mlsEncoded: expectedEncrypted) == encrypted)
 
-		let plaintext = Slim.WelcomeGroupInfo.plaintext(Self.clearGroupInfo)
-		let expectedPlaintext = Data([0x02]) + Self.clearGroupInfoBytes
+		let plaintext = Slim.WelcomeGroupInfo.plaintext(Fixture.clearGroupInfo)
+		let expectedPlaintext = Data([0x02]) + Fixture.clearGroupInfoBytes
 		#expect(plaintext.infoType == .plaintext)
 		#expect(try plaintext.mlsEncoded() == expectedPlaintext)
 		#expect(try Slim.WelcomeGroupInfo(mlsEncoded: expectedPlaintext) == plaintext)
@@ -128,13 +91,13 @@ struct WelcomeTests {
 
 	@Test("a plaintext WelcomeGroupInfo with an inline signature is rejected")
 	func plaintextGroupInfoRejectsInlineSignature() throws {
-		let bad = Slim.WelcomeGroupInfo.plaintext(Self.inlineGroupInfo)
+		let bad = Slim.WelcomeGroupInfo.plaintext(Fixture.inlineGroupInfo)
 		#expect(throws: Slim.WireRuleError.wrongSignatureType(required: .signatureRef)) {
 			_ = try bad.mlsEncoded()
 		}
 		var writer = MLS.Writer()
 		writer.writeUInt8(2)
-		try Self.inlineGroupInfo.encode(in: .encrypted, to: &writer)
+		try Fixture.inlineGroupInfo.encode(in: .encrypted, to: &writer)
 		#expect(throws: Slim.WireRuleError.wrongSignatureType(required: .signatureRef)) {
 			_ = try Slim.WelcomeGroupInfo(mlsEncoded: writer.data)
 		}
@@ -181,7 +144,7 @@ struct WelcomeTests {
 				recipient: .leafNodeIndex(MLS.LeafIndex(value: 2)),
 				encryptedGroupSecrets: ct),
 		]
-		for groupInfo: Slim.WelcomeGroupInfo? in [nil, .plaintext(Self.clearGroupInfo)] {
+		for groupInfo: Slim.WelcomeGroupInfo? in [nil, .plaintext(Fixture.clearGroupInfo)] {
 			let welcome = Slim.Welcome(
 				cipherSuite: .init(id: 0x0001),
 				secrets: secrets,

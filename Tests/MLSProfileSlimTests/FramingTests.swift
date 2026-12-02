@@ -12,10 +12,6 @@ import Testing
 struct FramingTests {
 	typealias Slim = MLS.Slim
 
-	private static func varintPrefix(_ count: Int) -> [UInt8] {
-		count < 0x40 ? [UInt8(count)] : [0x40 | UInt8(count >> 8), UInt8(count & 0xFF)]
-	}
-
 	private static func encodeAuth(
 		_ auth: Slim.FramedContentAuthData, contentType: MLS.ContentType,
 		in envelope: Slim.Envelope
@@ -285,51 +281,14 @@ struct FramingTests {
 		}
 	}
 
-	private static func makeLeaf(
-		source: MLS.LeafNodeSource, placement: Slim.LeafNode.Placement, nh: Int,
-		suite: MLS.CipherSuite, proof: Slim.KeyPackageMerkleProof?
-	) throws -> Slim.LeafNode {
-		let caps = MLS.Capabilities(
-			versions: [.mls10], cipherSuites: [suite],
-			extensions: [], proposals: [], credentials: [.init(.basic)])
-		let tbs = try Slim.LeafNodeTBS(
-			encryptionKeyRef: Slim.HPKEPublicKeyRef(Data(repeating: 0x11, count: nh)),
-			signatureKeyRef: Slim.SignaturePublicKeyRef(
-				Data(repeating: 0x22, count: nh)),
-			credentialRef: Slim.CredentialRef(Data(repeating: 0x33, count: nh)),
-			capabilities: caps,
-			source: source,
-			extensions: [],
-			placement: placement)
-		return try Slim.LeafNode(
-			tbs: tbs,
-			signatureRef: Slim.SignatureRef(Data(repeating: 0x44, count: nh)),
-			proof: proof)
-	}
-
-	private static func makeKeyPackage(suite: MLS.CipherSuite, nh: Int) throws
-		-> Slim.KeyPackage
-	{
-		let leaf = try makeLeaf(
-			source: .keyPackage(MLS.Lifetime(notBefore: 10, notAfter: 20)),
-			placement: .keyPackage, nh: nh, suite: suite,
-			proof: Slim.KeyPackageMerkleProof(leafIndex: 0, treeSize: 1, path: []))
-		let outer = Slim.OuterKeyPackage(
-			version: .mls10,
-			cipherSuite: suite,
-			initKeyRef: Slim.HPKEPublicKeyRef(Data(repeating: 0xAA, count: nh)),
-			extensions: [])
-		return Slim.KeyPackage(outerKeyPackage: outer, leafNode: leaf)
-	}
-
 	@Test(
 		"add and update proposals round-trip with slim key packages and leaves",
 		arguments: Fixture.suites)
 	func addAndUpdateProposalsRoundTrip(suite: MLS.CipherSuite) throws {
 		let provider = try Fixture.provider(suite)
 		let nh = try provider.hash(Data()).count
-		let kp = try Self.makeKeyPackage(suite: suite, nh: nh)
-		let updateLeaf = try Self.makeLeaf(
+		let kp = try Fixture.keyPackage(suite: suite, nh: nh)
+		let updateLeaf = try Fixture.leaf(
 			source: .update,
 			placement: .inGroup(
 				groupID: Data([0xAA]), leafIndex: MLS.LeafIndex(value: 1)),
@@ -428,8 +387,8 @@ struct FramingTests {
 	func commitWithPathRoundTrips(suite: MLS.CipherSuite) throws {
 		let provider = try Fixture.provider(suite)
 		let nh = try provider.hash(Data()).count
-		let kp = try Self.makeKeyPackage(suite: suite, nh: nh)
-		let commitLeaf = try Self.makeLeaf(
+		let kp = try Fixture.keyPackage(suite: suite, nh: nh)
+		let commitLeaf = try Fixture.leaf(
 			source: .commit(parentHash: Data(repeating: 0x77, count: nh)),
 			placement: .inGroup(
 				groupID: Data([0xAA]), leafIndex: MLS.LeafIndex(value: 0)),
@@ -443,7 +402,7 @@ struct FramingTests {
 		let nodeBytes = Array(try pathNode.mlsEncoded())
 		let expectedPath =
 			(try commitLeaf.mlsEncoded())
-			+ Data(Self.varintPrefix(nodeBytes.count) + nodeBytes)
+			+ Data(Fixture.varintPrefix(nodeBytes.count) + nodeBytes)
 		#expect(try path.mlsEncoded() == expectedPath)
 		#expect(try Slim.UpdatePath(mlsEncoded: expectedPath) == path)
 
@@ -454,7 +413,7 @@ struct FramingTests {
 			Array(try Slim.ProposalOrRef.proposal(.add(kp)).mlsEncoded())
 			+ Array(try propRef.mlsEncoded())
 		let expectedCommit =
-			Data(Self.varintPrefix(propBytes.count) + propBytes + [0x01])
+			Data(Fixture.varintPrefix(propBytes.count) + propBytes + [0x01])
 			+ expectedPath
 
 		let commit = Slim.Commit(proposals: proposals, path: path)
@@ -477,11 +436,11 @@ struct FramingTests {
 				Slim.HPKECiphertextRef(Data(ct1Bytes)),
 				Slim.HPKECiphertextRef(Data(ct2Bytes)),
 			])
-		let ct1Encoded = Self.varintPrefix(nh) + ct1Bytes
-		let ct2Encoded = Self.varintPrefix(nh) + ct2Bytes
+		let ct1Encoded = Fixture.varintPrefix(nh) + ct1Bytes
+		let ct2Encoded = Fixture.varintPrefix(nh) + ct2Bytes
 		let vectorBody = ct1Encoded + ct2Encoded
 		let expected = Data(
-			Self.varintPrefix(nh) + keyBytes + Self.varintPrefix(vectorBody.count)
+			Fixture.varintPrefix(nh) + keyBytes + Fixture.varintPrefix(vectorBody.count)
 				+ vectorBody)
 		#expect(try node.mlsEncoded() == expected)
 		#expect(try Slim.UpdatePathNode(mlsEncoded: expected) == node)
@@ -560,6 +519,19 @@ struct FramingTests {
 				_ = try Slim.PrivateMessageContent.decode(
 					Data([0x00, 0x01, 0x01, 0x01, 0xAA]),
 					contentType: MLS.ContentType(id: badType))
+			}
+			let unknown = MLS.ContentType(id: badType)
+			#expect(throws: MLS.WireError.unknownContentType(unknown)) {
+				var reader = MLS.Reader(Data([0x01, 0x01, 0x01, 0xAA]))
+				_ = try Slim.FramedContentAuthData.decode(
+					contentType: unknown, in: .encrypted, from: &reader)
+			}
+			#expect(throws: MLS.WireError.unknownContentType(unknown)) {
+				var writer = MLS.Writer()
+				try Slim.FramedContentAuthData(
+					signature: .signature(Slim.Signature(Data([0xAA]))),
+					confirmationTag: nil
+				).encode(contentType: unknown, in: .encrypted, to: &writer)
 			}
 		}
 	}
