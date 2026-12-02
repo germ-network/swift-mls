@@ -1,6 +1,7 @@
 import Foundation
 import MLSCodec
 import MLSTreeKEM
+import MLSTreeMath
 import MLSVocabulary
 
 extension MLS.Slim {
@@ -41,30 +42,46 @@ extension MLS.Slim {
 	/// trailing bytes; the trailing-blank and other tree rules belong to
 	/// whoever builds a tree from the nodes.
 	package static func decodeRatchetTree(_ bytes: Data) throws -> [Node?] {
-		fatalError("unimplemented")
+		var reader = MLS.Reader(bytes)
+		let nodes: [Node?] = try reader.decodeVector(
+			maxCount: Int(MLS.LeafIndex.ceiling) - 1)
+		try reader.finish()
+		return nodes
 	}
 
 	package static func encodeRatchetTree(_ nodes: [Node?]) throws -> Data {
-		fatalError("unimplemented")
+		var writer = MLS.Writer()
+		try writer.encodeVector(nodes)
+		return writer.data
 	}
 }
 
 extension MLS.Slim.ExternalPub: MLSCodable {
 	public func encode(to writer: inout MLS.Writer) throws {
-		fatalError("unimplemented")
+		try writer.encode(externalPubRef)
 	}
 
 	public init(from reader: inout MLS.Reader) throws {
-		fatalError("unimplemented")
+		externalPubRef = try reader.decode()
 	}
 }
 
 extension MLS.Slim.Node: MLSCodable {
 	package func encode(to writer: inout MLS.Writer) throws {
-		fatalError("unimplemented")
+		switch self {
+		case .leaf(let leafNode):
+			try writer.encode(MLS.Slim.NodeType.leaf)
+			try writer.encode(leafNode)
+		case .parent(let parentNode):
+			try writer.encode(MLS.Slim.NodeType.parent)
+			try writer.encode(parentNode)
+		}
 	}
 
 	package init(from reader: inout MLS.Reader) throws {
-		fatalError("unimplemented")
+		switch try MLS.Slim.NodeType(from: &reader) {
+		case .leaf: self = .leaf(try reader.decode())
+		case .parent: self = .parent(try reader.decode())
+		}
 	}
 }
