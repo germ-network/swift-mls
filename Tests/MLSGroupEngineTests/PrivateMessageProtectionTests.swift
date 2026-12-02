@@ -392,4 +392,18 @@ import Testing
 		#expect(throws: MLS.GroupError.wrongGroup) { try Self.open(&receiver, message) }
 		#expect(Self.chain(receiver, leaf: Self.remote) == nil)
 	}
+
+	/// `seal` pads once: a padded body's ciphertext is exactly that many
+	/// bytes longer than an unpadded one.
+	@Test func sealPadsOnce() throws {
+		var core = try Self.core()
+		var member = Self.membership(Self.local)
+		func seal(_ paddingLength: Int) throws -> MLS.GroupEngine.PrivateEnvelope {
+			try core.seal(
+				Self.body, as: &member, epoch: 1, contentType: .application,
+				authenticatedData: Data(), reuseGuard: Self.guardBytes,
+				paddingLength: paddingLength, Self.provider)
+		}
+		#expect(try seal(7).ciphertext.count == seal(0).ciphertext.count + 7)
+	}
 }

@@ -116,10 +116,10 @@ extension MLS.GroupEngine {
 	/// Decodes `body` from `plaintext`, then requires every remaining byte to
 	/// be zero padding (`MLS.FramingError.paddingNotZero`).
 	package static func decodePadded<Body>(
-		_ plaintext: Data, _ body: (inout MLS.Reader) throws -> Body
+		_ plaintext: Data, _ decode: (inout MLS.Reader) throws -> Body
 	) throws -> Body {
 		var reader = MLS.Reader(plaintext)
-		let value = try body(&reader)
+		let value = try decode(&reader)
 		guard try reader.readBytes(reader.bytesRemaining).allSatisfy({ $0 == 0 })
 		else {
 			throw MLS.FramingError.paddingNotZero
@@ -130,7 +130,12 @@ extension MLS.GroupEngine {
 
 extension MLS.GroupEngine.Core {
 	/// What a receive derivation wants to change, applied only after the
-	/// content AEAD opens (RFC 9420 §9.2 "(successfully) decrypt").
+	/// content AEAD opens (RFC 9420 §9.2 "(successfully) decrypt"). The
+	/// parenthetical is a security boundary, not pedantry: sender data is sealed
+	/// under a secret every member holds, so a malicious member can forge sender
+	/// data naming any (victim, generation) over garbage ciphertext. Consuming
+	/// on derivation would let that forgery permanently destroy the victim's real
+	/// message at that generation.
 	package struct PendingConsumption: Sendable {
 		package let epoch: UInt64
 		package let chain: MLS.GroupEngine.MessageSecrets.ChainKey
@@ -155,7 +160,8 @@ extension MLS.GroupEngine.Core {
 	/// Receive-side key and nonce for `(leaf, generation, ratchet)` in `epoch`,
 	/// with the consumption deferred. The RFC 9420 §15.3 bounds
 	/// (`retention.maxForwardJump`, `maxSkippedKeysPerSender`) run before any
-	/// derivation loop.
+	/// derivation loop: the RFC's own DoS is a forged `generation = 0xffffffff`
+	/// forcing billions of derivations.
 	package mutating func deriveMessageKey(
 		epoch: UInt64, leaf: MLS.LeafIndex, generation: UInt32,
 		isHandshake: Bool, _ provider: any MLS.CipherSuiteProvider

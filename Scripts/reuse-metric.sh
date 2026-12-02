@@ -13,6 +13,8 @@
 #   3  clones: 50-token windows (comments and string contents ignored) of MLSProfileSlim
 #      that also occur in another library target. The tokenizer does not model nested block
 #      comments, raw strings or string interpolation, so it can only under-report clones.
+#      A string literal counts as one placeholder token (its contents are ignored, its
+#      presence is not).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 rev="${1:-HEAD}"
