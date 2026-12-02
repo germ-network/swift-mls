@@ -698,23 +698,142 @@ struct FramingTests {
 		}
 	}
 
-	@Test(
-		"the TBS includes the group context only for senders that bind it",
-		.disabled("pending implementation"))
-	func toBeSignedBindsContextOnlyForMemberSenders() throws {}
+	@Test("the TBS includes the group context only for senders that bind it")
+	func toBeSignedBindsContextOnlyForMemberSenders() throws {
+		let ctx = MLS.GroupContext(
+			version: .mls10,
+			cipherSuite: .init(id: 0x0001),
+			groupID: Data([0xAA]),
+			epoch: 1,
+			treeHash: Data([0x11, 0x22]),
+			confirmedTranscriptHash: Data([0x33, 0x44]),
+			extensions: [Slim.slimMLSExtension])
+		let ctxBytes = try ctx.mlsEncoded()
+		let senders: [(MLS.Sender, Bool)] = [
+			(.member(MLS.LeafIndex(value: 0)), true),
+			(.newMemberCommit, true),
+			(.external(1), false),
+			(.newMemberProposal, false),
+		]
+		for wf in [
+			Slim.Draft01.WireFormat.publicMessage,
+			Slim.Draft01.WireFormat.privateMessage,
+		] {
+			let wfByte = UInt8(wf.id & 0xFF)
+			for (sender, expectsContext) in senders {
+				let fc = Slim.FramedContent(
+					groupID: Data([0xAA]), epoch: 1, sender: sender,
+					authenticatedData: Data(),
+					content: .application(Data([0xBB])))
+				let sc = try fc.signedContent(wireFormat: wf, groupContext: ctx)
+				let tbs = try sc.toBeSigned()
+				let prefix =
+					Data([0x00, 0x01, 0x00, wfByte]) + (try fc.mlsEncoded())
+				#expect(tbs == (expectsContext ? prefix + ctxBytes : prefix))
+			}
+		}
+	}
 
-	@Test(
-		"the TBM is the TBS followed by the slim auth data bytes",
-		.disabled("pending implementation"))
-	func toBeMACedIsTBSThenSlimAuthData() throws {}
+	@Test("the TBM is the TBS followed by the slim auth data bytes")
+	func toBeMACedIsTBSThenSlimAuthData() throws {
+		let ctx = MLS.GroupContext(
+			version: .mls10,
+			cipherSuite: .init(id: 0x0001),
+			groupID: Data([0xAA]),
+			epoch: 1,
+			treeHash: Data([0x11]),
+			confirmedTranscriptHash: Data([0x22]),
+			extensions: [Slim.slimMLSExtension])
+		let fc = Slim.FramedContent(
+			groupID: Data([0xAA]), epoch: 1,
+			sender: .member(MLS.LeafIndex(value: 0)),
+			authenticatedData: Data(),
+			content: .commit(Slim.Commit(proposals: [], path: nil)))
+		let auth = Slim.FramedContentAuthData(
+			signature: .signatureRef(Slim.SignatureRef(Data([0x55, 0x66]))),
+			confirmationTag: MLS.ConfirmationTag(Data([0x77, 0x88])))
+		let authBytes = try Self.encodeAuth(auth, contentType: .commit, in: .clear)
+		let sc = try fc.signedContent(
+			wireFormat: Slim.Draft01.WireFormat.publicMessage, groupContext: ctx)
+		let tbm = try sc.toBeMACed(encodedAuthData: authBytes)
+		let expected =
+			Data([
+				0x00, 0x01, 0x00, 0x0A,
+				0x01, 0xAA, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
+				0x01, 0x00, 0x00, 0x00, 0x00, 0x00,
+				0x03, 0x00, 0x00,
+			]) + (try ctx.mlsEncoded())
+			+ Data([0x01, 0x02, 0x02, 0x55, 0x66, 0x02, 0x77, 0x88])
+		#expect(tbm == expected)
+	}
 
-	@Test(
-		"the confirmed transcript hash input is wire format and content only",
-		.disabled("pending implementation"))
-	func confirmedTranscriptHashInputOmitsSignature() throws {}
+	@Test("the confirmed transcript hash input is wire format and content only")
+	func confirmedTranscriptHashInputOmitsSignature() throws {
+		let fc = Slim.FramedContent(
+			groupID: Data([0xAA]), epoch: 1,
+			sender: .member(MLS.LeafIndex(value: 0)),
+			authenticatedData: Data([0xCC]),
+			content: .commit(Slim.Commit(proposals: [], path: nil)))
+		let contentBytes = Data([
+			0x01, 0xAA, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
+			0x01, 0x00, 0x00, 0x00, 0x00,
+			0x01, 0xCC,
+			0x03, 0x00, 0x00,
+		])
+		let cases: [(MLS.WireFormat, Slim.SignatureOrRef)] = [
+			(
+				Slim.Draft01.WireFormat.publicMessage,
+				.signatureRef(Slim.SignatureRef(Data([0x55, 0x66])))
+			),
+			(
+				Slim.Draft01.WireFormat.privateMessage,
+				.signature(Slim.Signature(Data([0x55, 0x66])))
+			),
+		]
+		for (wf, sig) in cases {
+			let auth = Slim.FramedContentAuthData(
+				signature: sig,
+				confirmationTag: MLS.ConfirmationTag(Data([0x77, 0x88])))
+			let ac = Slim.AuthenticatedContent(wireFormat: wf, content: fc, auth: auth)
+			let expected = Data([0x00, UInt8(wf.id & 0xFF)]) + contentBytes
+			#expect(try ac.confirmedTranscriptHashInput() == expected)
+		}
+	}
 
 	@Test(
 		"a proposal ref is RefHash over the encoded authenticated content",
-		.disabled("pending implementation"), arguments: Fixture.suites)
-	func proposalRefKnownAnswer(suite: MLS.CipherSuite) throws {}
+		arguments: Fixture.suites)
+	func proposalRefKnownAnswer(suite: MLS.CipherSuite) throws {
+		let expectedHex =
+			switch suite.id {
+			case 0x0001:
+				"ae3159e038fe304ae05ce36a1ce238afc877cce1e914363a827a6ac7ee686f7c"
+			case 0x0007:
+				"36161add2afd35b1f644d75b0c7b76b1939f739113a733f1af96789abf40442d2b8131c69ca15b56495438cf35430931"
+			case 0x0005:
+				"0e7f5e328702b8bbb3d34ad19dcc6f3768709696ff738309bf4b4452efa54f8c5a28772fd67cd66d9e48a117f2364432836694e1a6b7a4f4907123e760b34a7d"
+			default:
+				fatalError("unexpected suite \(suite)")
+			}
+		let provider = try Fixture.provider(suite)
+		let fc = Slim.FramedContent(
+			groupID: Data([0xAA]), epoch: 1, sender: .external(0),
+			authenticatedData: Data(),
+			content: .proposal(.remove(MLS.LeafIndex(value: 1))))
+		let auth = Slim.FramedContentAuthData(
+			signature: .signatureRef(Slim.SignatureRef(Data([0x11, 0x22]))),
+			confirmationTag: nil)
+		let ac = Slim.AuthenticatedContent(
+			wireFormat: Slim.Draft01.WireFormat.publicMessage,
+			content: fc, auth: auth)
+		let expectedACBytes = Data([
+			0x00, 0x0A, 0x01, 0xAA,
+			0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
+			0x02, 0x00, 0x00, 0x00, 0x00, 0x00,
+			0x02, 0x00, 0x03, 0x00, 0x00, 0x00, 0x01,
+			0x01, 0x02, 0x02, 0x11, 0x22,
+		])
+		#expect(try ac.mlsEncoded() == expectedACBytes)
+		#expect(try ac.proposalRef(provider).data == Data(hex: expectedHex))
+	}
 }

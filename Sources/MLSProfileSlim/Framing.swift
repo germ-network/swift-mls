@@ -277,7 +277,12 @@ extension MLS.Slim.FramedContent {
 	public func signedContent(
 		wireFormat: MLS.WireFormat, groupContext: MLS.GroupContext
 	) throws -> MLS.Framing.SignedContent {
-		fatalError("unimplemented")
+		MLS.Framing.SignedContent(
+			protocolVersion: .mls10,
+			wireFormat: wireFormat,
+			encodedContent: try mlsEncoded(),
+			encodedGroupContext: sender.bindsGroupContext
+				? try groupContext.mlsEncoded() : nil)
 	}
 }
 
@@ -285,7 +290,12 @@ extension MLS.Slim.AuthenticatedContent {
 	/// -01 §9.2's `SlimConfirmedTranscriptHashInput`: `wire_format` and
 	/// `content` only. Unlike RFC 9420's, it carries no signature.
 	public func confirmedTranscriptHashInput() throws -> Data {
-		fatalError("unimplemented")
+		try MLS.Framing.SignedContent(
+			protocolVersion: .mls10,
+			wireFormat: wireFormat,
+			encodedContent: try content.mlsEncoded(),
+			encodedGroupContext: nil
+		).confirmedTranscriptHashInput(encodedSignature: Data())
 	}
 
 	/// `RefHash(Draft01.proposalRefLabel, Encode(self))`. This package's
@@ -293,7 +303,10 @@ extension MLS.Slim.AuthenticatedContent {
 	public func proposalRef(_ provider: any MLS.CipherSuiteProvider) throws
 		-> MLS.HashReference
 	{
-		fatalError("unimplemented")
+		try MLS.HashReference.compute(
+			provider,
+			label: MLS.Slim.Draft01.proposalRefLabel,
+			value: try mlsEncoded())
 	}
 }
 
