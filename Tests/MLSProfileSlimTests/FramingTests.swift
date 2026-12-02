@@ -1,8 +1,10 @@
 import Foundation
 import MLSCodec
 import MLSCrypto
+import MLSExtensions
 import MLSFraming
 import MLSProfileSlim
+import MLSTreeMath
 import MLSVocabulary
 import Testing
 
@@ -138,32 +140,160 @@ struct FramingTests {
 	}
 
 	@Test(
-		"remove, PSK, reinit, external init, group context extensions and app data update round-trip",
-		.disabled("pending implementation"))
-	func leaflessProposalsRoundTrip() throws {}
+		"remove, PSK, reinit, external init, group context extensions and app data update round-trip"
+	)
+	func leaflessProposalsRoundTrip() throws {
+		let proposals: [(Slim.Proposal, MLS.KnownProposalType)] = [
+			(.remove(MLS.LeafIndex(value: 3)), .remove),
+			(
+				.preSharedKey(
+					.external(
+						pskID: Data([0x01, 0x02]),
+						nonce: Data([0x03, 0x04]))),
+				.preSharedKey
+			),
+			(
+				.reInit(
+					MLS.ReInitProposal(
+						groupID: Data([0xAA]), version: .mls10,
+						cipherSuite: .init(id: 0x0001),
+						extensions: [Slim.slimMLSExtension])),
+				.reInit
+			),
+			(
+				.externalInit(
+					MLS.ExternalInitProposal(
+						kemOutput: Data([0x11, 0x22, 0x33]))),
+				.externalInit
+			),
+			(.groupContextExtensions([Slim.slimMLSExtension]), .groupContextExtensions),
+			(
+				// component_id uses the default uint16 wire width.
+				.appDataUpdate(
+					MLS.Extensions.AppDataUpdate(
+						componentID: .init(0x8001),
+						operation: .update(Data([0xDE, 0xAD])))),
+				.appDataUpdate
+			),
+		]
+		for (proposal, expectedType) in proposals {
+			#expect(proposal.proposalType == MLS.ProposalType(expectedType))
+			let bytes = try proposal.mlsEncoded()
+			let decoded = try Slim.Proposal(mlsEncoded: bytes)
+			#expect(decoded == proposal)
+			#expect(try decoded.mlsEncoded() == bytes)
+		}
 
-	@Test(
-		"each leafless proposal is its uint16 type then its RFC 9420 body",
-		.disabled("pending implementation"))
-	func leaflessProposalsKnownAnswer() throws {}
+		let dup = Slim.Proposal.groupContextExtensions([
+			Slim.slimMLSExtension, Slim.slimMLSExtension,
+		])
+		#expect(
+			throws: MLS.WireError.duplicateExtensionType(
+				Slim.Draft01.ExtensionType.slimMLS)
+		) {
+			_ = try dup.mlsEncoded()
+		}
+		let dupBytes = Data([0x00, 0x07, 0x06, 0x00, 0x0C, 0x00, 0x00, 0x0C, 0x00])
+		#expect(
+			throws: MLS.WireError.duplicateExtensionType(
+				Slim.Draft01.ExtensionType.slimMLS)
+		) {
+			_ = try Slim.Proposal(mlsEncoded: dupBytes)
+		}
+	}
+
+	@Test("each leafless proposal is its uint16 type then its RFC 9420 body")
+	func leaflessProposalsKnownAnswer() throws {
+		let cases: [(Slim.Proposal, [UInt8])] = [
+			(.remove(MLS.LeafIndex(value: 3)), [0x00, 0x03, 0x00, 0x00, 0x00, 0x03]),
+			(
+				.preSharedKey(.external(pskID: Data([0xAA]), nonce: Data([0xBB]))),
+				[0x00, 0x04, 0x01, 0x01, 0xAA, 0x01, 0xBB]
+			),
+			(
+				.reInit(
+					MLS.ReInitProposal(
+						groupID: Data([0xAA]), version: .mls10,
+						cipherSuite: .init(id: 0x0001),
+						extensions: [Slim.slimMLSExtension])),
+				[
+					0x00, 0x05, 0x01, 0xAA, 0x00, 0x01, 0x00, 0x01,
+					0x03, 0x00, 0x0C, 0x00,
+				]
+			),
+			(
+				.externalInit(
+					MLS.ExternalInitProposal(kemOutput: Data([0x11, 0x22]))),
+				[0x00, 0x06, 0x02, 0x11, 0x22]
+			),
+			(
+				.groupContextExtensions([Slim.slimMLSExtension]),
+				[0x00, 0x07, 0x03, 0x00, 0x0C, 0x00]
+			),
+			(
+				// component_id uses the default uint16 wire width.
+				.appDataUpdate(
+					MLS.Extensions.AppDataUpdate(
+						componentID: .init(0x8001),
+						operation: .update(Data([0xDE, 0xAD])))),
+				[0x00, 0x08, 0x80, 0x01, 0x01, 0x02, 0xDE, 0xAD]
+			),
+		]
+		for (proposal, expectedBytes) in cases {
+			let expected = Data(expectedBytes)
+			#expect(try proposal.mlsEncoded() == expected)
+			#expect(try Slim.Proposal(mlsEncoded: expected) == proposal)
+		}
+	}
 
 	@Test(
 		"add and update proposals round-trip with slim key packages and leaves",
 		.disabled("pending implementation"), arguments: Fixture.suites)
 	func addAndUpdateProposalsRoundTrip(suite: MLS.CipherSuite) throws {}
 
-	@Test("an unknown or custom proposal type is rejected", .disabled("pending implementation"))
-	func unknownProposalTypeRejected() throws {}
+	@Test("an unknown or custom proposal type is rejected")
+	func unknownProposalTypeRejected() throws {
+		for raw: UInt16 in [0x0000, 0x0009, 0xF001, 0xFD07, 0xFD09] {
+			let bytes = Data([UInt8(raw >> 8), UInt8(raw & 0xFF), 0x00])
+			#expect(throws: MLS.WireError.unknownProposalType(raw)) {
+				_ = try Slim.Proposal(mlsEncoded: bytes)
+			}
+		}
+	}
 
 	@Test(
-		"a ProposalOrRef round-trips as a proposal and as a reference; an unknown tag is rejected",
-		.disabled("pending implementation"))
-	func proposalOrRefRoundTrips() throws {}
+		"a ProposalOrRef round-trips as a proposal and as a reference; an unknown tag is rejected"
+	)
+	func proposalOrRefRoundTrips() throws {
+		let items: [Slim.ProposalOrRef] = [
+			.proposal(.remove(MLS.LeafIndex(value: 2))),
+			.reference(MLS.HashReference(Data(repeating: 0xAB, count: 32))),
+		]
+		for item in items {
+			let bytes = try item.mlsEncoded()
+			let decoded = try Slim.ProposalOrRef(mlsEncoded: bytes)
+			#expect(decoded == item)
+			#expect(try decoded.mlsEncoded() == bytes)
+		}
+		for badTag: UInt8 in [0, 3] {
+			#expect(throws: MLS.WireError.unknownProposalOrRefType(badTag)) {
+				_ = try Slim.ProposalOrRef(mlsEncoded: Data([badTag, 0x00]))
+			}
+		}
+	}
 
-	@Test(
-		"ProposalOrRef tags a proposal 1 and a reference 2",
-		.disabled("pending implementation"))
-	func proposalOrRefKnownAnswer() throws {}
+	@Test("ProposalOrRef tags a proposal 1 and a reference 2")
+	func proposalOrRefKnownAnswer() throws {
+		let prop = Slim.ProposalOrRef.proposal(.remove(MLS.LeafIndex(value: 2)))
+		let expectedProp = Data([0x01, 0x00, 0x03, 0x00, 0x00, 0x00, 0x02])
+		#expect(try prop.mlsEncoded() == expectedProp)
+		#expect(try Slim.ProposalOrRef(mlsEncoded: expectedProp) == prop)
+
+		let ref = Slim.ProposalOrRef.reference(MLS.HashReference(Data([0xAA, 0xBB])))
+		let expectedRef = Data([0x02, 0x02, 0xAA, 0xBB])
+		#expect(try ref.mlsEncoded() == expectedRef)
+		#expect(try Slim.ProposalOrRef(mlsEncoded: expectedRef) == ref)
+	}
 
 	@Test(
 		"a SlimCommit without a path round-trips with its presence octet",

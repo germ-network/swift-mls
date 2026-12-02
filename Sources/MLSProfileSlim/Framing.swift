@@ -22,7 +22,16 @@ extension MLS.Slim {
 		case appDataUpdate(MLS.Extensions.AppDataUpdate)
 
 		public var proposalType: MLS.ProposalType {
-			fatalError("unimplemented")
+			switch self {
+			case .add: .init(.add)
+			case .update: .init(.update)
+			case .remove: .init(.remove)
+			case .preSharedKey: .init(.preSharedKey)
+			case .reInit: .init(.reInit)
+			case .externalInit: .init(.externalInit)
+			case .groupContextExtensions: .init(.groupContextExtensions)
+			case .appDataUpdate: .init(.appDataUpdate)
+			}
 		}
 	}
 
@@ -276,21 +285,54 @@ extension MLS.Slim.AuthenticatedContent {
 
 extension MLS.Slim.Proposal: MLSCodable {
 	public func encode(to writer: inout MLS.Writer) throws {
-		fatalError("unimplemented")
+		try writer.encode(proposalType)
+		switch self {
+		case .add(let keyPackage): try writer.encode(keyPackage)
+		case .update(let leafNode): try writer.encode(leafNode)
+		case .remove(let leafIndex): try writer.encode(leafIndex)
+		case .preSharedKey(let psk): try writer.encode(psk)
+		case .reInit(let reInit): try writer.encode(reInit)
+		case .externalInit(let externalInit): try writer.encode(externalInit)
+		case .groupContextExtensions(let extensions):
+			try writer.encodeExtensionList(extensions)
+		case .appDataUpdate(let update): try writer.encode(update)
+		}
 	}
 
 	public init(from reader: inout MLS.Reader) throws {
-		fatalError("unimplemented")
+		switch try MLS.ProposalType(from: &reader) {
+		case .known(.add): self = .add(try reader.decode())
+		case .known(.update): self = .update(try reader.decode())
+		case .known(.remove): self = .remove(try reader.decode())
+		case .known(.preSharedKey): self = .preSharedKey(try reader.decode())
+		case .known(.reInit): self = .reInit(try reader.decode())
+		case .known(.externalInit): self = .externalInit(try reader.decode())
+		case .known(.groupContextExtensions):
+			self = .groupContextExtensions(try reader.decodeExtensionList())
+		case .known(.appDataUpdate): self = .appDataUpdate(try reader.decode())
+		case .unknown(let raw): throw MLS.WireError.unknownProposalType(raw)
+		}
 	}
 }
 
 extension MLS.Slim.ProposalOrRef: MLSCodable {
 	public func encode(to writer: inout MLS.Writer) throws {
-		fatalError("unimplemented")
+		switch self {
+		case .proposal(let proposal):
+			writer.writeUInt8(1)
+			try writer.encode(proposal)
+		case .reference(let ref):
+			writer.writeUInt8(2)
+			try writer.encode(ref)
+		}
 	}
 
 	public init(from reader: inout MLS.Reader) throws {
-		fatalError("unimplemented")
+		switch try reader.readUInt8() {
+		case 1: self = .proposal(try reader.decode())
+		case 2: self = .reference(try reader.decode())
+		case let other: throw MLS.WireError.unknownProposalOrRefType(other)
+		}
 	}
 }
 
