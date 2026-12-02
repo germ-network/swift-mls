@@ -680,10 +680,13 @@ import Testing
 			path: (
 				leaf: pathLeaf,
 				nodes: [
-					MLS.TreeKEM.PathNode(
-						encryptionKey: MLS.HpkePublicKey(
-							Data("fresh-parent".utf8)),
-						encryptedPathSecrets: [])
+					(
+						node: MLS.TreeKEM.PathNode(
+							encryptionKey: TagSlot(Data("fresh-parent".utf8)),
+							encryptedPathSecrets: []),
+						key: Optional(
+							MLS.HpkePublicKey(Data("fresh-parent".utf8)))
+					)
 				]
 			),
 			confirmedTranscriptHashInput: Data("freshness".utf8),

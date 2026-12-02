@@ -46,9 +46,9 @@ extension MLS.GroupEngine {
 			provider: any MLS.CipherSuiteProvider
 		) throws
 
-		/// The HPKE key a proposed or path leaf's slot commits to, as the
-		/// profile resolved it.
-		static func encryptionKey(of leaf: Leaf) -> MLS.HpkePublicKey
+		/// The HPKE key a proposed or path leaf's slot commits to, or nil if
+		/// unresolved.
+		static func encryptionKey(of leaf: Leaf) -> MLS.HpkePublicKey?
 
 		/// Every check RFC 9420 §10.1 asks of a KeyPackage in an Add proposal.
 		static func validateKeyPackage(

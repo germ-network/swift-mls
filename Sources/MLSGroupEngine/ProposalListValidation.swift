@@ -145,8 +145,10 @@ extension MLS.GroupEngine.GroupProjection {
 					leafIndex: updateSender,
 					provider: provider)
 				// Library policy: validate the Update's HPKE key after its
-				// signature and before §7.3 leaf policy.
-				try provider.validateHpkePublicKey(encryptionKey(of: leaf))
+				// signature and before §7.3 leaf policy, when resolved.
+				if let key = encryptionKey(of: leaf) {
+					try provider.validateHpkePublicKey(key)
+				}
 				let proposed = view(of: leaf)
 				try MLS.GroupEngine.validateLeafPolicy(
 					proposed,

@@ -542,7 +542,12 @@ extension MLS.RFC9420.Group {
 		}
 
 		let enginePath = commit.path.map { path in
-			(leaf: path.leafNode, nodes: path.nodes.map(\.pathNode))
+			(
+				leaf: path.leafNode,
+				nodes: path.nodes.map {
+					(node: $0.pathNode, key: Optional($0.pathNode.encryptionKey))
+				}
+			)
 		}
 		let input = MLS.GroupEngine.CommitInput<MLS.RFC9420.EngineProjection>(
 			committer: senderIndex,

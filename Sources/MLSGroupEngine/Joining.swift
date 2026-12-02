@@ -51,10 +51,10 @@ extension MLS.GroupEngine {
 	/// (library policy, not an RFC step), the parent-hash chain, duplicate
 	/// encryption keys, then the tree hash against `treeHash`.
 	///
-	/// `nodeKeys` are the encryption keys the profile resolved for the tree's
-	/// non-blank nodes, in node-index order; each gets exactly one
-	/// `validateHpkePublicKey` call. Binding those keys to the tree's slots
-	/// is the profile's duty.
+	/// `nodeKeys` are the resolved subset of encryption keys the profile
+	/// resolved for the tree's non-blank nodes, in node-index order; each gets
+	/// exactly one `validateHpkePublicKey` call. Binding those keys to the
+	/// tree's slots is the profile's duty.
 	package static func validateJoinedTree<Slot: MLS.TreeKEM.NodeKeySlot>(
 		_ tree: MLS.TreeKEM.RatchetTree<Slot>,
 		nodeKeys: [MLS.HpkePublicKey],

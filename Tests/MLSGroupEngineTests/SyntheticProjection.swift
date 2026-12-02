@@ -35,6 +35,7 @@ struct SyntheticLeaf {
 	var view: MLS.GroupEngine.LeafView<TagSlot>
 	var signedGroupID: Data
 	var signedLeafIndex: MLS.LeafIndex
+	var keyResolved = true
 }
 
 /// `validateKeyPackage` checks the package's own signature flag, then runs
@@ -158,8 +159,8 @@ enum SyntheticProjection: MLS.GroupEngine.GroupProjection {
 		}
 	}
 
-	static func encryptionKey(of leaf: SyntheticLeaf) -> MLS.HpkePublicKey {
-		MLS.HpkePublicKey(leaf.view.encryptionKey.tag)
+	static func encryptionKey(of leaf: SyntheticLeaf) -> MLS.HpkePublicKey? {
+		leaf.keyResolved ? MLS.HpkePublicKey(leaf.view.encryptionKey.tag) : nil
 	}
 
 	static func validateKeyPackage(
@@ -218,7 +219,8 @@ func syntheticLeaf(
 	capabilityExtensions: [MLS.ExtensionType] = [],
 	credentials: [MLS.CredentialType] = [ownCredential],
 	source: MLS.LeafNodeSource = .keyPackage(MLS.Lifetime(notBefore: 0, notAfter: .max)),
-	signedGroupID: Data = syntheticGroupID, signedLeafIndex: UInt32? = nil
+	signedGroupID: Data = syntheticGroupID, signedLeafIndex: UInt32? = nil,
+	keyResolved: Bool = true
 ) -> SyntheticLeaf {
 	SyntheticLeaf(
 		view: syntheticView(
@@ -226,7 +228,8 @@ func syntheticLeaf(
 			capabilityExtensions: capabilityExtensions,
 			capabilityProposals: capabilityProposals, source: source),
 		signedGroupID: signedGroupID,
-		signedLeafIndex: MLS.LeafIndex(value: signedLeafIndex ?? index))
+		signedLeafIndex: MLS.LeafIndex(value: signedLeafIndex ?? index),
+		keyResolved: keyResolved)
 }
 
 func syntheticKeyPackage(_ leaf: SyntheticLeaf) -> SyntheticKeyPackage {

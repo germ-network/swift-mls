@@ -59,7 +59,8 @@ extension MLS.GroupEngine.Core {
 	/// - `frame` frames and signs the commit for the path it is given (nil
 	///   when pathless) and returns the confirmed-transcript-hash input bytes.
 	///   The path's node keys are slots, as the tree holds them.
-	/// - `keyFor` resolves a copath recipient's slot to its HPKE key.
+	/// - `keyFor` resolves a copath recipient's slot to its HPKE key; any key
+	///   resolved there is validated by the profile.
 	///
 	/// `pathRandomness` is the caller's randomness for the UpdatePath; nil
 	/// builds a pathless commit. `requiresPath` forces one for a reason only

@@ -150,11 +150,11 @@ import Testing
 				(
 					path.leaf,
 					path.nodes.map {
-						MLS.TreeKEM.PathNode(
-							encryptionKey: MLS.HpkePublicKey(
-								$0.encryptionKey.tag),
-							encryptedPathSecrets: $0
-								.encryptedPathSecrets)
+						(
+							node: $0,
+							key: Optional(
+								MLS.HpkePublicKey($0.encryptionKey.tag))
+						)
 					}
 				)
 			},

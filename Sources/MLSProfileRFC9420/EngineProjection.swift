@@ -72,7 +72,7 @@ extension MLS.RFC9420 {
 				placement: .inGroup(groupID: groupID, leafIndex: leafIndex))
 		}
 
-		package static func encryptionKey(of leaf: Leaf) -> MLS.HpkePublicKey {
+		package static func encryptionKey(of leaf: Leaf) -> MLS.HpkePublicKey? {
 			leaf.encryptionKey
 		}
 

@@ -19,10 +19,13 @@ extension MLS.GroupEngine {
 		package let committer: MLS.LeafIndex
 		/// In list order, each with the sender that framed it.
 		package let proposals: [(proposal: P.Proposal, sender: MLS.Sender)]
-		/// The committer's new leaf and its path nodes, with each node key
-		/// resolved by the profile. The engine derives each node's slot from
-		/// that key, so a slot can only be the commitment to the key it came with.
-		package let path: (leaf: P.Leaf, nodes: [MLS.TreeKEM.PathNode<MLS.HpkePublicKey>])?
+		/// The committer's new leaf and its path nodes, each paired with its
+		/// resolved HPKE key when available.
+		package let path:
+			(
+				leaf: P.Leaf,
+				nodes: [(node: MLS.TreeKEM.PathNode<P.Slot>, key: MLS.HpkePublicKey?)]
+			)?
 		package let confirmedTranscriptHashInput: Data
 		package let confirmationTag: MLS.ConfirmationTag
 		/// Secrets for resolved Updates that a migration supplied, keyed by the
@@ -33,7 +36,10 @@ extension MLS.GroupEngine {
 		package init(
 			committer: MLS.LeafIndex,
 			proposals: [(proposal: P.Proposal, sender: MLS.Sender)],
-			path: (leaf: P.Leaf, nodes: [MLS.TreeKEM.PathNode<MLS.HpkePublicKey>])?,
+			path: (
+				leaf: P.Leaf,
+				nodes: [(node: MLS.TreeKEM.PathNode<P.Slot>, key: MLS.HpkePublicKey?)]
+			)?,
 			confirmedTranscriptHashInput: Data, confirmationTag: MLS.ConfirmationTag,
 			migratedUpdateSecrets: [MLS.HpkePublicKey: MLS.HpkeSecretKey] = [:]
 		) {
@@ -235,19 +241,27 @@ extension MLS.GroupEngine.Core {
 
 			// §12.4.2: none of the public keys in the UpdatePath appear in any
 			// node of the post-proposal, pre-merge tree (or repeat within it).
-			let pathKeys =
-				[P.encryptionKey(of: path.leaf)] + path.nodes.map(\.encryptionKey)
-			let pathNodeSlots = try path.nodes.map {
-				MLS.TreeKEM.PathNode(
-					encryptionKey: try P.Slot.commitment(
-						to: $0.encryptionKey, provider),
-					encryptedPathSecrets: $0.encryptedPathSecrets)
-			}
+			let pathNodeSlots = path.nodes.map(\.node)
 			let pathSlots =
 				[pathLeafView.encryptionKey] + pathNodeSlots.map(\.encryptionKey)
 			try MLS.GroupEngine.checkUpdatePathKeysAreFresh(
 				pathSlots, in: provisionalTree)
-			// Library policy: validate UpdatePath HPKE keys before merge.
+			for entry in path.nodes {
+				if let key = entry.key {
+					guard
+						try P.Slot.commitment(to: key, provider)
+							== entry.node.encryptionKey
+					else {
+						throw MLS.TreeKEM.TreeError.publicKeyMismatch
+					}
+				}
+			}
+			var pathKeys: [MLS.HpkePublicKey] = []
+			if let leafKey = P.encryptionKey(of: path.leaf) {
+				pathKeys.append(leafKey)
+			}
+			pathKeys.append(contentsOf: path.nodes.compactMap(\.key))
+			// Library policy: validate present UpdatePath HPKE keys before merge.
 			for key in pathKeys {
 				try provider.validateHpkePublicKey(key)
 			}
