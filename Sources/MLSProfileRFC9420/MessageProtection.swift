@@ -223,12 +223,11 @@ extension MLS.RFC9420.Group {
 		let auth = MLS.FramedContentAuthData(signature: signature, confirmationTag: nil)
 		let body = try MLS.RFC9420.PrivateMessageContent(content: content, auth: auth)
 			.encode(paddingLength: 0)
-		let message = MLS.RFC9420.PrivateMessage(
-			try core.state.seal(
-				body, as: &memberships[membershipIndex], epoch: epochNumber,
-				contentType: content.contentType,
-				authenticatedData: authenticatedData,
-				reuseGuard: reuseGuard, paddingLength: paddingLength, provider))
+		let message = try core.state.seal(
+			body, as: &memberships[membershipIndex], epoch: epochNumber,
+			contentType: content.contentType,
+			authenticatedData: authenticatedData,
+			reuseGuard: reuseGuard, paddingLength: paddingLength, provider)
 		return (message, signature)
 	}
 
@@ -259,12 +258,11 @@ extension MLS.RFC9420.Group {
 			content: framed.content, auth: auth
 		)
 		.encode(paddingLength: 0)
-		return MLS.RFC9420.PrivateMessage(
-			try core.state.seal(
-				body, as: &memberships[membershipIndex], epoch: oldEpoch,
-				contentType: framed.content.contentType,
-				authenticatedData: framed.authenticatedData,
-				reuseGuard: reuseGuard, paddingLength: paddingLength, provider))
+		return try core.state.seal(
+			body, as: &memberships[membershipIndex], epoch: oldEpoch,
+			contentType: framed.content.contentType,
+			authenticatedData: framed.authenticatedData,
+			reuseGuard: reuseGuard, paddingLength: paddingLength, provider)
 	}
 
 	/// What `openPrivate` recovers from a `PrivateMessage`: the authenticated
@@ -292,7 +290,7 @@ extension MLS.RFC9420.Group {
 		_ message: MLS.RFC9420.PrivateMessage
 	) throws -> OpenedPrivate {
 		let opened = try core.state.openPrivate(
-			MLS.GroupEngine.PrivateEnvelope(message),
+			message,
 			localLeaves: memberships.map(\.leafIndex), provider
 		) {
 			try MLS.RFC9420.PrivateMessageContent.decodeBody(

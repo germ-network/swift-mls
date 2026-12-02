@@ -9,36 +9,11 @@ import MLSVocabulary
 import SecretBytes
 
 extension MLS.GroupEngine {
-	/// The outer fields of a private message, shared by every profile's
-	/// private framing: RFC 9420 §6.3.1 `PrivateMessage` and the slim
-	/// `SlimPrivateMessage`, whose sender-data encryption, content encryption
-	/// and padding rules are those of RFC 9420. Only the encrypted body differs.
-	package struct PrivateEnvelope: Sendable, Equatable {
-		package var groupID: Data
-		package var epoch: UInt64
-		package var contentType: MLS.ContentType
-		package var authenticatedData: Data
-		package var encryptedSenderData: Data
-		package var ciphertext: Data
-
-		package init(
-			groupID: Data, epoch: UInt64, contentType: MLS.ContentType,
-			authenticatedData: Data, encryptedSenderData: Data, ciphertext: Data
-		) {
-			self.groupID = groupID
-			self.epoch = epoch
-			self.contentType = contentType
-			self.authenticatedData = authenticatedData
-			self.encryptedSenderData = encryptedSenderData
-			self.ciphertext = ciphertext
-		}
-	}
-
 	/// Pads `body`, encrypts it under (`key`, `nonce` with the sender data's
 	/// reuse guard applied), and seals the sender data under `senderDataSecret` keyed off
 	/// the resulting ciphertext sample (RFC 9420 §6.3.1-§6.3.2), and returns the
-	/// resulting envelope.
-	package static func sealEnvelope(
+	/// resulting `MLS.PrivateMessage`.
+	package static func sealPrivateMessage(
 		_ provider: any MLS.CipherSuiteProvider,
 		key: Data, nonce: Data,
 		senderData: MLS.Framing.SenderData,
@@ -46,7 +21,7 @@ extension MLS.GroupEngine {
 		groupID: Data, epoch: UInt64, contentType: MLS.ContentType,
 		authenticatedData: Data,
 		body: Data, paddingLength: Int
-	) throws -> PrivateEnvelope {
+	) throws -> MLS.PrivateMessage {
 		let paddedBody = MLS.Framing.padded(body, toLength: body.count + paddingLength)
 		let guardedNonce = senderData.reuseGuard.applied(to: nonce)
 
@@ -67,7 +42,7 @@ extension MLS.GroupEngine {
 			provider, key: senderDataKey, nonce: senderDataNonce,
 			senderData: senderData, aad: senderDataAAD)
 
-		return PrivateEnvelope(
+		return MLS.PrivateMessage(
 			groupID: groupID, epoch: epoch, contentType: contentType,
 			authenticatedData: authenticatedData,
 			encryptedSenderData: encryptedSenderData, ciphertext: ciphertext)
@@ -78,24 +53,24 @@ extension MLS.GroupEngine {
 	/// member holds, so it can be forged over garbage ciphertext.
 	package static func openSenderData(
 		_ provider: any MLS.CipherSuiteProvider,
-		from envelope: PrivateEnvelope,
+		from message: MLS.PrivateMessage,
 		senderDataSecret: some ContiguousBytes
 	) throws -> MLS.Framing.SenderData {
 		let senderDataAAD = MLS.Framing.SenderDataAAD(
-			groupID: envelope.groupID, epoch: envelope.epoch,
-			contentType: envelope.contentType)
+			groupID: message.groupID, epoch: message.epoch,
+			contentType: message.contentType)
 		let (senderDataKey, senderDataNonce) = try MLS.Framing.senderDataKeyNonce(
-			provider, secret: senderDataSecret, ciphertextSample: envelope.ciphertext)
+			provider, secret: senderDataSecret, ciphertextSample: message.ciphertext)
 		return try MLS.Framing.openSenderData(
 			provider, key: senderDataKey, nonce: senderDataNonce,
-			ciphertext: envelope.encryptedSenderData, aad: senderDataAAD)
+			ciphertext: message.encryptedSenderData, aad: senderDataAAD)
 	}
 
 	/// AEAD-opens the content under (`key`, `nonce` with the sender's reuse
 	/// guard applied) and decodes it with `decodePadded`.
 	package static func openContent<Body>(
 		_ provider: any MLS.CipherSuiteProvider,
-		from envelope: PrivateEnvelope,
+		from message: MLS.PrivateMessage,
 		senderData: MLS.Framing.SenderData,
 		key: Data, nonce: Data,
 		decode: (inout MLS.Reader) throws -> Body
@@ -103,14 +78,14 @@ extension MLS.GroupEngine {
 		let guardedNonce = senderData.reuseGuard.applied(to: nonce)
 
 		let aad = MLS.Framing.PrivateContentAAD(
-			groupID: envelope.groupID, epoch: envelope.epoch,
-			contentType: envelope.contentType,
-			authenticatedData: envelope.authenticatedData)
+			groupID: message.groupID, epoch: message.epoch,
+			contentType: message.contentType,
+			authenticatedData: message.authenticatedData)
 		var aadWriter = MLS.Writer()
 		try aad.encode(to: &aadWriter)
 		let plaintext = try provider.aeadOpen(
 			key: key, nonce: guardedNonce, aad: Data(aadWriter.bytes),
-			ciphertext: envelope.ciphertext)
+			ciphertext: message.ciphertext)
 		return try decodePadded(plaintext, decode: decode)
 	}
 
@@ -148,11 +123,11 @@ extension MLS.GroupEngine.Core {
 
 	/// What `openPrivate` recovers before the profile verifies the framing
 	/// signature over its own to-be-signed structure.
-	package struct OpenedEnvelope<Body> {
+	package struct OpenedPrivateMessage<Body> {
 		package let senderData: MLS.Framing.SenderData
-		/// The group context of `envelope.epoch`, which the framing signature binds.
+		/// The group context of `message.epoch`, which the framing signature binds.
 		package let groupContext: MLS.GroupContext
-		/// `envelope.epoch`'s signing key for the sender's leaf.
+		/// `message.epoch`'s signing key for the sender's leaf.
 		package let senderSignatureKey: MLS.SignaturePublicKey
 		package let body: Body
 		package let pending: PendingConsumption
@@ -293,14 +268,14 @@ extension MLS.GroupEngine.Core {
 		contentType: MLS.ContentType, authenticatedData: Data,
 		reuseGuard: MLS.Framing.ReuseGuard, paddingLength: Int,
 		_ provider: any MLS.CipherSuiteProvider
-	) throws -> MLS.GroupEngine.PrivateEnvelope {
+	) throws -> MLS.PrivateMessage {
 		guard let secrets = messageSecrets[epoch] else {
 			throw MLS.GroupError.messageFromUnretainedEpoch(epoch: epoch)
 		}
 		let (key, nonce, generation) = try deriveOwnSendKey(
 			&membership, epoch: epoch, isHandshake: contentType != .application,
 			provider)
-		return try MLS.GroupEngine.sealEnvelope(
+		return try MLS.GroupEngine.sealPrivateMessage(
 			provider, key: key, nonce: nonce,
 			senderData: MLS.Framing.SenderData(
 				leafIndex: membership.leafIndex, generation: generation,
@@ -318,24 +293,24 @@ extension MLS.GroupEngine.Core {
 	/// consumes no generation; only a sender's first-touch chain bootstrap
 	/// persists.
 	package mutating func openPrivate<Body>(
-		_ envelope: MLS.GroupEngine.PrivateEnvelope,
+		_ message: MLS.PrivateMessage,
 		localLeaves: [MLS.LeafIndex],
 		_ provider: any MLS.CipherSuiteProvider,
 		decode: (inout MLS.Reader) throws -> Body
-	) throws -> OpenedEnvelope<Body> {
-		guard envelope.groupID == context.groupID else {
+	) throws -> OpenedPrivateMessage<Body> {
+		guard message.groupID == context.groupID else {
 			throw MLS.GroupError.wrongGroup
 		}
-		guard [.application, .proposal, .commit].contains(envelope.contentType)
+		guard [.application, .proposal, .commit].contains(message.contentType)
 		else {
-			throw MLS.GroupError.wrongContentType(envelope.contentType)
+			throw MLS.GroupError.wrongContentType(message.contentType)
 		}
-		guard let secrets = messageSecrets[envelope.epoch] else {
-			throw MLS.GroupError.messageFromUnretainedEpoch(epoch: envelope.epoch)
+		guard let secrets = messageSecrets[message.epoch] else {
+			throw MLS.GroupError.messageFromUnretainedEpoch(epoch: message.epoch)
 		}
 
 		let senderData = try MLS.GroupEngine.openSenderData(
-			provider, from: envelope, senderDataSecret: secrets.senderDataSecret)
+			provider, from: message, senderDataSecret: secrets.senderDataSecret)
 		// A message framed by any local leaf is this device's own: refuse it
 		// cleanly here rather than let it fall through to a ratchet derivation
 		// that fails later (that leaf's secret was spent by its own send).
@@ -352,14 +327,14 @@ extension MLS.GroupEngine.Core {
 			throw MLS.GroupError.blankSenderLeaf
 		}
 		let (key, nonce, pending) = try deriveReceiveKey(
-			epoch: envelope.epoch, leaf: senderData.leafIndex,
+			epoch: message.epoch, leaf: senderData.leafIndex,
 			generation: senderData.generation,
-			isHandshake: envelope.contentType != .application, provider)
+			isHandshake: message.contentType != .application, provider)
 
 		let body = try MLS.GroupEngine.openContent(
-			provider, from: envelope, senderData: senderData, key: key, nonce: nonce,
+			provider, from: message, senderData: senderData, key: key, nonce: nonce,
 			decode: decode)
-		return OpenedEnvelope(
+		return OpenedPrivateMessage(
 			senderData: senderData, groupContext: secrets.groupContext,
 			senderSignatureKey: senderSignatureKey, body: body, pending: pending)
 	}
