@@ -24,13 +24,12 @@ extension MLS.RFC9420.Group {
 		context: MLS.RFC9420.GroupContext,
 		senderDataSecret: some ContiguousBytes, encryptionSecret: some ContiguousBytes,
 		applicationExportSecret: some ContiguousBytes,
-		tree: MLS.RFC9420.RatchetTree,
 		_ provider: any MLS.CipherSuiteProvider
 	) throws {
 		try core.state.installMessageSecrets(
 			context: context, senderDataSecret: senderDataSecret,
 			encryptionSecret: encryptionSecret,
-			applicationExportSecret: applicationExportSecret, tree: tree)
+			applicationExportSecret: applicationExportSecret)
 	}
 
 	mutating func deriveMessageKey(

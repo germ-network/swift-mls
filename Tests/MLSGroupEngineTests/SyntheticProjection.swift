@@ -107,7 +107,14 @@ enum SyntheticProjection: MLS.GroupEngine.GroupProjection {
 		}
 	}
 
-	static func record(for leaf: SyntheticLeaf) throws -> MLS.TreeKEM.LeafRecord<TagSlot> {
+	static func stored(_ leaf: SyntheticLeaf) throws -> (
+		record: MLS.TreeKEM.LeafRecord<TagSlot>, view: MLS.GroupEngine.LeafView<TagSlot>
+	) {
+		let r = try encodeRecord(leaf)
+		return (r, try decodeView(r))
+	}
+
+	static func encodeRecord(_ leaf: SyntheticLeaf) throws -> MLS.TreeKEM.LeafRecord<TagSlot> {
 		let view = leaf.view
 		var writer = MLS.Writer()
 		try writer.encode(view.encryptionKey)
@@ -127,7 +134,7 @@ enum SyntheticProjection: MLS.GroupEngine.GroupProjection {
 		leaf.view
 	}
 
-	static func view(decoding record: MLS.TreeKEM.LeafRecord<TagSlot>) throws
+	static func decodeView(_ record: MLS.TreeKEM.LeafRecord<TagSlot>) throws
 		-> MLS.GroupEngine.LeafView<TagSlot>
 	{
 		var reader = MLS.Reader(record.encoded)
@@ -229,15 +236,25 @@ func syntheticKeyPackage(_ leaf: SyntheticLeaf) -> SyntheticKeyPackage {
 /// A tree holding `leaves` in order, with a nil entry left blank.
 func syntheticTree(_ leaves: [SyntheticLeaf?]) throws -> MLS.TreeKEM.RatchetTree<TagSlot> {
 	var tree = MLS.TreeKEM.RatchetTree(
-		singleLeaf: try SyntheticProjection.record(for: leaves[0]!))
+		singleLeaf: try SyntheticProjection.encodeRecord(leaves[0]!))
 	for leaf in leaves.dropFirst() {
 		_ = try tree.insertLeaf(
-			try SyntheticProjection.record(for: leaf ?? syntheticLeaf("tmp")))
+			try SyntheticProjection.encodeRecord(leaf ?? syntheticLeaf("tmp")))
 	}
 	for (index, leaf) in leaves.enumerated() where leaf == nil {
 		try tree.setLeaf(MLS.LeafIndex(value: UInt32(index)), to: nil)
 	}
 	return tree
+}
+
+func syntheticMembers(
+	of tree: MLS.TreeKEM.RatchetTree<TagSlot>
+) throws -> [MLS.LeafIndex: MLS.GroupEngine.LeafView<TagSlot>] {
+	var members: [MLS.LeafIndex: MLS.GroupEngine.LeafView<TagSlot>] = [:]
+	for (index, record) in tree.nonBlankLeaves() {
+		members[index] = try SyntheticProjection.decodeView(record)
+	}
+	return members
 }
 
 /// Forwards every operation to `inner` except `validateHpkePublicKey`, which

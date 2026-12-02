@@ -30,14 +30,14 @@ extension MLS.GroupEngine {
 		/// rule judges this type, whatever `kind(of:)` returns.
 		static func proposalType(of proposal: Proposal) -> MLS.ProposalType
 
-		static func record(for leaf: Leaf) throws -> MLS.TreeKEM.LeafRecord<Slot>
+		/// The encoded record and its resolved view for an entering leaf.
+		static func stored(_ leaf: Leaf) throws -> (
+			record: MLS.TreeKEM.LeafRecord<Slot>, view: LeafView<Slot>
+		)
 
 		/// A proposed leaf as it is in memory. Not the same as viewing its
 		/// record: an encoding round trip may rewrite a non-canonical credential.
 		static func view(of leaf: Leaf) -> LeafView<Slot>
-
-		static func view(decoding record: MLS.TreeKEM.LeafRecord<Slot>) throws
-			-> LeafView<Slot>
 
 		/// The leaf's signature only, for a leaf proposed at `leafIndex` of
 		/// `groupID`. The engine validates the leaf's key itself, after this.
@@ -76,7 +76,7 @@ extension MLS.GroupEngine {
 
 	/// The fields of a leaf that RFC 9420 §7.3 policy and the roster read,
 	/// with the credential already resolved.
-	package struct LeafView<Slot: MLS.TreeKEM.NodeKeySlot> {
+	package struct LeafView<Slot: MLS.TreeKEM.NodeKeySlot>: Equatable {
 		package var encryptionKey: Slot
 		package var signatureKey: MLS.SignaturePublicKey
 		package var credential: MLS.Credential

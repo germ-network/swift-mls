@@ -57,8 +57,8 @@ import Testing
 						unmergedLeaves: [])),
 				nil,
 				.leaf(
-					try SyntheticProjection.record(
-						for: syntheticLeaf("b", at: 1))),
+					try SyntheticProjection.encodeRecord(
+						syntheticLeaf("b", at: 1))),
 			])
 		let spy = SpyKeyProvider(rejectedKeys: [Self.key("p")])
 		#expect(throws: MLS.TreeKEM.TreeError.wrongNodeKind(index: 0)) {
@@ -271,7 +271,9 @@ import Testing
 		let leafSecretKey = try MLS.HpkeSecretKey(Data(repeating: 0x21, count: 32))
 		return Fixture(
 			input: MLS.GroupEngine.JoinInput(
-				context: context, tree: tree, signer: MLS.LeafIndex(value: 0),
+				context: context, tree: tree,
+				members: try syntheticMembers(of: tree),
+				signer: MLS.LeafIndex(value: 0),
 				myLeafIndex: MLS.LeafIndex(value: myLeaf),
 				leafSecretKey: leafSecretKey,
 				pathSecret: pathSecret, epoch: epoch,

@@ -526,7 +526,7 @@ extension MLS.RFC9420.Group {
 
 		let retention = core.retention.policy
 
-		var groupCore = MLS.RFC9420.GroupCore(
+		var groupCore = try MLS.RFC9420.GroupCore(
 			context: context, tree: tree,
 			interimTranscriptHash: core.interimTranscriptHash,
 			epoch: epoch, retention: retention,

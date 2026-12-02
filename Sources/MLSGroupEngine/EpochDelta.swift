@@ -18,6 +18,7 @@ extension MLS.GroupEngine {
 		package let baseMemberships: Set<MLS.LeafIndex>
 		package let newContext: MLS.GroupContext
 		package let newTree: MLS.TreeKEM.RatchetTree<P.Slot>
+		package let newMembers: [MLS.LeafIndex: LeafView<P.Slot>]
 		package let newEpoch: MLS.EpochSecrets
 		/// One entry per surviving membership, keyed by its leaf.
 		package let newSecretKeysByLeaf: [MLS.LeafIndex: [UInt32: MLS.HpkeSecretKey]]
@@ -32,6 +33,7 @@ extension MLS.GroupEngine {
 		package init(
 			base: MLS.GroupContext, baseMemberships: Set<MLS.LeafIndex>,
 			newContext: MLS.GroupContext, newTree: MLS.TreeKEM.RatchetTree<P.Slot>,
+			newMembers: [MLS.LeafIndex: LeafView<P.Slot>],
 			newEpoch: MLS.EpochSecrets,
 			newSecretKeysByLeaf: [MLS.LeafIndex: [UInt32: MLS.HpkeSecretKey]],
 			newInterimTranscriptHash: Data, newMessageStore: MessageSecrets,
@@ -42,6 +44,7 @@ extension MLS.GroupEngine {
 			self.baseMemberships = baseMemberships
 			self.newContext = newContext
 			self.newTree = newTree
+			self.newMembers = newMembers
 			self.newEpoch = newEpoch
 			self.newSecretKeysByLeaf = newSecretKeysByLeaf
 			self.newInterimTranscriptHash = newInterimTranscriptHash
@@ -77,7 +80,7 @@ extension MLS.GroupEngine {
 			}
 			var resultCore = core
 			resultCore.context = newContext
-			resultCore.tree = newTree
+			resultCore.replaceTree(newTree, members: newMembers)
 			resultCore.epoch = newEpoch
 			resultCore.interimTranscriptHash = newInterimTranscriptHash
 			var resultMemberships = memberships.filter {

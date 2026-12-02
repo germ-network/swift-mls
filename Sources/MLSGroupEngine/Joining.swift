@@ -16,6 +16,7 @@ extension MLS.GroupEngine {
 	package struct JoinInput<P: GroupProjection> {
 		package let context: MLS.GroupContext
 		package let tree: MLS.TreeKEM.RatchetTree<P.Slot>
+		package let members: [MLS.LeafIndex: LeafView<P.Slot>]
 		package let signer: MLS.LeafIndex
 		package let myLeafIndex: MLS.LeafIndex
 		/// The HPKE secret key for the joiner's own leaf.
@@ -28,12 +29,14 @@ extension MLS.GroupEngine {
 
 		package init(
 			context: MLS.GroupContext, tree: MLS.TreeKEM.RatchetTree<P.Slot>,
+			members: [MLS.LeafIndex: LeafView<P.Slot>],
 			signer: MLS.LeafIndex, myLeafIndex: MLS.LeafIndex,
 			leafSecretKey: MLS.HpkeSecretKey, pathSecret: SecretBytes?,
 			epoch: MLS.KeySchedule.Epoch, confirmationTag: MLS.ConfirmationTag
 		) {
 			self.context = context
 			self.tree = tree
+			self.members = members
 			self.signer = signer
 			self.myLeafIndex = myLeafIndex
 			self.leafSecretKey = leafSecretKey
@@ -141,7 +144,7 @@ extension MLS.GroupEngine.Core {
 		try postJoinCheck?(context, join.tree)
 
 		var core = Self(
-			context: context, tree: join.tree,
+			context: context, tree: join.tree, members: join.members,
 			interimTranscriptHash: try MLS.Framing.interimTranscriptHash(
 				provider, confirmed: context.confirmedTranscriptHash,
 				confirmationTag: join.confirmationTag),
@@ -150,8 +153,7 @@ extension MLS.GroupEngine.Core {
 		try core.installMessageSecrets(
 			context: context, senderDataSecret: join.epoch.senderDataSecret,
 			encryptionSecret: join.epoch.encryptionSecret,
-			applicationExportSecret: join.epoch.applicationExportSecret,
-			tree: join.tree)
+			applicationExportSecret: join.epoch.applicationExportSecret)
 		return (
 			core,
 			MLS.Membership(leafIndex: join.myLeafIndex, secretKeys: secretKeys)

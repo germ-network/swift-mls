@@ -301,7 +301,9 @@ struct CommitRejectionTests {
 			return
 		}
 		var group = f.group
-		try group.tree.setLeaf(senderIndex, to: nil)
+		var modifiedTree = group.tree
+		try modifiedTree.setLeaf(senderIndex, to: nil)
+		try group.replaceTree(modifiedTree)
 		#expect(throws: MLS.RFC9420.GroupError.blankSenderLeaf) {
 			_ = try group.processing(
 				f.provider, commit: f.commit, proposals: f.store, psk: { _ in nil })

@@ -37,9 +37,11 @@ import Testing
 		messageSecrets: [UInt64: MLS.GroupEngine.MessageSecrets] = [:],
 		exporterTrees: [UInt64: MLS.Extensions.ExporterTree] = [:]
 	) throws -> MLS.GroupEngine.Core<Projection> {
-		MLS.GroupEngine.Core<Projection>(
+		let tree = try syntheticTree([syntheticLeaf("a", at: 0)])
+		return MLS.GroupEngine.Core<Projection>(
 			context: makeContext(epoch: epoch),
-			tree: try syntheticTree([syntheticLeaf("a", at: 0)]),
+			tree: tree,
+			members: try syntheticMembers(of: tree),
 			interimTranscriptHash: Data([0xCC]),
 			epoch: try makeEpochSecrets(),
 			retention: retention,
@@ -140,7 +142,8 @@ import Testing
 		var (store, exporter) = try MLS.GroupEngine.Core<Projection>.makeEpochMessageState(
 			context: context, senderDataSecret: senderDataSecret,
 			encryptionSecret: encryptionSecret,
-			applicationExportSecret: exportSecret, tree: tree)
+			applicationExportSecret: exportSecret,
+			members: try syntheticMembers(of: tree), leafCount: tree.leafCount)
 
 		#expect(store.groupContext == context)
 		#expect(store.senderDataSecret == senderDataSecret)
@@ -183,12 +186,11 @@ import Testing
 			epoch: 1, retention: MLS.RetentionPolicy(messageSecretsDepth: 2),
 			messageSecrets: existing)
 
-		let newTree = try syntheticTree([syntheticLeaf("n0", at: 0)])
 		let newSenderData = try SecretBytes(bytes: Data(repeating: 0x55, count: 32))
 		try core.installMessageSecrets(
 			context: makeContext(epoch: 5), senderDataSecret: newSenderData,
 			encryptionSecret: Data(repeating: 0x66, count: 32),
-			applicationExportSecret: Data(repeating: 0x77, count: 32), tree: newTree)
+			applicationExportSecret: Data(repeating: 0x77, count: 32))
 
 		// Prunes against the installed context's epoch (5), not core.context.epoch (1).
 		#expect(Set(core.messageSecrets.keys) == [3, 4, 5])
@@ -202,7 +204,7 @@ import Testing
 		try core.installMessageSecrets(
 			context: makeContext(epoch: 6), senderDataSecret: newSenderData,
 			encryptionSecret: Data(repeating: 0x66, count: 32),
-			applicationExportSecret: Data(repeating: 0x77, count: 32), tree: newTree)
+			applicationExportSecret: Data(repeating: 0x77, count: 32))
 		#expect(Set(core.messageSecrets.keys) == [6])
 
 		// Below depth, pruning saturates at 0 and keeps every epoch.
@@ -212,7 +214,7 @@ import Testing
 		try shallow.installMessageSecrets(
 			context: makeContext(epoch: 2), senderDataSecret: newSenderData,
 			encryptionSecret: Data(repeating: 0x66, count: 32),
-			applicationExportSecret: Data(repeating: 0x77, count: 32), tree: newTree)
+			applicationExportSecret: Data(repeating: 0x77, count: 32))
 		#expect(Set(shallow.messageSecrets.keys) == [0, 1, 2])
 	}
 
@@ -231,8 +233,7 @@ import Testing
 			context: makeContext(epoch: 4),
 			senderDataSecret: Data(repeating: 0x11, count: 32),
 			encryptionSecret: Data(repeating: 0x22, count: 32),
-			applicationExportSecret: newExportSecret,
-			tree: try syntheticTree([syntheticLeaf("a", at: 0)]))
+			applicationExportSecret: newExportSecret)
 
 		#expect(Set(core.exporterTrees.keys) == [4])
 		let provider = try #require(
@@ -244,24 +245,5 @@ import Testing
 		#expect(
 			try installed.safeExportSecret(provider, componentID: component)
 				== expected.safeExportSecret(provider, componentID: component))
-	}
-
-	/// Building the epoch store throws when a non-blank leaf does not decode.
-	@Test
-	func epochMessageStateThrowsWhenALeafDoesNotDecode() throws {
-		var tree = try syntheticTree([syntheticLeaf("a", at: 0)])
-		_ = try tree.insertLeaf(
-			MLS.TreeKEM.LeafRecord(
-				encryptionKey: TagSlot(Data("bad".utf8)), parentHash: nil,
-				encoded: Data([0xFF])))
-
-		#expect(throws: MLS.CodecError.self) {
-			_ = try MLS.GroupEngine.Core<Projection>.makeEpochMessageState(
-				context: makeContext(epoch: 1),
-				senderDataSecret: Data(repeating: 0x11, count: 32),
-				encryptionSecret: Data(repeating: 0x22, count: 32),
-				applicationExportSecret: Data(repeating: 0x33, count: 32),
-				tree: tree)
-		}
 	}
 }

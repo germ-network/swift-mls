@@ -568,7 +568,7 @@ extension MLS.RFC9420.Group {
 		byLeaf: [MLS.LeafIndex: MLS.RFC9420.Capabilities],
 		credentialTypes: Set<MLS.RFC9420.CredentialType>
 	) {
-		try MLS.RFC9420.EngineProjection.memberRoster(of: tree)
+		MLS.RFC9420.EngineProjection.memberRoster(of: core.state.members)
 	}
 
 	/// Resolved Updates that carry a migration-supplied leaf secret

@@ -100,7 +100,7 @@ extension MLS.RFC9420.Group {
 		let interim = try MLS.Framing.interimTranscriptHash(
 			provider, confirmed: Data(), confirmationTag: confirmationTag)
 
-		var group = MLS.RFC9420.Group(
+		var group = try MLS.RFC9420.Group(
 			context: context, tree: tree, interimTranscriptHash: interim,
 			myLeafIndex: MLS.LeafIndex(value: 0),
 			epoch: EpochSecrets(retaining: fanOut),
@@ -109,8 +109,7 @@ extension MLS.RFC9420.Group {
 		try group.installMessageSecrets(
 			context: context, senderDataSecret: fanOut.senderDataSecret,
 			encryptionSecret: fanOut.encryptionSecret,
-			applicationExportSecret: fanOut.applicationExportSecret, tree: tree,
-			provider)
+			applicationExportSecret: fanOut.applicationExportSecret, provider)
 		return group
 	}
 

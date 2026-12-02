@@ -54,12 +54,14 @@ import Testing
 			exporterSecret: try SecretBytes(bytes: Data(repeating: 2, count: 32)),
 			epochAuthenticator: Data(repeating: 3, count: 32),
 			membershipKey: try SecretBytes(bytes: Data(repeating: 4, count: 32)))
+		let tree = try syntheticTree(synthetic)
 		let core = Core(
 			context: MLS.GroupContext(
 				version: .mls10, cipherSuite: .curve25519Aes128,
 				groupID: syntheticGroupID, epoch: 1, treeHash: Data(),
 				confirmedTranscriptHash: Data(), extensions: []),
-			tree: try syntheticTree(synthetic), interimTranscriptHash: Data(),
+			tree: tree, members: try syntheticMembers(of: tree),
+			interimTranscriptHash: Data(),
 			epoch: epochSecrets, resumptionPsks: [:], messageSecrets: [:])
 		let memberships = locals.map {
 			MLS.Membership(leafIndex: index($0), secretKeys: [2 * $0: keys[Int($0)].0])

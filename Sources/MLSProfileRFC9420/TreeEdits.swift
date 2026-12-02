@@ -29,7 +29,8 @@ extension MLS.TreeKEM.RatchetTree where Slot == MLS.HpkePublicKey {
 		case .add, .update, .remove: break
 		default: throw MLS.RFC9420.TreeEditError.notATreeEditingProposal
 		}
+		var unusedMembers: [MLS.LeafIndex: MLS.GroupEngine.LeafView<MLS.HpkePublicKey>] = [:]
 		return try MLS.RFC9420.EngineProjection.applyTreeEdit(
-			kind, sender: sender, to: &self)
+			kind, sender: sender, to: &self, members: &unusedMembers)
 	}
 }
