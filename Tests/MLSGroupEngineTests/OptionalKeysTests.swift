@@ -12,7 +12,7 @@ import MLSVocabulary
 import SecretBytes
 import Testing
 
-/// Stage 2 (I-13): optional HPKE keys in `encryptionKey(of:)` and
+/// Optional HPKE keys in `encryptionKey(of:)` and
 /// `CommitInput.path.nodes`, validating each present key once and binding it
 /// to its slot.
 @Suite struct OptionalKeysTests {
@@ -227,19 +227,42 @@ import Testing
 		#expect(spy.validatedKeys.isEmpty)
 	}
 
-	/// Property: `validateJoinedTree` validates only the given subset of
-	/// resolved `nodeKeys` in order and succeeds.
+	/// Property: `validateJoinedTree` validates only the resolved `nodeKeys`
+	/// subset and `Core.makeJoined` installs the `JoinInput.memberViews` roster
+	/// including leaves with `keyResolved == false`.
 	@Test
 	func joinWithUnresolvedKeysValidatesGivenSubset() throws {
 		let leaf0 = syntheticLeaf("a", at: 0)
-		let leaf1 = syntheticLeaf("b", at: 1)
+		let leaf1 = syntheticLeaf("b", at: 1, keyResolved: false)
 		let tree = try syntheticTree([leaf0, leaf1])
 		let hash = try tree.treeHash(Self.suite)
-		let k0 = MLS.HpkePublicKey(Data("a".utf8))
+		let resolvedKeys = [leaf0, leaf1].compactMap { Projection.encryptionKey(of: $0) }
 		let spy = SpyKeyProvider()
 
 		try MLS.GroupEngine.validateJoinedTree(
-			tree, nodeKeys: [k0], treeHash: hash, provider: spy)
+			tree, nodeKeys: resolvedKeys, treeHash: hash, provider: spy)
+		let k0 = try #require(Projection.encryptionKey(of: leaf0))
+		#expect(spy.validatedKeys == [k0])
+
+		let context = makeContext(epoch: 3, treeHash: hash)
+		let zeros = try SecretBytes(bytes: Data(repeating: 0, count: Self.suite.hashSize))
+		let epoch = try MLS.KeySchedule.advance(
+			Self.suite, initSecret: zeros, commitSecret: zeros,
+			pskSecret: try MLS.KeySchedule.pskSecret(Self.suite, psks: []),
+			groupContext: try context.mlsEncoded())
+		let tag = try MLS.Framing.confirmationTag(
+			Self.suite, confirmationKey: epoch.confirmationKey,
+			confirmedTranscriptHash: context.confirmedTranscriptHash)
+		let joinMemberViews = try syntheticMembers(of: tree)
+		let leafSecretKey = try MLS.HpkeSecretKey(Data(repeating: 0x21, count: 32))
+		let (core, _) = try MLS.GroupEngine.Core<Projection>.makeJoined(
+			MLS.GroupEngine.JoinInput(
+				context: context, tree: tree, memberViews: joinMemberViews,
+				signer: index(0), myLeafIndex: index(1),
+				leafSecretKey: leafSecretKey, pathSecret: nil,
+				epoch: epoch, confirmationTag: tag),
+			provider: spy)
+		#expect(core.memberViews == joinMemberViews)
 		#expect(spy.validatedKeys == [k0])
 	}
 }

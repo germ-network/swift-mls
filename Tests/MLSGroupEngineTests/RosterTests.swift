@@ -12,7 +12,7 @@ import MLSVocabulary
 import SecretBytes
 import Testing
 
-/// Stage 1 (I-12): `Core.memberViews` maintains `LeafView<P.Slot>` for every
+/// `Core.memberViews` maintains `LeafView<P.Slot>` for every
 /// non-blank leaf and the engine reads views from it rather than decoding tree
 /// records.
 @Suite struct RosterTests {

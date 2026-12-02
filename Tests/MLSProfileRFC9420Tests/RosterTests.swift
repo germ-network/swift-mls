@@ -8,7 +8,7 @@ import Testing
 
 @testable import MLSProfileRFC9420
 
-/// Stage 1 (I-12): RFC 9420's engine roster matches decoded tree records
+/// RFC 9420's engine roster matches decoded tree records
 /// across every group lifecycle step.
 @Suite("RFC 9420 roster parity")
 struct RosterTests {
