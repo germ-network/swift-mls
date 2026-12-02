@@ -36,7 +36,7 @@ extension MLS.RFC9420 {
 			proposal.type
 		}
 
-		package static func stored(_ leaf: Leaf) throws -> (
+		package static func storage(for leaf: Leaf) throws -> (
 			record: MLS.RFC9420.LeafRecord, view: MLS.GroupEngine.LeafView<Slot>
 		) {
 			let r = try leaf.record

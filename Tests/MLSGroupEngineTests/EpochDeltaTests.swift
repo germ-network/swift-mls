@@ -82,7 +82,7 @@ import Testing
 		let resolvedEpoch = try epoch ?? makeEpochSecrets(seed: 0x01)
 		return MLS.GroupEngine.Core<Projection>(
 			context: resolvedContext, tree: resolvedTree,
-			members: try syntheticMembers(of: resolvedTree),
+			memberViews: try syntheticMembers(of: resolvedTree),
 			interimTranscriptHash: interimTranscriptHash, epoch: resolvedEpoch,
 			retention: retention, resumptionPsks: resumptionPsks,
 			messageSecrets: messageSecrets, exporterTrees: exporterTrees)
@@ -131,7 +131,7 @@ import Testing
 		return MLS.GroupEngine.EpochDelta<Projection>(
 			base: resolvedBase, baseMemberships: baseMemberships,
 			newContext: resolvedNewContext, newTree: resolvedNewTree,
-			newMembers: try syntheticMembers(of: resolvedNewTree),
+			newMemberViews: try syntheticMembers(of: resolvedNewTree),
 			newEpoch: resolvedNewEpoch, newSecretKeysByLeaf: resolvedKeys,
 			newInterimTranscriptHash: newInterimTranscriptHash,
 			newMessageStore: resolvedStore, newExporterTree: resolvedExporter,

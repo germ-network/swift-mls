@@ -108,7 +108,7 @@ enum SyntheticProjection: MLS.GroupEngine.GroupProjection {
 		}
 	}
 
-	static func stored(_ leaf: SyntheticLeaf) throws -> (
+	static func storage(for leaf: SyntheticLeaf) throws -> (
 		record: MLS.TreeKEM.LeafRecord<TagSlot>, view: MLS.GroupEngine.LeafView<TagSlot>
 	) {
 		let r = try encodeRecord(leaf)

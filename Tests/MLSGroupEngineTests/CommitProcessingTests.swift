@@ -55,7 +55,7 @@ import Testing
 			membershipKey: try makeSecret(0x04))
 		return MLS.GroupEngine.Core(
 			context: groupContext(epoch: epoch), tree: resolvedTree,
-			members: try syntheticMembers(of: resolvedTree),
+			memberViews: try syntheticMembers(of: resolvedTree),
 			interimTranscriptHash: Data(), epoch: epochSecrets,
 			resumptionPsks: resumptionPsks, messageSecrets: messageSecrets)
 	}
@@ -87,7 +87,8 @@ import Testing
 		provider: any MLS.CipherSuiteProvider
 	) throws -> MLS.ConfirmationTag {
 		let applied = try SyntheticProjection.applyProposals(
-			proposals, committer: committer, to: core.tree, members: core.members)
+			proposals, committer: committer, to: core.tree,
+			memberViews: core.memberViews)
 		let commitSecret = try SecretBytes(
 			bytes: Data(repeating: 0, count: provider.hashSize))
 		let confirmedTranscriptHash = try MLS.Framing.confirmedTranscriptHash(
@@ -142,7 +143,7 @@ import Testing
 		#expect(throws: SyntheticError.badLeafSignature) {
 			try SyntheticProjection.validateProposalList(
 				[(.update(leaf), .member(index(1)))], committer: index(0),
-				tree: tree, members: try syntheticMembers(of: tree),
+				tree: tree, memberViews: try syntheticMembers(of: tree),
 				groupContext: groupContext(), groupRequirements: nil,
 				currentTime: nil,
 				provider: spy)
@@ -158,7 +159,7 @@ import Testing
 		Self.expectInvalidPublicKey {
 			_ = try SyntheticProjection.validateProposalList(
 				[(.update(leaf), .member(index(1)))], committer: index(0),
-				tree: tree, members: try syntheticMembers(of: tree),
+				tree: tree, memberViews: try syntheticMembers(of: tree),
 				groupContext: groupContext(), groupRequirements: nil,
 				currentTime: nil,
 				provider: spy)
@@ -176,7 +177,7 @@ import Testing
 		Self.expectInvalidPublicKey {
 			_ = try SyntheticProjection.validateProposalList(
 				[(.update(leaf), .member(index(1)))], committer: index(0),
-				tree: tree, members: try syntheticMembers(of: tree),
+				tree: tree, memberViews: try syntheticMembers(of: tree),
 				groupContext: groupContext(), groupRequirements: nil,
 				currentTime: nil,
 				provider: spy)
@@ -685,7 +686,7 @@ import Testing
 							encryptionKey: TagSlot(
 								Data("fresh-parent".utf8)),
 							encryptedPathSecrets: []),
-						key: Optional(
+						publicKey: Optional(
 							MLS.HpkePublicKey(Data("fresh-parent".utf8))
 						)
 					)

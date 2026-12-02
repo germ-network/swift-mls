@@ -272,7 +272,7 @@ import Testing
 		return Fixture(
 			input: MLS.GroupEngine.JoinInput(
 				context: context, tree: tree,
-				members: try syntheticMembers(of: tree),
+				memberViews: try syntheticMembers(of: tree),
 				signer: MLS.LeafIndex(value: 0),
 				myLeafIndex: MLS.LeafIndex(value: myLeaf),
 				leafSecretKey: leafSecretKey,

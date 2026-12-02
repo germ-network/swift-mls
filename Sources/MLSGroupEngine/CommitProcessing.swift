@@ -25,7 +25,8 @@ extension MLS.GroupEngine {
 			(
 				leaf: P.Leaf,
 				nodes: [(
-					node: MLS.TreeKEM.PathNode<P.Slot>, key: MLS.HpkePublicKey?
+					node: MLS.TreeKEM.PathNode<P.Slot>,
+					publicKey: MLS.HpkePublicKey?
 				)]
 			)?
 		package let confirmedTranscriptHashInput: Data
@@ -41,7 +42,8 @@ extension MLS.GroupEngine {
 			path: (
 				leaf: P.Leaf,
 				nodes: [(
-					node: MLS.TreeKEM.PathNode<P.Slot>, key: MLS.HpkePublicKey?
+					node: MLS.TreeKEM.PathNode<P.Slot>,
+					publicKey: MLS.HpkePublicKey?
 				)]
 			)?,
 			confirmedTranscriptHashInput: Data, confirmationTag: MLS.ConfirmationTag,
@@ -95,7 +97,7 @@ extension MLS.GroupEngine.Core {
 			(MLS.GroupContext, MLS.TreeKEM.RatchetTree<P.Slot>) throws -> Void
 		)? = nil
 	) throws -> MLS.GroupEngine.ValidatedCommit<P> {
-		guard let senderLeaf = members[commit.committer] else {
+		guard let senderLeaf = memberViews[commit.committer] else {
 			throw MLS.GroupError.blankSenderLeaf
 		}
 
@@ -111,7 +113,7 @@ extension MLS.GroupEngine.Core {
 		// resolved list against provisional extensions.
 		let updateChanges = try P.validateProposalList(
 			commit.proposals, committer: commit.committer, tree: tree,
-			members: members, groupContext: context,
+			memberViews: memberViews, groupContext: context,
 			groupRequirements: groupRequirements,
 			currentTime: currentTime, provider: provider)
 
@@ -150,9 +152,9 @@ extension MLS.GroupEngine.Core {
 		// 6: apply proposals in §12.3's order (update, remove, add).
 		let applied = try P.applyProposals(
 			commit.proposals, committer: commit.committer, to: tree,
-			members: members)
+			memberViews: memberViews)
 		var provisionalTree = applied.tree
-		var provisionalMembers = applied.members
+		var provisionalMembers = applied.memberViews
 		let blankedNodes = applied.blankedNodes
 		let added = applied.added.map {
 			(leaf: $0.leaf, presentation: $0.view.presentation)
@@ -194,7 +196,7 @@ extension MLS.GroupEngine.Core {
 				appDataUpdates: [], customProposals: [])
 			let delta = MLS.GroupEngine.EpochDelta<P>(
 				base: context, baseMemberships: localLeaves,
-				newContext: context, newTree: tree, newMembers: members,
+				newContext: context, newTree: tree, newMemberViews: memberViews,
 				newEpoch: epoch, newSecretKeysByLeaf: [:],
 				newInterimTranscriptHash: interimTranscriptHash,
 				newMessageStore: store, newExporterTree: exporter,
@@ -251,7 +253,7 @@ extension MLS.GroupEngine.Core {
 			try MLS.GroupEngine.checkUpdatePathKeysAreFresh(
 				pathSlots, in: provisionalTree)
 			for entry in path.nodes {
-				if let key = entry.key {
+				if let key = entry.publicKey {
 					guard
 						try P.Slot.commitment(to: key, provider)
 							== entry.node.encryptionKey
@@ -264,7 +266,7 @@ extension MLS.GroupEngine.Core {
 			if let leafKey = P.encryptionKey(of: path.leaf) {
 				pathKeys.append(leafKey)
 			}
-			pathKeys.append(contentsOf: path.nodes.compactMap(\.key))
+			pathKeys.append(contentsOf: path.nodes.compactMap(\.publicKey))
 			// Library policy: validate present UpdatePath HPKE keys before merge.
 			for key in pathKeys {
 				try provider.validateHpkePublicKey(key)
@@ -275,7 +277,7 @@ extension MLS.GroupEngine.Core {
 				new: pathLeafView.presentation
 			)
 
-			let (pathRecord, pathRecordView) = try P.stored(path.leaf)
+			let (pathRecord, pathRecordView) = try P.storage(for: path.leaf)
 			try provisionalTree.applyUpdatePath(
 				sender: commit.committer, leaf: pathRecord,
 				pathNodes: pathNodeSlots, provider)
@@ -342,7 +344,7 @@ extension MLS.GroupEngine.Core {
 			updateChanges: updateChanges, added: added,
 			committerChange: committerChange, removedLeaves: removedLeaves,
 			localLeaves: localLeaves, removedLocal: removedLocal,
-			advance: advance, tree: provisionalTree, members: provisionalMembers,
+			advance: advance, tree: provisionalTree, memberViews: provisionalMembers,
 			newSecretKeysByLeaf: newSecretKeysByLeaf, provider)
 	}
 
@@ -497,7 +499,7 @@ extension MLS.GroupEngine.Core {
 			epoch: MLS.KeySchedule.Epoch, confirmationTag: MLS.ConfirmationTag
 		),
 		tree: MLS.TreeKEM.RatchetTree<P.Slot>,
-		members: [MLS.LeafIndex: MLS.GroupEngine.LeafView<P.Slot>],
+		memberViews: [MLS.LeafIndex: MLS.GroupEngine.LeafView<P.Slot>],
 		newSecretKeysByLeaf: [MLS.LeafIndex: [UInt32: MLS.HpkeSecretKey]],
 		_ provider: any MLS.CipherSuiteProvider
 	) throws -> MLS.GroupEngine.ValidatedCommit<P> {
@@ -508,7 +510,7 @@ extension MLS.GroupEngine.Core {
 			context: newContext, senderDataSecret: newEpoch.senderDataSecret,
 			encryptionSecret: newEpoch.encryptionSecret,
 			applicationExportSecret: newEpoch.applicationExportSecret,
-			members: members, leafCount: tree.leafCount)
+			memberViews: memberViews, leafCount: tree.leafCount)
 		let newInterim = try MLS.Framing.interimTranscriptHash(
 			provider, confirmed: advance.confirmedTranscriptHash,
 			confirmationTag: advance.confirmationTag)
@@ -536,7 +538,7 @@ extension MLS.GroupEngine.Core {
 			customProposals: customProposals)
 		let delta = MLS.GroupEngine.EpochDelta<P>(
 			base: context, baseMemberships: localLeaves,
-			newContext: newContext, newTree: tree, newMembers: members,
+			newContext: newContext, newTree: tree, newMemberViews: memberViews,
 			newEpoch: MLS.EpochSecrets(retaining: newEpoch),
 			newSecretKeysByLeaf: newSecretKeysByLeaf,
 			newInterimTranscriptHash: newInterim,

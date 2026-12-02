@@ -16,13 +16,13 @@ struct RosterTests {
 		.cipherSuiteProvider(for: .curve25519Aes128)!
 
 	private func assertRosterParity(_ group: MLS.RFC9420.Group) throws {
-		let members = group.core.state.members
+		let memberViews = group.core.state.memberViews
 		let nonBlank = group.tree.nonBlankLeaves()
-		#expect(Set(members.keys) == Set(nonBlank.map(\.index)))
+		#expect(Set(memberViews.keys) == Set(nonBlank.map(\.index)))
 		for (index, record) in nonBlank {
 			let decoded = try MLS.RFC9420.LeafNode(mlsEncoded: record.encoded)
 				.engineView
-			#expect(members[index] == decoded)
+			#expect(memberViews[index] == decoded)
 		}
 	}
 

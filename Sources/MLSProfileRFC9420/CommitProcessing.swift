@@ -547,7 +547,7 @@ extension MLS.RFC9420.Group {
 				nodes: path.nodes.map {
 					(
 						node: $0.pathNode,
-						key: Optional($0.pathNode.encryptionKey)
+						publicKey: Optional($0.pathNode.encryptionKey)
 					)
 				}
 			)
@@ -572,11 +572,11 @@ extension MLS.RFC9420.Group {
 	/// required capabilities from `context.extensions` where receive takes
 	/// them from `provisionalExtensions` (post any GroupContextExtensions
 	/// proposal in the SAME resolved list).
-	func currentMemberRoster() throws -> (
+	func currentMemberRoster() -> (
 		byLeaf: [MLS.LeafIndex: MLS.RFC9420.Capabilities],
 		credentialTypes: Set<MLS.RFC9420.CredentialType>
 	) {
-		MLS.RFC9420.EngineProjection.memberRoster(of: core.state.members)
+		MLS.RFC9420.EngineProjection.memberRoster(of: core.state.memberViews)
 	}
 
 	/// Resolved Updates that carry a migration-supplied leaf secret

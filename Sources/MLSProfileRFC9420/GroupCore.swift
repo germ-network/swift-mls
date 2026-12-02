@@ -32,7 +32,7 @@ extension MLS.RFC9420 {
 
 		package mutating func replaceTree(_ newTree: MLS.RFC9420.RatchetTree) throws {
 			state.replaceTree(
-				newTree, members: try EngineProjection.memberViews(of: newTree))
+				newTree, memberViews: try EngineProjection.memberViews(of: newTree))
 		}
 
 		public internal(set) var interimTranscriptHash: Data {
@@ -95,7 +95,7 @@ extension MLS.RFC9420 {
 		) throws {
 			self.state = MLS.GroupEngine.Core(
 				context: context, tree: tree,
-				members: try EngineProjection.memberViews(of: tree),
+				memberViews: try EngineProjection.memberViews(of: tree),
 				interimTranscriptHash: interimTranscriptHash, epoch: epoch,
 				retention: retention, resumptionPsks: resumptionPsks,
 				messageSecrets: messageSecrets, exporterTrees: exporterTrees)

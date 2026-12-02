@@ -31,7 +31,7 @@ extension MLS.GroupEngine {
 		static func proposalType(of proposal: Proposal) -> MLS.ProposalType
 
 		/// The encoded record and its resolved view for an entering leaf.
-		static func stored(_ leaf: Leaf) throws -> (
+		static func storage(for leaf: Leaf) throws -> (
 			record: MLS.TreeKEM.LeafRecord<Slot>, view: LeafView<Slot>
 		)
 

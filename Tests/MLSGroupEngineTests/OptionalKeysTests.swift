@@ -36,7 +36,9 @@ import Testing
 		memberships: [MLS.Membership],
 		pathResult: (
 			leaf: SyntheticLeaf,
-			nodes: [(node: MLS.TreeKEM.PathNode<TagSlot>, key: MLS.HpkePublicKey?)],
+			nodes: [(
+				node: MLS.TreeKEM.PathNode<TagSlot>, publicKey: MLS.HpkePublicKey?
+			)],
 			transcriptInput: Data,
 			confirmationTag: MLS.ConfirmationTag
 		)
@@ -51,7 +53,7 @@ import Testing
 		let core = MLS.GroupEngine.Core<Projection>(
 			context: makeContext(treeHash: try tree.treeHash(provider)),
 			tree: tree,
-			members: try syntheticMembers(of: tree),
+			memberViews: try syntheticMembers(of: tree),
 			interimTranscriptHash: Data(repeating: 0xAA, count: provider.hashSize),
 			epoch: MLS.EpochSecrets(
 				restoringInitSecret: try SecretBytes(
@@ -100,7 +102,7 @@ import Testing
 				node: MLS.TreeKEM.PathNode(
 					encryptionKey: TagSlot($0.encryptionKey.data),
 					encryptedPathSecrets: $0.encryptedPathSecrets),
-				key: Optional($0.encryptionKey)
+				publicKey: Optional($0.encryptionKey)
 			)
 		}
 		return (
@@ -113,14 +115,14 @@ import Testing
 	}
 
 	/// Property: `validatedCommit` succeeds when `path.leaf` or `path.nodes`
-	/// omit resolved HPKE keys (`key == nil` / `keyResolved == false`).
+	/// omit resolved HPKE keys (`publicKey == nil` / `keyResolved == false`).
 	@Test
 	func partialPathReceiveSucceedsWithMissingNodeKeys() throws {
 		let setup = try makeTwoMemberGroup()
 		var unresolvedLeaf = setup.pathResult.leaf
 		unresolvedLeaf.keyResolved = false
 		let missingNodes = setup.pathResult.nodes.map {
-			(node: $0.node, key: MLS.HpkePublicKey?.none)
+			(node: $0.node, publicKey: MLS.HpkePublicKey?.none)
 		}
 
 		let input = MLS.GroupEngine.CommitInput<Projection>(
@@ -147,7 +149,7 @@ import Testing
 		let setup = try makeTwoMemberGroup()
 		let wrongKey = try Self.suite.hpkeGenerateKeyPair().1
 		let mismatchedNodes = setup.pathResult.nodes.map {
-			(node: $0.node, key: Optional(wrongKey))
+			(node: $0.node, publicKey: Optional(wrongKey))
 		}
 		let input = MLS.GroupEngine.CommitInput<Projection>(
 			committer: index(0),
@@ -170,7 +172,7 @@ import Testing
 		let setup = try makeTwoMemberGroup()
 		let spy = SpyKeyProvider()
 		let leafKey = try #require(Projection.encryptionKey(of: setup.pathResult.leaf))
-		let nodeKey = try #require(setup.pathResult.nodes[0].key)
+		let nodeKey = try #require(setup.pathResult.nodes[0].publicKey)
 
 		let input = MLS.GroupEngine.CommitInput<Projection>(
 			committer: index(0),
@@ -191,7 +193,9 @@ import Testing
 			proposals: [],
 			path: (
 				leaf: unresolvedLeaf,
-				nodes: setup.pathResult.nodes.map { (node: $0.node, key: nil) }
+				nodes: setup.pathResult.nodes.map {
+					(node: $0.node, publicKey: nil)
+				}
 			),
 			confirmedTranscriptHashInput: setup.pathResult.transcriptInput,
 			confirmationTag: setup.pathResult.confirmationTag)
@@ -214,7 +218,7 @@ import Testing
 			[(.update(updateLeaf), .member(index(1)))],
 			committer: index(0),
 			tree: tree,
-			members: try syntheticMembers(of: tree),
+			memberViews: try syntheticMembers(of: tree),
 			groupContext: makeContext(),
 			groupRequirements: nil,
 			currentTime: nil,

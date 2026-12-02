@@ -130,7 +130,7 @@ extension MLS.GroupEngine.Core {
 		try provisionalExtensions.checkUniqueTypes()
 		_ = try context.nextEpoch()
 		let updateChanges = try P.validateProposalList(
-			proposals, committer: committer, tree: tree, members: members,
+			proposals, committer: committer, tree: tree, memberViews: memberViews,
 			groupContext: context,
 			groupRequirements: try MLS.GroupEngine.requiredCapabilities(
 				in: provisionalExtensions),
@@ -152,9 +152,9 @@ extension MLS.GroupEngine.Core {
 		}
 
 		let applied = try P.applyProposals(
-			proposals, committer: committer, to: tree, members: members)
+			proposals, committer: committer, to: tree, memberViews: memberViews)
 		var newTree = applied.tree
-		var newMembers = applied.members
+		var newMemberViews = applied.memberViews
 		let addedLeaves = Set(applied.added.map(\.leaf))
 		let removedLeaves = kinds.compactMap { kind -> MLS.LeafIndex? in
 			if case .remove(let leaf) = kind { return leaf }
@@ -163,7 +163,7 @@ extension MLS.GroupEngine.Core {
 		let localLeaves = Set(memberships.map(\.leafIndex))
 		let removedLocal = localLeaves.intersection(removedLeaves)
 
-		guard let senderLeaf = members[committer] else {
+		guard let senderLeaf = memberViews[committer] else {
 			throw MLS.GroupError.ownLeafNotFound
 		}
 
@@ -209,9 +209,9 @@ extension MLS.GroupEngine.Core {
 			try P.verifyLeaf(
 				newLeaf, groupID: context.groupID, leafIndex: committer,
 				provider: provider)
-			let (newLeafRecord, newLeafRecordView) = try P.stored(newLeaf)
+			let (newLeafRecord, newLeafRecordView) = try P.storage(for: newLeaf)
 			try newTree.setLeaf(committer, to: newLeafRecord)
-			newMembers[committer] = newLeafRecordView
+			newMemberViews[committer] = newLeafRecordView
 			committerChange = (
 				leaf: committer, old: senderLeaf.presentation,
 				new: P.view(of: newLeaf).presentation
@@ -313,7 +313,7 @@ extension MLS.GroupEngine.Core {
 			},
 			committerChange: committerChange, removedLeaves: removedLeaves,
 			localLeaves: localLeaves, removedLocal: removedLocal, advance: advance,
-			tree: newTree, members: newMembers,
+			tree: newTree, memberViews: newMemberViews,
 			newSecretKeysByLeaf: newSecretKeysByLeaf, provider)
 		return MLS.GroupEngine.ConstructedCommit(
 			confirmationTag: advance.confirmationTag, addedLeaves: addedLeaves,

@@ -61,7 +61,7 @@ import Testing
 				version: .mls10, cipherSuite: .curve25519Aes128,
 				groupID: syntheticGroupID, epoch: 1, treeHash: Data(),
 				confirmedTranscriptHash: Data(), extensions: []),
-			tree: tree, members: try syntheticMembers(of: tree),
+			tree: tree, memberViews: try syntheticMembers(of: tree),
 			interimTranscriptHash: Data(),
 			epoch: epochSecrets, resumptionPsks: [:], messageSecrets: [:])
 		let memberships = locals.map {
@@ -157,7 +157,7 @@ import Testing
 									$0.encryptionKey.data),
 								encryptedPathSecrets: $0
 									.encryptedPathSecrets),
-							key: Optional($0.encryptionKey)
+							publicKey: Optional($0.encryptionKey)
 						)
 					}
 				)

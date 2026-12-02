@@ -16,7 +16,7 @@ extension MLS.GroupEngine {
 		package var context: MLS.GroupContext
 		package private(set) var tree: MLS.TreeKEM.RatchetTree<P.Slot>
 		/// Roster of non-blank leaves, keyed by `tree.nonBlankLeaves()` indices.
-		package private(set) var members: [MLS.LeafIndex: LeafView<P.Slot>]
+		package private(set) var memberViews: [MLS.LeafIndex: LeafView<P.Slot>]
 		package var interimTranscriptHash: Data
 		package var epoch: MLS.EpochSecrets
 
@@ -37,7 +37,7 @@ extension MLS.GroupEngine {
 
 		package init(
 			context: MLS.GroupContext, tree: MLS.TreeKEM.RatchetTree<P.Slot>,
-			members: [MLS.LeafIndex: LeafView<P.Slot>],
+			memberViews: [MLS.LeafIndex: LeafView<P.Slot>],
 			interimTranscriptHash: Data, epoch: MLS.EpochSecrets,
 			retention: MLS.RetentionPolicy = MLS.RetentionPolicy(),
 			resumptionPsks: [UInt64: SecretBytes],
@@ -46,7 +46,7 @@ extension MLS.GroupEngine {
 		) {
 			self.context = context
 			self.tree = tree
-			self.members = members
+			self.memberViews = memberViews
 			self.interimTranscriptHash = interimTranscriptHash
 			self.epoch = epoch
 			self.retention = retention
@@ -57,10 +57,10 @@ extension MLS.GroupEngine {
 
 		package mutating func replaceTree(
 			_ tree: MLS.TreeKEM.RatchetTree<P.Slot>,
-			members: [MLS.LeafIndex: LeafView<P.Slot>]
+			memberViews: [MLS.LeafIndex: LeafView<P.Slot>]
 		) {
 			self.tree = tree
-			self.members = members
+			self.memberViews = memberViews
 		}
 
 		/// Drops resumption PSKs older than `retention.resumptionPskDepth`
@@ -89,11 +89,11 @@ extension MLS.GroupEngine {
 			senderDataSecret: some ContiguousBytes,
 			encryptionSecret: some ContiguousBytes,
 			applicationExportSecret: some ContiguousBytes,
-			members: [MLS.LeafIndex: LeafView<P.Slot>],
+			memberViews: [MLS.LeafIndex: LeafView<P.Slot>],
 			leafCount: MLS.LeafCount
 		) throws -> (store: MessageSecrets, exporter: MLS.Extensions.ExporterTree) {
 			var signatureKeys: [MLS.LeafIndex: MLS.SignaturePublicKey] = [:]
-			for (leafIndex, view) in members {
+			for (leafIndex, view) in memberViews {
 				signatureKeys[leafIndex] = view.signatureKey
 			}
 			let store = try MessageSecrets(
@@ -126,7 +126,7 @@ extension MLS.GroupEngine {
 				context: context, senderDataSecret: senderDataSecret,
 				encryptionSecret: encryptionSecret,
 				applicationExportSecret: applicationExportSecret,
-				members: members, leafCount: tree.leafCount)
+				memberViews: memberViews, leafCount: tree.leafCount)
 			messageSecrets[context.epoch] = store
 			pruneMessageSecrets(currentEpoch: context.epoch)
 			// Single-epoch (past epochs' seeds aren't retained), so this drops any

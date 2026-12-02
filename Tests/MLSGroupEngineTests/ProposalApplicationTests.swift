@@ -20,7 +20,7 @@ import Testing
 	) throws -> MLS.GroupEngine.AppliedProposals<TagSlot> {
 		try Projection.applyProposals(
 			proposals.map { (proposal: $0.0, sender: $0.1) }, committer: committer,
-			to: tree, members: try syntheticMembers(of: tree))
+			to: tree, memberViews: try syntheticMembers(of: tree))
 	}
 
 	private func key(_ tree: MLS.TreeKEM.RatchetTree<TagSlot>, _ leaf: UInt32) -> String? {

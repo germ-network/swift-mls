@@ -10,7 +10,7 @@ extension MLS.GroupEngine {
 	/// application order, each viewed as its proposal held it.
 	package struct AppliedProposals<Slot: MLS.TreeKEM.NodeKeySlot> {
 		package var tree: MLS.TreeKEM.RatchetTree<Slot>
-		package var members: [MLS.LeafIndex: LeafView<Slot>]
+		package var memberViews: [MLS.LeafIndex: LeafView<Slot>]
 		package var blankedNodes: Set<UInt32>
 		package var added: [(leaf: MLS.LeafIndex, view: LeafView<Slot>)]
 	}
@@ -25,10 +25,10 @@ extension MLS.GroupEngine.GroupProjection {
 		_ proposals: [(proposal: Proposal, sender: MLS.Sender)],
 		committer: MLS.LeafIndex,
 		to tree: MLS.TreeKEM.RatchetTree<Slot>,
-		members: [MLS.LeafIndex: MLS.GroupEngine.LeafView<Slot>]
+		memberViews: [MLS.LeafIndex: MLS.GroupEngine.LeafView<Slot>]
 	) throws -> MLS.GroupEngine.AppliedProposals<Slot> {
 		var provisionalTree = tree
-		var provisionalMembers = members
+		var provisionalMembers = memberViews
 		var blankedNodes: Set<UInt32> = []
 		var added: [(leaf: MLS.LeafIndex, view: MLS.GroupEngine.LeafView<Slot>)] = []
 		let kinds = proposals.map { kind(of: $0.proposal) }
@@ -54,7 +54,7 @@ extension MLS.GroupEngine.GroupProjection {
 				).map(\.path))
 			try applyTreeEdit(
 				kind, sender: updateSender, to: &provisionalTree,
-				members: &provisionalMembers)
+				memberViews: &provisionalMembers)
 		}
 
 		for kind in kinds {
@@ -75,7 +75,7 @@ extension MLS.GroupEngine.GroupProjection {
 				).map(\.path))
 			try applyTreeEdit(
 				kind, sender: committer, to: &provisionalTree,
-				members: &provisionalMembers)
+				memberViews: &provisionalMembers)
 		}
 
 		for kind in kinds {
@@ -85,7 +85,7 @@ extension MLS.GroupEngine.GroupProjection {
 			// unique, and the uniqueness sweep runs after this loop.
 			if let addedLeaf = try applyTreeEdit(
 				kind, sender: committer, to: &provisionalTree,
-				members: &provisionalMembers)
+				memberViews: &provisionalMembers)
 			{
 				added.append((leaf: addedLeaf, view: view(of: leaf)))
 			}
@@ -115,7 +115,7 @@ extension MLS.GroupEngine.GroupProjection {
 		try provisionalTree.validateNoDuplicateEncryptionKeys()
 
 		return MLS.GroupEngine.AppliedProposals(
-			tree: provisionalTree, members: provisionalMembers,
+			tree: provisionalTree, memberViews: provisionalMembers,
 			blankedNodes: blankedNodes, added: added)
 	}
 
@@ -134,31 +134,31 @@ extension MLS.GroupEngine.GroupProjection {
 		_ kind: MLS.GroupEngine.ProposalKind<Leaf, KeyPackage>,
 		sender: MLS.LeafIndex,
 		to tree: inout MLS.TreeKEM.RatchetTree<Slot>,
-		members: inout [MLS.LeafIndex: MLS.GroupEngine.LeafView<Slot>]
+		memberViews: inout [MLS.LeafIndex: MLS.GroupEngine.LeafView<Slot>]
 	) throws -> MLS.LeafIndex? {
 		var addedIndex: MLS.LeafIndex?
 		switch kind {
 		case .add(_, let leaf):
-			let (record, view) = try stored(leaf)
+			let (record, view) = try storage(for: leaf)
 			let newIndex = try tree.insertLeaf(record)
 			for step in MLS.TreeMath.directPath(
 				from: 2 * newIndex.value, leafCount: tree.leafCount)
 			{
 				try tree.addUnmergedLeaf(newIndex, to: step.path)
 			}
-			members[newIndex] = view
+			memberViews[newIndex] = view
 			addedIndex = newIndex
 		case .update(let leaf):
 			// The leaf gets the *new* LeafNode, not a blank -- only the
 			// ancestor chain (whose keys nobody can vouch for against the
 			// member's new encryption key) goes blank.
-			let (record, view) = try stored(leaf)
+			let (record, view) = try storage(for: leaf)
 			try tree.setLeaf(sender, to: record)
 			try tree.blankDirectPath(of: sender)
-			members[sender] = view
+			memberViews[sender] = view
 		case .remove(let removed):
 			try tree.blankLeafAndDirectPath(removed)
-			members.removeValue(forKey: removed)
+			memberViews.removeValue(forKey: removed)
 		case .preSharedKey, .groupContextExtensions, .appDataUpdate, .reInit,
 			.externalInit, .custom:
 			return nil

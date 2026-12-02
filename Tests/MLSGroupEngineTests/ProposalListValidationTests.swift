@@ -45,7 +45,7 @@ import Testing
 		return try Projection.validateProposalList(
 			proposals.map { (proposal: $0.0, sender: $0.1) },
 			committer: index(committer),
-			tree: resolvedTree, members: try syntheticMembers(of: resolvedTree),
+			tree: resolvedTree, memberViews: try syntheticMembers(of: resolvedTree),
 			groupContext: group(),
 			groupRequirements: requirements, currentTime: currentTime,
 			provider: provider)

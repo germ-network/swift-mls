@@ -31,13 +31,13 @@ extension MLS.GroupEngine.GroupProjection {
 	/// just the flattened capabilities list) because those sweeps need it
 	/// keyed.
 	package static func memberRoster(
-		of members: [MLS.LeafIndex: MLS.GroupEngine.LeafView<Slot>]
+		of memberViews: [MLS.LeafIndex: MLS.GroupEngine.LeafView<Slot>]
 	) -> (
 		byLeaf: [MLS.LeafIndex: MLS.Capabilities], credentialTypes: Set<MLS.CredentialType>
 	) {
 		var byLeaf: [MLS.LeafIndex: MLS.Capabilities] = [:]
 		var credentialTypes: Set<MLS.CredentialType> = []
-		for (leafIndex, leaf) in members {
+		for (leafIndex, leaf) in memberViews {
 			byLeaf[leafIndex] = leaf.capabilities
 			credentialTypes.insert(MLS.GroupEngine.credentialType(of: leaf.credential))
 		}
@@ -59,7 +59,7 @@ extension MLS.GroupEngine.GroupProjection {
 		_ proposals: [(proposal: Proposal, sender: MLS.Sender)],
 		committer: MLS.LeafIndex,
 		tree: MLS.TreeKEM.RatchetTree<Slot>,
-		members: [MLS.LeafIndex: MLS.GroupEngine.LeafView<Slot>],
+		memberViews: [MLS.LeafIndex: MLS.GroupEngine.LeafView<Slot>],
 		groupContext: MLS.GroupContext,
 		groupRequirements: MLS.RequiredCapabilities?,
 		currentTime: UInt64?,
@@ -79,7 +79,8 @@ extension MLS.GroupEngine.GroupProjection {
 
 		// Indexed, because §12.1.7's membership sweep below needs to
 		// exclude removed members and substitute updated leaves.
-		let (memberCapabilitiesByLeaf, memberCredentialTypes) = memberRoster(of: members)
+		let (memberCapabilitiesByLeaf, memberCredentialTypes) = memberRoster(
+			of: memberViews)
 		let roster = MLS.GroupEngine.LeafPolicyRoster(
 			groupRequirements: groupRequirements,
 			memberCredentialTypes: memberCredentialTypes,
@@ -132,7 +133,7 @@ extension MLS.GroupEngine.GroupProjection {
 				// `updateFromNonMember` guard (load-bearing -- see that
 				// case's doc comment) and the input to §7.3's
 				// changed-encryption-key rule.
-				guard let replaced = members[updateSender] else {
+				guard let replaced = memberViews[updateSender] else {
 					throw MLS.GroupError.updateFromNonMember(
 						leaf: updateSender)
 				}

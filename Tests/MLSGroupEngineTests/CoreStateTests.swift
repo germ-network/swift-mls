@@ -41,7 +41,7 @@ import Testing
 		return MLS.GroupEngine.Core<Projection>(
 			context: makeContext(epoch: epoch),
 			tree: tree,
-			members: try syntheticMembers(of: tree),
+			memberViews: try syntheticMembers(of: tree),
 			interimTranscriptHash: Data([0xCC]),
 			epoch: try makeEpochSecrets(),
 			retention: retention,
@@ -143,7 +143,7 @@ import Testing
 			context: context, senderDataSecret: senderDataSecret,
 			encryptionSecret: encryptionSecret,
 			applicationExportSecret: exportSecret,
-			members: try syntheticMembers(of: tree), leafCount: tree.leafCount)
+			memberViews: try syntheticMembers(of: tree), leafCount: tree.leafCount)
 
 		#expect(store.groupContext == context)
 		#expect(store.senderDataSecret == senderDataSecret)

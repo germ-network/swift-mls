@@ -12,7 +12,7 @@ import MLSVocabulary
 import SecretBytes
 import Testing
 
-/// Stage 1 (I-12): `Core.members` maintains `LeafView<P.Slot>` for every
+/// Stage 1 (I-12): `Core.memberViews` maintains `LeafView<P.Slot>` for every
 /// non-blank leaf and the engine reads views from it rather than decoding tree
 /// records.
 @Suite struct RosterTests {
@@ -51,7 +51,8 @@ import Testing
 			var built: [MLS.LeafIndex: MLS.GroupEngine.LeafView<TagSlot>] = [:]
 			for (i, leaf) in leaves.enumerated() {
 				if let leaf {
-					built[index(UInt32(i))] = try Projection.stored(leaf).view
+					built[index(UInt32(i))] = try Projection.storage(for: leaf)
+						.view
 				}
 			}
 			members = built
@@ -59,13 +60,13 @@ import Testing
 		return MLS.GroupEngine.Core<Projection>(
 			context: makeContext(treeHash: try tree.treeHash(Self.suite)),
 			tree: tree,
-			members: members,
+			memberViews: members,
 			interimTranscriptHash: Data(repeating: 0xAA, count: Self.suite.hashSize),
 			epoch: try makeEpochSecrets(),
 			resumptionPsks: [:])
 	}
 
-	/// Property: `Core.members` tracks Add, Update, Remove, and UpdatePath leaf
+	/// Property: `Core.memberViews` tracks Add, Update, Remove, and UpdatePath leaf
 	/// replacement, and its keys always equal `tree.nonBlankLeaves()` indices.
 	@Test
 	func rosterTracksAddUpdateRemoveAndPathLeaf() throws {
@@ -129,17 +130,22 @@ import Testing
 			onto: core, memberships: [membership0, membership1WithPending])
 
 		#expect(
-			Set(nextCore.members.keys)
+			Set(nextCore.memberViews.keys)
 				== Set(nextCore.tree.nonBlankLeaves().map(\.index)))
-		#expect(Set(nextCore.members.keys) == [index(0), index(1), index(2)])
-		#expect(nextCore.members[index(0)]?.encryptionKey == TagSlot(newPathLeafKey.1.data))
-		#expect(nextCore.members[index(1)]?.encryptionKey == updateLeaf.view.encryptionKey)
-		#expect(nextCore.members[index(2)]?.encryptionKey == addLeaf.view.encryptionKey)
+		#expect(Set(nextCore.memberViews.keys) == [index(0), index(1), index(2)])
+		#expect(
+			nextCore.memberViews[index(0)]?.encryptionKey
+				== TagSlot(newPathLeafKey.1.data))
+		#expect(
+			nextCore.memberViews[index(1)]?.encryptionKey
+				== updateLeaf.view.encryptionKey)
+		#expect(
+			nextCore.memberViews[index(2)]?.encryptionKey == addLeaf.view.encryptionKey)
 	}
 
 	/// Property: when a leaf's in-memory view differs from its stored record
-	/// view (non-canonical credential), `Core.members` stores the record view
-	/// from `stored(_:).view`, while `CommitEffects` receives the in-memory view.
+	/// view (non-canonical credential), `Core.memberViews` stores the record view
+	/// from `storage(for:).view`, while `CommitEffects` receives the in-memory view.
 	@Test
 	func rosterKeepsRecordViewNotInMemoryView() throws {
 		let nonCanonical = MLS.Credential.other(
@@ -180,13 +186,13 @@ import Testing
 
 		let delta = validated.takeDelta()
 		let (nextCore, _) = try delta.apply(onto: core, memberships: [membership0])
-		let expectedStoredView = try Projection.stored(addedLeaf).view
-		#expect(nextCore.members[index(1)]?.credential == expectedStoredView.credential)
-		#expect(nextCore.members[index(1)]?.credential != nonCanonical)
+		let expectedStoredView = try Projection.storage(for: addedLeaf).view
+		#expect(nextCore.memberViews[index(1)]?.credential == expectedStoredView.credential)
+		#expect(nextCore.memberViews[index(1)]?.credential != nonCanonical)
 	}
 
-	/// Property: `Core.makeJoined` populates `Core.members` directly from
-	/// `JoinInput.members` without decoding `tree` records.
+	/// Property: `Core.makeJoined` populates `Core.memberViews` directly from
+	/// `JoinInput.memberViews` without decoding `tree` records.
 	@Test
 	func joinedCoreRosterComesFromJoinInput() throws {
 		let tree = try syntheticTree([syntheticLeaf("a", at: 0), syntheticLeaf("b", at: 1)])
@@ -209,19 +215,19 @@ import Testing
 		let leafSecretKey = try MLS.HpkeSecretKey(Data(repeating: 0x21, count: 32))
 		let (core, _) = try MLS.GroupEngine.Core<Projection>.makeJoined(
 			MLS.GroupEngine.JoinInput(
-				context: context, tree: tree, members: joinMembers,
+				context: context, tree: tree, memberViews: joinMembers,
 				signer: index(0), myLeafIndex: index(1),
 				leafSecretKey: leafSecretKey, pathSecret: nil,
 				epoch: epoch, confirmationTag: tag),
 			provider: Self.suite)
 
-		#expect(core.members[index(0)] == customView0)
-		#expect(core.members[index(1)] == customView1)
+		#expect(core.memberViews[index(0)] == customView0)
+		#expect(core.memberViews[index(1)] == customView1)
 	}
 
 	/// Property: engine operations (`validateProposalList`, `applyProposals`,
 	/// `validatedCommit`, `constructedCommit`, `makeEpochMessageState`) read
-	/// `Core.members` and never decode `tree` records.
+	/// `Core.memberViews` and never decode `tree` records.
 	@Test
 	func staleRosterIsNotReadFromTree() throws {
 		let provider = SpyKeyProvider()
@@ -234,25 +240,25 @@ import Testing
 
 		// Put a distinct signature key in `members` that differs from `tree`'s encoded record.
 		let overrideSigKey = MLS.SignaturePublicKey(Data("roster-sig-0".utf8))
-		var rosterView0 = try Projection.stored(leaf0).view
+		var rosterView0 = try Projection.storage(for: leaf0).view
 		rosterView0.signatureKey = overrideSigKey
-		let rosterView1 = try Projection.stored(leaf1).view
+		let rosterView1 = try Projection.storage(for: leaf1).view
 
 		let core = try makeCore(
 			leaves: [leaf0, leaf1],
 			membersOverride: [index(0): rosterView0, index(1): rosterView1])
 
-		// 1. makeEpochMessageState reads signatureKeys from `members`, not `tree`.
+		// 1. makeEpochMessageState reads signatureKeys from `memberViews`, not `tree`.
 		let (store, _) = try MLS.GroupEngine.Core<Projection>.makeEpochMessageState(
 			context: core.context,
 			senderDataSecret: Data(repeating: 0x11, count: 32),
 			encryptionSecret: Data(repeating: 0x22, count: 32),
 			applicationExportSecret: Data(repeating: 0x33, count: 32),
-			members: core.members,
+			memberViews: core.memberViews,
 			leafCount: core.tree.leafCount)
 		#expect(store.signatureKeys[index(0)] == overrideSigKey)
 
-		// 2. applyProposals rejects duplicate signature key against `members`, not `tree`.
+		// 2. applyProposals rejects duplicate signature key against `memberViews`, not `tree`.
 		let dupLeaf = syntheticLeaf("c", sigKey: "roster-sig-0", at: 2)
 		// `syntheticLeaf` prefixes `"sig-"`, so build one with the exact override key.
 		var exactDupLeaf = dupLeaf
@@ -260,10 +266,10 @@ import Testing
 		#expect(throws: MLS.GroupError.duplicateSignatureKey(leaf: index(2))) {
 			_ = try Projection.applyProposals(
 				[(.add(syntheticKeyPackage(exactDupLeaf)), .newMemberCommit)],
-				committer: index(0), to: core.tree, members: core.members)
+				committer: index(0), to: core.tree, memberViews: core.memberViews)
 		}
 
-		// 3. constructedCommit reads `members[committer]` for `committerChange.old` (via presentation).
+		// 3. constructedCommit reads `memberViews[committer]` for `committerChange.old` (via presentation).
 		let membership0 = MLS.Membership(leafIndex: index(0), secretKeys: [0: keys0.0])
 		let newLeafKey = try provider.hpkeGenerateKeyPair()
 		let constructed = try core.constructedCommit(
