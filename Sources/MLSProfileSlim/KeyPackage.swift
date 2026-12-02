@@ -64,7 +64,11 @@ extension MLS.Slim {
 		}
 
 		public func encode(to writer: inout MLS.Writer) throws {
-			fatalError("unimplemented")
+			try writer.encode(version)
+			try writer.encode(cipherSuite)
+			try writer.encode(signatureKeyRef)
+			writer.writeUInt32(treeSize)
+			try writer.writeOpaque(merkleRoot)
 		}
 	}
 
@@ -82,7 +86,7 @@ extension MLS.Slim {
 		public static func compute(
 			for outer: OuterKeyPackage, using provider: any MLS.CipherSuiteProvider
 		) throws -> OuterKeyPackageHash {
-			fatalError("unimplemented")
+			try OuterKeyPackageHash(provider.hash(outer.mlsEncoded()))
 		}
 	}
 }
@@ -92,17 +96,24 @@ extension MLS.Slim.LeafNodeTBS {
 	/// Merkle leaf hash. Meaningful only for a `key_package` leaf, the only
 	/// kind a batch holds.
 	package func merkleLeafHash(using provider: any MLS.CipherSuiteProvider) throws -> Data {
-		fatalError("unimplemented")
+		try MLS.Slim.Draft01.hashWithLabel(
+			provider, label: MLS.Slim.Draft01.MerkleLabel.leaf, value: mlsEncoded())
 	}
 }
 
 extension MLS.Slim.OuterKeyPackage: MLSCodable {
 	public func encode(to writer: inout MLS.Writer) throws {
-		fatalError("unimplemented")
+		try writer.encode(version)
+		try writer.encode(cipherSuite)
+		try writer.encode(initKeyRef)
+		try writer.encodeExtensionList(extensions)
 	}
 
 	public init(from reader: inout MLS.Reader) throws {
-		fatalError("unimplemented")
+		version = try reader.decode()
+		cipherSuite = try reader.decode()
+		initKeyRef = try reader.decode()
+		extensions = try reader.decodeExtensionList()
 	}
 }
 
@@ -110,20 +121,22 @@ extension MLS.Slim.KeyPackage: MLS.Slim.Referenceable {
 	public static var referenceKind: MLS.Slim.ReferenceKind { .keyPackage }
 
 	public func encode(to writer: inout MLS.Writer) throws {
-		fatalError("unimplemented")
+		try writer.encode(outerKeyPackage)
+		try writer.encode(leafNode)
 	}
 
 	public init(from reader: inout MLS.Reader) throws {
-		fatalError("unimplemented")
+		outerKeyPackage = try reader.decode()
+		leafNode = try reader.decode()
 	}
 }
 
 extension MLS.Slim.OuterKeyPackageHash: MLSCodable {
 	public func encode(to writer: inout MLS.Writer) throws {
-		fatalError("unimplemented")
+		try writer.writeOpaque(value)
 	}
 
 	public init(from reader: inout MLS.Reader) throws {
-		fatalError("unimplemented")
+		value = Data(try reader.readOpaque())
 	}
 }
