@@ -56,11 +56,31 @@ extension MLS.Slim {
 			source: MLS.LeafNodeSource, extensions: [MLS.Extension],
 			placement: LeafNode.Placement
 		) throws {
-			fatalError("unimplemented")
+			switch (source, placement) {
+			case (.keyPackage, _):
+				self.placement = .keyPackage
+			case (.update, .keyPackage), (.commit, .keyPackage):
+				throw LeafNodeError.leafNodeSourceNotKeyPackage
+			case (.update, .inGroup), (.commit, .inGroup):
+				self.placement = placement
+			}
+			self.encryptionKeyRef = encryptionKeyRef
+			self.signatureKeyRef = signatureKeyRef
+			self.credentialRef = credentialRef
+			self.capabilities = capabilities
+			self.source = source
+			self.extensions = extensions
 		}
 
 		public func encode(to writer: inout MLS.Writer) throws {
-			fatalError("unimplemented")
+			try writer.encodeLeafNodeFields(
+				encryptionKeyRef, signatureKeyRef, credentialRef, capabilities,
+				source,
+				extensions)
+			if case .inGroup(let groupID, let leafIndex) = placement {
+				try writer.writeOpaque(groupID)
+				try writer.encode(leafIndex)
+			}
 		}
 	}
 
@@ -87,7 +107,19 @@ extension MLS.Slim {
 		public init(
 			_ tbs: LeafNodeTBS, signature: SignatureRef, proof: KeyPackageMerkleProof?
 		) throws {
-			fatalError("unimplemented")
+			var isKeyPackage = false
+			if case .keyPackage = tbs.source { isKeyPackage = true }
+			guard (proof != nil) == isKeyPackage else {
+				throw LeafNodeError.proofDoesNotMatchSource
+			}
+			encryptionKeyRef = tbs.encryptionKeyRef
+			signatureKeyRef = tbs.signatureKeyRef
+			credentialRef = tbs.credentialRef
+			capabilities = tbs.capabilities
+			source = tbs.source
+			extensions = tbs.extensions
+			self.signature = signature
+			self.proof = proof
 		}
 
 		/// Where a leaf was found, which decides -01 §5.1's second
@@ -103,27 +135,82 @@ extension MLS.Slim {
 		/// ``LeafNodeError/leafNodeSourceNotKeyPackage`` for an `update` or
 		/// `commit` leaf at `.keyPackage`.
 		public func toBeSigned(placement: Placement) throws -> LeafNodeTBS {
-			fatalError("unimplemented")
+			try LeafNodeTBS(
+				encryptionKeyRef: encryptionKeyRef,
+				signatureKeyRef: signatureKeyRef,
+				credentialRef: credentialRef, capabilities: capabilities,
+				source: source,
+				extensions: extensions, placement: placement)
 		}
+	}
+}
+
+extension MLS.Writer {
+	fileprivate mutating func encodeLeafNodeFields(
+		_ encryptionKeyRef: MLS.Slim.HPKEPublicKeyRef,
+		_ signatureKeyRef: MLS.Slim.SignaturePublicKeyRef,
+		_ credentialRef: MLS.Slim.CredentialRef, _ capabilities: MLS.Capabilities,
+		_ source: MLS.LeafNodeSource, _ extensions: [MLS.Extension]
+	) throws {
+		try encode(encryptionKeyRef)
+		try encode(signatureKeyRef)
+		try encode(credentialRef)
+		try encode(capabilities)
+		try encode(source)
+		try encodeExtensionList(extensions)
+	}
+}
+
+/// One `SlimKeyPackageMerkleProofNode`: a single `opaque sibling_hash<V>`.
+private struct ProofNode: MLSCodable {
+	var siblingHash: Data
+
+	func encode(to writer: inout MLS.Writer) throws {
+		try writer.writeOpaque(siblingHash)
+	}
+
+	init(_ siblingHash: Data) { self.siblingHash = siblingHash }
+
+	init(from reader: inout MLS.Reader) throws {
+		siblingHash = Data(try reader.readOpaque())
 	}
 }
 
 extension MLS.Slim.KeyPackageMerkleProof: MLSCodable {
 	public func encode(to writer: inout MLS.Writer) throws {
-		fatalError("unimplemented")
+		writer.writeUInt32(leafIndex)
+		writer.writeUInt32(treeSize)
+		try writer.encodeVector(path.map(ProofNode.init))
 	}
 
 	public init(from reader: inout MLS.Reader) throws {
-		fatalError("unimplemented")
+		leafIndex = try reader.readUInt32()
+		treeSize = try reader.readUInt32()
+		path = try reader.decodeVector(ProofNode.self).map(\.siblingHash)
 	}
 }
 
 extension MLS.Slim.LeafNode: MLSCodable {
 	public func encode(to writer: inout MLS.Writer) throws {
-		fatalError("unimplemented")
+		try writer.encodeLeafNodeFields(
+			encryptionKeyRef, signatureKeyRef, credentialRef, capabilities, source,
+			extensions)
+		try writer.encode(signature)
+		if let proof { try writer.encode(proof) }
 	}
 
 	public init(from reader: inout MLS.Reader) throws {
-		fatalError("unimplemented")
+		encryptionKeyRef = try reader.decode()
+		signatureKeyRef = try reader.decode()
+		credentialRef = try reader.decode()
+		capabilities = try reader.decode()
+		source = try reader.decode()
+		extensions = try reader.decodeExtensionList()
+		signature = try reader.decode()
+		if case .keyPackage = source {
+			proof = try reader.decode(MLS.Slim.KeyPackageMerkleProof.self)
+		} else {
+			proof = nil
+		}
 	}
 }
