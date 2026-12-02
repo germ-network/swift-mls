@@ -9,31 +9,6 @@ import MLSVocabulary
 import SecretBytes
 
 extension MLS.GroupEngine {
-	/// The outer fields of a private message, shared by every profile's
-	/// private framing: RFC 9420 §6.3.1 `PrivateMessage` and the slim
-	/// `SlimPrivateMessage`, whose sender-data encryption, content encryption
-	/// and padding rules are those of RFC 9420. Only the encrypted body differs.
-	package struct PrivateEnvelope: Sendable, Equatable {
-		package var groupID: Data
-		package var epoch: UInt64
-		package var contentType: MLS.ContentType
-		package var authenticatedData: Data
-		package var encryptedSenderData: Data
-		package var ciphertext: Data
-
-		package init(
-			groupID: Data, epoch: UInt64, contentType: MLS.ContentType,
-			authenticatedData: Data, encryptedSenderData: Data, ciphertext: Data
-		) {
-			self.groupID = groupID
-			self.epoch = epoch
-			self.contentType = contentType
-			self.authenticatedData = authenticatedData
-			self.encryptedSenderData = encryptedSenderData
-			self.ciphertext = ciphertext
-		}
-	}
-
 	/// Pads `body`, encrypts it under (`key`, `nonce` with the sender data's
 	/// reuse guard applied), and seals the sender data under `senderDataSecret` keyed off
 	/// the resulting ciphertext sample (RFC 9420 §6.3.1-§6.3.2), and returns the
@@ -46,7 +21,7 @@ extension MLS.GroupEngine {
 		groupID: Data, epoch: UInt64, contentType: MLS.ContentType,
 		authenticatedData: Data,
 		body: Data, paddingLength: Int
-	) throws -> PrivateEnvelope {
+	) throws -> MLS.PrivateMessage {
 		let paddedBody = MLS.Framing.padded(body, toLength: body.count + paddingLength)
 		let guardedNonce = senderData.reuseGuard.applied(to: nonce)
 
@@ -67,7 +42,7 @@ extension MLS.GroupEngine {
 			provider, key: senderDataKey, nonce: senderDataNonce,
 			senderData: senderData, aad: senderDataAAD)
 
-		return PrivateEnvelope(
+		return MLS.PrivateMessage(
 			groupID: groupID, epoch: epoch, contentType: contentType,
 			authenticatedData: authenticatedData,
 			encryptedSenderData: encryptedSenderData, ciphertext: ciphertext)
@@ -78,7 +53,7 @@ extension MLS.GroupEngine {
 	/// member holds, so it can be forged over garbage ciphertext.
 	package static func openSenderData(
 		_ provider: any MLS.CipherSuiteProvider,
-		from envelope: PrivateEnvelope,
+		from envelope: MLS.PrivateMessage,
 		senderDataSecret: some ContiguousBytes
 	) throws -> MLS.Framing.SenderData {
 		let senderDataAAD = MLS.Framing.SenderDataAAD(
@@ -95,7 +70,7 @@ extension MLS.GroupEngine {
 	/// guard applied) and decodes it with `decodePadded`.
 	package static func openContent<Body>(
 		_ provider: any MLS.CipherSuiteProvider,
-		from envelope: PrivateEnvelope,
+		from envelope: MLS.PrivateMessage,
 		senderData: MLS.Framing.SenderData,
 		key: Data, nonce: Data,
 		decode: (inout MLS.Reader) throws -> Body
@@ -293,7 +268,7 @@ extension MLS.GroupEngine.Core {
 		contentType: MLS.ContentType, authenticatedData: Data,
 		reuseGuard: MLS.Framing.ReuseGuard, paddingLength: Int,
 		_ provider: any MLS.CipherSuiteProvider
-	) throws -> MLS.GroupEngine.PrivateEnvelope {
+	) throws -> MLS.PrivateMessage {
 		guard let secrets = messageSecrets[epoch] else {
 			throw MLS.GroupError.messageFromUnretainedEpoch(epoch: epoch)
 		}
@@ -318,7 +293,7 @@ extension MLS.GroupEngine.Core {
 	/// consumes no generation; only a sender's first-touch chain bootstrap
 	/// persists.
 	package mutating func openPrivate<Body>(
-		_ envelope: MLS.GroupEngine.PrivateEnvelope,
+		_ envelope: MLS.PrivateMessage,
 		localLeaves: [MLS.LeafIndex],
 		_ provider: any MLS.CipherSuiteProvider,
 		decode: (inout MLS.Reader) throws -> Body

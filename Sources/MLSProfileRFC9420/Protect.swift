@@ -229,17 +229,16 @@ extension MLS.RFC9420 {
 			for: leafIndex, generation: generation,
 			contentType: content.content.contentType)
 
-		return PrivateMessage(
-			try MLS.GroupEngine.sealEnvelope(
-				provider, key: key, nonce: nonce,
-				senderData: MLS.Framing.SenderData(
-					leafIndex: leafIndex, generation: generation,
-					reuseGuard: reuseGuard),
-				senderDataSecret: senderDataSecret,
-				groupID: content.groupID, epoch: content.epoch,
-				contentType: content.content.contentType,
-				authenticatedData: content.authenticatedData,
-				body: body, paddingLength: paddingLength))
+		return try MLS.GroupEngine.sealEnvelope(
+			provider, key: key, nonce: nonce,
+			senderData: MLS.Framing.SenderData(
+				leafIndex: leafIndex, generation: generation,
+				reuseGuard: reuseGuard),
+			senderDataSecret: senderDataSecret,
+			groupID: content.groupID, epoch: content.epoch,
+			contentType: content.content.contentType,
+			authenticatedData: content.authenticatedData,
+			body: body, paddingLength: paddingLength)
 	}
 
 	/// Sign and seal a `PrivateMessage` in one call — `signPrivate` then
@@ -295,7 +294,7 @@ extension MLS.RFC9420 {
 		senderDataSecret: some ContiguousBytes
 	) throws -> MLS.Framing.SenderData {
 		try MLS.GroupEngine.openSenderData(
-			provider, from: MLS.GroupEngine.PrivateEnvelope(message),
+			provider, from: message,
 			senderDataSecret: senderDataSecret)
 	}
 
@@ -309,7 +308,7 @@ extension MLS.RFC9420 {
 		verificationKey: (MLS.LeafIndex) throws -> MLS.SignaturePublicKey
 	) throws -> AuthenticatedContent {
 		let messageContent = try MLS.GroupEngine.openContent(
-			provider, from: MLS.GroupEngine.PrivateEnvelope(message),
+			provider, from: message,
 			senderData: senderData, key: key, nonce: nonce,
 			decode: {
 				try PrivateMessageContent.decodeBody(

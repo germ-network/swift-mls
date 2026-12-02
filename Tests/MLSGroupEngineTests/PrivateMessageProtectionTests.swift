@@ -13,7 +13,7 @@ import Testing
 
 /// The private-message seal/open mechanism every profile shares, exercised
 /// without any profile's wire types.
-@Suite struct PrivateEnvelopeTests {
+@Suite struct PrivateMessageSealTests {
 	private struct Fixture {
 		let provider: any MLS.CipherSuiteProvider
 		let key: Data
@@ -34,7 +34,7 @@ import Testing
 		func seal(
 			_ body: Data, paddingLength: Int = 0,
 			senderData: MLS.Framing.SenderData? = nil
-		) throws -> MLS.GroupEngine.PrivateEnvelope {
+		) throws -> MLS.PrivateMessage {
 			try MLS.GroupEngine.sealEnvelope(
 				provider, key: key, nonce: nonce,
 				senderData: senderData ?? self.senderData,
@@ -45,7 +45,7 @@ import Testing
 		}
 
 		func open(
-			_ envelope: MLS.GroupEngine.PrivateEnvelope, bodyLength: Int
+			_ envelope: MLS.PrivateMessage, bodyLength: Int
 		) throws -> Data {
 			try MLS.GroupEngine.openContent(
 				provider, from: envelope, senderData: senderData, key: key,
@@ -180,7 +180,7 @@ import Testing
 	private static func messages(
 		from leaf: MLS.LeafIndex, count: Int, leaves: [SyntheticLeaf?]? = nil,
 		contentType: MLS.ContentType = .application
-	) throws -> [MLS.GroupEngine.PrivateEnvelope] {
+	) throws -> [MLS.PrivateMessage] {
 		var sender = try core(leaves: leaves)
 		var member = membership(leaf)
 		return try (0..<count).map { _ in
@@ -196,7 +196,7 @@ import Testing
 	/// sender-data secret, over a ciphertext that was not made with the real key.
 	private static func forged(
 		leaf: MLS.LeafIndex, generation: UInt32
-	) throws -> MLS.GroupEngine.PrivateEnvelope {
+	) throws -> MLS.PrivateMessage {
 		try MLS.GroupEngine.sealEnvelope(
 			provider, key: Data(repeating: 0xEE, count: 16),
 			nonce: Data(repeating: 0xEE, count: 12),
@@ -209,7 +209,7 @@ import Testing
 	}
 
 	private static func open(
-		_ receiver: inout Core, _ envelope: MLS.GroupEngine.PrivateEnvelope,
+		_ receiver: inout Core, _ envelope: MLS.PrivateMessage,
 		localLeaves: [MLS.LeafIndex] = [local]
 	) throws -> Core.OpenedEnvelope<Data> {
 		try receiver.openPrivate(envelope, localLeaves: localLeaves, provider) {
@@ -401,7 +401,7 @@ import Testing
 	@Test func sealPadsOnce() throws {
 		var core = try Self.core()
 		var member = Self.membership(Self.local)
-		func seal(_ paddingLength: Int) throws -> MLS.GroupEngine.PrivateEnvelope {
+		func seal(_ paddingLength: Int) throws -> MLS.PrivateMessage {
 			try core.seal(
 				Self.body, as: &member, epoch: 1, contentType: .application,
 				authenticatedData: Data(), reuseGuard: Self.guardBytes,

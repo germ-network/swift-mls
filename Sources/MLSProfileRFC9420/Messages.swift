@@ -179,25 +179,3 @@ extension MLS.RFC9420.Message: MLSDecodable {
 		}
 	}
 }
-
-extension MLS.GroupEngine.PrivateEnvelope {
-	init(_ message: MLS.RFC9420.PrivateMessage) {
-		self.init(
-			groupID: message.groupID, epoch: message.epoch,
-			contentType: message.contentType,
-			authenticatedData: message.authenticatedData,
-			encryptedSenderData: message.encryptedSenderData,
-			ciphertext: message.ciphertext)
-	}
-}
-
-extension MLS.PrivateMessage {
-	init(_ envelope: MLS.GroupEngine.PrivateEnvelope) {
-		self.init(
-			groupID: envelope.groupID, epoch: envelope.epoch,
-			contentType: envelope.contentType,
-			authenticatedData: envelope.authenticatedData,
-			encryptedSenderData: envelope.encryptedSenderData,
-			ciphertext: envelope.ciphertext)
-	}
-}
