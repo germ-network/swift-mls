@@ -156,21 +156,10 @@ extension MLS.Slim.Group {
 							Slim.Commit(
 								proposals: proposals,
 								path: updatePath)))
-					let signedContent = try framed.signedContent(
-						wireFormat: framing.wireFormat,
-						groupContext: context)
-					let signature = Slim.Signature(
-						try MLS.sign(
-							sign, role: .framedContent,
-							label: "FramedContentTBS",
-							content: try signedContent.toBeSigned()))
-					guard
-						try MLS.verifyWithLabel(
-							provider, publicKey: current.signatureKey,
-							label: "FramedContentTBS",
-							content: try signedContent.toBeSigned(),
-							signature: signature.data)
-					else { throw MLS.CryptoError.signatureVerificationFailed }
+					let (signedContent, signature) = try signedFraming(
+						framed, wireFormat: framing.wireFormat,
+						key: current.signatureKey,
+						sign: sign, provider)
 					sealing = (framed, signedContent, signature)
 					return try Slim.AuthenticatedContent(
 						wireFormat: framing.wireFormat, content: framed,
@@ -281,7 +270,28 @@ extension MLS.Slim.Group {
 		reuseGuard: MLS.Framing.ReuseGuard? = nil,
 		paddingLength: Int = 0
 	) throws -> MLS.PrivateMessage {
-		fatalError("unimplemented")
+		guard let current = core.memberViews[myLeafIndex] else {
+			throw MLS.GroupError.ownLeafNotFound
+		}
+		let content = MLS.Slim.Content.application(applicationData)
+		let (_, signature) = try signedFraming(
+			MLS.Slim.FramedContent(
+				groupID: context.groupID, epoch: context.epoch,
+				sender: .member(myLeafIndex), authenticatedData: authenticatedData,
+				content: content),
+			wireFormat: MLS.Slim.Envelope.encrypted.wireFormat,
+			key: current.signatureKey,
+			sign: sign, provider)
+		return try core.seal(
+			try MLS.Slim.PrivateMessageContent(
+				content: content,
+				auth: MLS.Slim.FramedContentAuthData(
+					signature: .signature(signature), confirmationTag: nil)
+			).encode(paddingLength: 0),
+			as: &membership, epoch: context.epoch, contentType: .application,
+			authenticatedData: authenticatedData,
+			reuseGuard: reuseGuard ?? MLS.Framing.ReuseGuard(provider.randomBytes(4)),
+			paddingLength: paddingLength, provider)
 	}
 }
 
@@ -312,6 +322,27 @@ extension MLS.Slim.Group {
 					}))
 		}
 		return MLS.Slim.UpdatePath(leafNode: leaf, nodes: wireNodes)
+	}
+
+	/// `framed` signed in this epoch by `sign`, checked against `key` so a
+	/// wrong signer fails before anything is spent.
+	func signedFraming(
+		_ framed: MLS.Slim.FramedContent, wireFormat: MLS.WireFormat,
+		key: MLS.SignaturePublicKey, sign: MLS.SigningClosure,
+		_ provider: any MLS.CipherSuiteProvider
+	) throws -> (MLS.Framing.SignedContent, MLS.Slim.Signature) {
+		let signedContent = try framed.signedContent(
+			wireFormat: wireFormat, groupContext: context)
+		let signature = MLS.Slim.Signature(
+			try MLS.sign(
+				sign, role: .framedContent, label: "FramedContentTBS",
+				content: try signedContent.toBeSigned()))
+		guard
+			try MLS.verifyWithLabel(
+				provider, publicKey: key, label: "FramedContentTBS",
+				content: try signedContent.toBeSigned(), signature: signature.data)
+		else { throw MLS.CryptoError.signatureVerificationFailed }
+		return (signedContent, signature)
 	}
 
 	/// The objects any message can be resolved against: the call's `carrier`,

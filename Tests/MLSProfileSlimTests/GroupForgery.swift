@@ -136,3 +136,36 @@ extension Fixture.Draft {
 		carrier.merge(other)
 	}
 }
+
+extension Fixture {
+	/// `message` opened by `group`'s member, whose own copy of the group is
+	/// left untouched.
+	static func openedContent(
+		_ group: MLS.Slim.Group, _ member: Member, _ message: MLS.PrivateMessage
+	) throws -> MLS.Slim.PrivateMessageContent {
+		var copy = group
+		return try copy.core.openPrivate(
+			message, localLeaves: [copy.myLeafIndex], member.provider
+		) { reader in
+			try MLS.Slim.PrivateMessageContent.decode(
+				Data(try reader.readBytes(reader.bytesRemaining)),
+				contentType: message.contentType)
+		}.body
+	}
+
+	/// An application message from `group`'s member with `signature` as its
+	/// framing signature.
+	static func applicationMessage(
+		_ group: MLS.Slim.Group, _ member: Member, _ data: Data, signature: Data
+	) throws -> MLS.PrivateMessage {
+		var sender = group
+		return try seal(
+			&sender, member,
+			MLS.Slim.PrivateMessageContent(
+				content: .application(data),
+				auth: MLS.Slim.FramedContentAuthData(
+					signature: .signature(MLS.Slim.Signature(signature)),
+					confirmationTag: nil)
+			).encode(paddingLength: 0), .application)
+	}
+}

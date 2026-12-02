@@ -127,7 +127,20 @@ extension MLS.Slim.Group {
 		_ provider: any MLS.CipherSuiteProvider,
 		_ message: MLS.PrivateMessage
 	) throws -> MLS.Slim.Transition<MLS.Slim.Unprotected> {
-		fatalError("unimplemented")
+		guard message.contentType == .application else {
+			throw MLS.GroupError.wrongContentType(message.contentType)
+		}
+		let (group, frame) = try openedFrame(provider, message)
+		guard case .application(let data) = frame.content.content.content else {
+			throw MLS.GroupError.wrongContentType(message.contentType)
+		}
+		return MLS.Slim.Transition(
+			group: group,
+			output: MLS.Slim.Unprotected(
+				sender: frame.sender, epoch: message.epoch,
+				senderSignatureKey: frame.signatureKey,
+				authenticatedData: message.authenticatedData, applicationData: data)
+		)
 	}
 
 	/// ``unprotecting(_:_:)`` adopted in place.
@@ -142,9 +155,9 @@ extension MLS.Slim.Group {
 	}
 }
 
-/// Receiving handshake messages: the framing checks, then resolution.
+/// Receiving private and public messages: the framing checks, then resolution.
 extension MLS.Slim.Group {
-	/// A handshake message whose framing is authentic.
+	/// A message whose framing is authentic.
 	struct Frame {
 		let content: MLS.Slim.AuthenticatedContent
 		let sender: MLS.LeafIndex
@@ -215,6 +228,15 @@ extension MLS.Slim.Group {
 				expected: context.epoch, actual: message.epoch)
 		}
 		guard message.contentType == kind else { throw Self.notThe(kind) }
+		return try openedFrame(provider, message)
+	}
+
+	/// The AEAD and the inline framing signature of `message`, which may be
+	/// from a retained earlier epoch. Returns the group with the opened key's
+	/// generation spent.
+	func openedFrame(
+		_ provider: any MLS.CipherSuiteProvider, _ message: MLS.PrivateMessage
+	) throws -> (group: Self, frame: Frame) {
 		var group = self
 		let opened = try group.core.openPrivate(
 			message, localLeaves: [membership.leafIndex], provider
