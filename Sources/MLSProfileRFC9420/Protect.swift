@@ -2,6 +2,7 @@ import Foundation
 import MLSCodec
 import MLSCrypto
 import MLSFraming
+import MLSGroupEngine
 import MLSTreeMath
 
 extension MLS.RFC9420 {
@@ -221,41 +222,24 @@ extension MLS.RFC9420 {
 		}
 		let auth = MLS.FramedContentAuthData(
 			signature: signature, confirmationTag: confirmationTag)
-		let plaintext = try PrivateMessageContent(content: content.content, auth: auth)
-			.encode(paddingLength: paddingLength)
+		let body = try PrivateMessageContent(content: content.content, auth: auth)
+			.encode(paddingLength: 0)
 
 		let (key, nonce) = try keySource.key(
 			for: leafIndex, generation: generation,
 			contentType: content.content.contentType)
-		let guardedNonce = reuseGuard.applied(to: nonce)
-
-		let aad = MLS.Framing.PrivateContentAAD(
-			groupID: content.groupID, epoch: content.epoch,
-			contentType: content.content.contentType,
-			authenticatedData: content.authenticatedData)
-		var aadWriter = MLS.Writer()
-		try aad.encode(to: &aadWriter)
-		let ciphertext = try provider.aeadSeal(
-			key: key, nonce: guardedNonce, aad: Data(aadWriter.bytes),
-			plaintext: plaintext)
-
-		let senderData = MLS.Framing.SenderData(
-			leafIndex: leafIndex, generation: generation, reuseGuard: reuseGuard)
-		let senderDataAAD = MLS.Framing.SenderDataAAD(
-			groupID: content.groupID, epoch: content.epoch,
-			contentType: content.content.contentType)
-		let (senderDataKey, senderDataNonce) = try MLS.Framing.senderDataKeyNonce(
-			provider, secret: senderDataSecret, ciphertextSample: ciphertext)
-		let encryptedSenderData = try MLS.Framing.sealSenderData(
-			provider, key: senderDataKey, nonce: senderDataNonce,
-			senderData: senderData, aad: senderDataAAD)
 
 		return PrivateMessage(
-			groupID: content.groupID, epoch: content.epoch,
-			contentType: content.content.contentType,
-			authenticatedData: content.authenticatedData,
-			encryptedSenderData: encryptedSenderData,
-			ciphertext: ciphertext)
+			try MLS.GroupEngine.sealEnvelope(
+				provider, key: key, nonce: nonce,
+				senderData: MLS.Framing.SenderData(
+					leafIndex: leafIndex, generation: generation,
+					reuseGuard: reuseGuard),
+				senderDataSecret: senderDataSecret,
+				groupID: content.groupID, epoch: content.epoch,
+				contentType: content.content.contentType,
+				authenticatedData: content.authenticatedData,
+				body: body, paddingLength: paddingLength))
 	}
 
 	/// Sign and seal a `PrivateMessage` in one call — `signPrivate` then
@@ -310,14 +294,9 @@ extension MLS.RFC9420 {
 		_ provider: any MLS.CipherSuiteProvider, message: PrivateMessage,
 		senderDataSecret: some ContiguousBytes
 	) throws -> MLS.Framing.SenderData {
-		let senderDataAAD = MLS.Framing.SenderDataAAD(
-			groupID: message.groupID, epoch: message.epoch,
-			contentType: message.contentType)
-		let (senderDataKey, senderDataNonce) = try MLS.Framing.senderDataKeyNonce(
-			provider, secret: senderDataSecret, ciphertextSample: message.ciphertext)
-		return try MLS.Framing.openSenderData(
-			provider, key: senderDataKey, nonce: senderDataNonce,
-			ciphertext: message.encryptedSenderData, aad: senderDataAAD)
+		try MLS.GroupEngine.openSenderData(
+			provider, from: MLS.GroupEngine.PrivateEnvelope(message),
+			senderDataSecret: senderDataSecret)
 	}
 
 	/// The content half — AEAD open, decode, signature verification —
@@ -329,21 +308,27 @@ extension MLS.RFC9420 {
 		groupContext: GroupContext,
 		verificationKey: (MLS.LeafIndex) throws -> MLS.SignaturePublicKey
 	) throws -> AuthenticatedContent {
-		let guardedNonce = senderData.reuseGuard.applied(to: nonce)
+		let messageContent = try MLS.GroupEngine.openContent(
+			provider, from: MLS.GroupEngine.PrivateEnvelope(message),
+			senderData: senderData, key: key, nonce: nonce,
+			decode: {
+				try PrivateMessageContent.decodeBody(
+					from: &$0, contentType: message.contentType)
+			})
+		return try authenticate(
+			provider, messageContent, of: message, senderData: senderData,
+			groupContext: groupContext,
+			verificationKey: try verificationKey(senderData.leafIndex))
+	}
 
-		let aad = MLS.Framing.PrivateContentAAD(
-			groupID: message.groupID, epoch: message.epoch,
-			contentType: message.contentType,
-			authenticatedData: message.authenticatedData)
-		var aadWriter = MLS.Writer()
-		try aad.encode(to: &aadWriter)
-		let plaintext = try provider.aeadOpen(
-			key: key, nonce: guardedNonce, aad: Data(aadWriter.bytes),
-			ciphertext: message.ciphertext)
-
-		let messageContent = try PrivateMessageContent.decode(
-			plaintext, contentType: message.contentType)
-
+	/// Verifies the `FramedContentTBS` signature over a decrypted private
+	/// message and assembles the authenticated frame.
+	static func authenticate(
+		_ provider: any MLS.CipherSuiteProvider,
+		_ messageContent: PrivateMessageContent, of message: PrivateMessage,
+		senderData: MLS.Framing.SenderData, groupContext: GroupContext,
+		verificationKey: @autoclosure () throws -> MLS.SignaturePublicKey
+	) throws -> AuthenticatedContent {
 		let content = FramedContent(
 			groupID: message.groupID, epoch: message.epoch,
 			sender: .member(senderData.leafIndex),
@@ -359,7 +344,7 @@ extension MLS.RFC9420 {
 			throw MLS.FramingError.signatureRequired
 		}
 		let signatureValid = try MLS.verifyWithLabel(
-			provider, publicKey: try verificationKey(senderData.leafIndex),
+			provider, publicKey: try verificationKey(),
 			label: "FramedContentTBS",
 			content: try signedContent.toBeSigned(), signature: signature.data)
 		guard signatureValid else { throw MLS.CryptoError.signatureVerificationFailed }

@@ -1,6 +1,7 @@
 import Foundation
 import MLSCodec
 import MLSFraming
+import MLSGroupEngine
 
 extension MLS.RFC9420 {
 	/// `struct { select(...){ case application: opaque application_data<V>;
@@ -41,15 +42,18 @@ extension MLS.RFC9420 {
 		public static func decode(_ plaintext: Data, contentType: MLS.ContentType) throws
 			-> Self
 		{
-			var reader = MLS.Reader(plaintext)
+			try MLS.GroupEngine.decodePadded(plaintext) {
+				try decodeBody(from: &$0, contentType: contentType)
+			}
+		}
+
+		static func decodeBody(
+			from reader: inout MLS.Reader, contentType: MLS.ContentType
+		) throws -> Self {
 			let content = try Content.decodeBody(
 				contentType: contentType, from: &reader)
 			let auth = try MLS.FramedContentAuthData.decodeRequiringSignature(
 				contentType: contentType, from: &reader)
-			guard try reader.readBytes(reader.bytesRemaining).allSatisfy({ $0 == 0 })
-			else {
-				throw MLS.FramingError.paddingNotZero
-			}
 			return Self(content: content, auth: auth)
 		}
 	}
@@ -93,6 +97,15 @@ extension MLS.RFC9420 {
 			self.authenticatedData = authenticatedData
 			self.encryptedSenderData = encryptedSenderData
 			self.ciphertext = ciphertext
+		}
+
+		init(_ envelope: MLS.GroupEngine.PrivateEnvelope) {
+			self.init(
+				groupID: envelope.groupID, epoch: envelope.epoch,
+				contentType: envelope.contentType,
+				authenticatedData: envelope.authenticatedData,
+				encryptedSenderData: envelope.encryptedSenderData,
+				ciphertext: envelope.ciphertext)
 		}
 
 		public func encode(to writer: inout MLS.Writer) throws {
@@ -212,5 +225,16 @@ extension MLS.RFC9420.Message: MLSDecodable {
 			self = .keyPackage(keyPackage)
 		default: throw MLS.RFC9420.WireError.unknownWireFormat(wireFormat)
 		}
+	}
+}
+
+extension MLS.GroupEngine.PrivateEnvelope {
+	init(_ message: MLS.RFC9420.PrivateMessage) {
+		self.init(
+			groupID: message.groupID, epoch: message.epoch,
+			contentType: message.contentType,
+			authenticatedData: message.authenticatedData,
+			encryptedSenderData: message.encryptedSenderData,
+			ciphertext: message.ciphertext)
 	}
 }

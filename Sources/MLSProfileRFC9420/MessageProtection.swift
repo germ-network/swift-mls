@@ -5,42 +5,14 @@ import MLSExtensions
 import MLSFraming
 import MLSGroupEngine
 import MLSKeySchedule
-import MLSSecretTree
 import MLSTreeMath
-import SecretBytes
 
 extension MLS.RFC9420.Group {
 
 	typealias MessageSecrets = MLS.GroupEngine.MessageSecrets
 
-	/// What a derivation wants to change, applied only after the content
-	/// AEAD actually opens. §9.2's consumption trigger is "(successfully)
-	/// decrypt" — and the parenthetical is a security boundary, not
-	/// pedantry: sender data is sealed under a secret every member holds,
-	/// so a malicious member can forge sender data naming any (victim,
-	/// generation) over garbage ciphertext. Consuming on derivation would
-	/// let that forgery permanently destroy the victim's real message.
-	struct PendingConsumption {
-		let epoch: UInt64
-		let chain: MessageSecrets.ChainKey
-		/// nil: the key came from the skipped cache (remove it);
-		/// non-nil: the chain advances to this state.
-		let advanced: MLS.KeySchedule.RatchetChain?
-		let consumedGeneration: UInt32
-	}
-
-	/// A `MessageKeySource` that hands back one already-derived (key,
-	/// nonce) regardless of what is asked for — the send side has already
-	/// picked its own generation via `deriveMessageKey`, so `sealPrivate`'s
-	/// key-lookup callback is a formality here, not a second derivation.
-	struct OneShotKey: MLS.RFC9420.MessageKeySource {
-		let key: Data
-		let nonce: Data
-		func key(
-			for leafIndex: MLS.LeafIndex, generation: UInt32,
-			contentType: MLS.ContentType
-		) throws -> (key: Data, nonce: Data) { (key, nonce) }
-	}
+	typealias PendingConsumption = MLS.GroupEngine.Core<MLS.RFC9420.EngineProjection>
+		.PendingConsumption
 }
 
 extension MLS.RFC9420.Group {
@@ -61,206 +33,17 @@ extension MLS.RFC9420.Group {
 			applicationExportSecret: applicationExportSecret, tree: tree)
 	}
 
-	/// Key/nonce for `(leaf, generation, kind)` in `epoch`, plus the
-	/// consumption to apply on success. The §15.3 bounds run here, before
-	/// any derivation loop — the RFC's own DoS is a forged
-	/// `generation = 0xffffffff` forcing billions of derivations.
 	mutating func deriveMessageKey(
 		epoch: UInt64, leaf: MLS.LeafIndex, generation: UInt32,
 		isHandshake: Bool, _ provider: any MLS.CipherSuiteProvider
 	) throws -> (key: Data, nonce: Data, pending: PendingConsumption) {
-		guard var secrets = messageSecrets[epoch] else {
-			throw MLS.RFC9420.GroupError.messageFromUnretainedEpoch(epoch: epoch)
-		}
-		let chainKey = MessageSecrets.ChainKey(leaf: leaf, isHandshake: isHandshake)
-		var chain: MLS.KeySchedule.RatchetChain
-		if let existing = secrets.chains[chainKey] {
-			chain = existing
-		} else {
-			// §9.1: one leaf_secret forks into BOTH the handshake and
-			// application ratchets (`SecretTree.swift`'s own doc comment:
-			// "two independent ratchets ... hang off each leaf"). Bootstrap
-			// both chains together on whichever is touched first --
-			// `consumeLeafSecret` derives and deletes the tree's leaf_secret
-			// in one shot, so calling it a second time for this leaf, from
-			// the other ratchet's own first touch, would find nothing left
-			// to derive from.
-			// Surface the mechanism's tree-exhaustion as this layer's public
-			// replay error, preserving the pre-relocation contract: a §9.2
-			// replay of a fully-consumed subtree is `generationAlreadyConsumed`,
-			// matchable by callers, not the `package` `SecretTreeError` leaking
-			// out of `unprotect` as an opaque error.
-			let leafSecret: SecretBytes
-			do {
-				leafSecret = try secrets.tree.consumeLeafSecret(for: leaf, provider)
-			} catch MLS.SecretTree.SecretTreeError.subtreeExhausted {
-				throw MLS.RFC9420.GroupError.generationAlreadyConsumed(
-					generation: 0)
-			}
-			let handshakeChain = MLS.KeySchedule.RatchetChain(
-				headGeneration: 0,
-				headSecret: try MLS.KeySchedule.handshakeRatchetSecret(
-					provider, leafSecret: leafSecret))
-			let applicationChain = MLS.KeySchedule.RatchetChain(
-				headGeneration: 0,
-				headSecret: try MLS.KeySchedule.applicationRatchetSecret(
-					provider, leafSecret: leafSecret))
-			secrets.chains[MessageSecrets.ChainKey(leaf: leaf, isHandshake: true)] =
-				handshakeChain
-			secrets.chains[MessageSecrets.ChainKey(leaf: leaf, isHandshake: false)] =
-				applicationChain
-			chain = isHandshake ? handshakeChain : applicationChain
-			messageSecrets[epoch] = secrets
-		}
-
-		// Below the head: either a retained skipped key, or consumed.
-		if generation < chain.headGeneration {
-			guard let cached = chain.skipped[generation] else {
-				throw MLS.RFC9420.GroupError.generationAlreadyConsumed(
-					generation: generation)
-			}
-			return (
-				cached.key.withUnsafeBytes { Data($0) }, cached.nonce,
-				PendingConsumption(
-					epoch: epoch, chain: chainKey, advanced: nil,
-					consumedGeneration: generation)
-			)
-		}
-
-		guard let headSecret = chain.headSecret else {
-			throw MLS.RFC9420.GroupError.generationAlreadyConsumed(
-				generation: generation)
-		}
-		let jump = generation - chain.headGeneration
-		guard jump <= UInt32(retention.maxForwardJump) else {
-			throw MLS.RFC9420.GroupError.generationJumpTooLarge(
-				requested: generation, head: chain.headGeneration)
-		}
-
-		// Walk forward, caching skipped keys (bounded) and deleting the
-		// skipped ratchet secrets by construction — each loop iteration's
-		// secret exists only in this frame.
-		var advanced = chain
-		var secret = headSecret
-		var stepped: (key: Data, nonce: Data)?
-		for g in chain.headGeneration...generation {
-			let step = try MLS.KeySchedule.ratchetStep(
-				provider, secret: secret, generation: g)
-			if g == generation {
-				stepped = (step.key, step.nonce)
-			} else {
-				advanced.skipped[g] = (try SecretBytes(bytes: step.key), step.nonce)
-			}
-			secret = step.nextSecret
-		}
-		guard advanced.skipped.count <= retention.maxSkippedKeysPerSender else {
-			throw MLS.RFC9420.GroupError.tooManySkippedKeys(leaf: leaf)
-		}
-		advanced.headGeneration = generation &+ 1
-		advanced.headSecret = generation == .max ? nil : secret
-		guard let result = stepped else {
-			// Unreachable: the loop always executes its final iteration.
-			throw MLS.RFC9420.GroupError.generationAlreadyConsumed(
-				generation: generation)
-		}
-		return (
-			result.key, result.nonce,
-			PendingConsumption(
-				epoch: epoch, chain: chainKey, advanced: advanced,
-				consumedGeneration: generation)
-		)
+		try core.state.deriveReceiveKey(
+			epoch: epoch, leaf: leaf, generation: generation,
+			isHandshake: isHandshake, provider)
 	}
 
 	mutating func commitConsumption(_ pending: PendingConsumption) {
-		guard var secrets = messageSecrets[pending.epoch] else { return }
-		if let advanced = pending.advanced {
-			secrets.chains[pending.chain] = advanced
-		} else {
-			secrets.chains[pending.chain]?.skipped[pending.consumedGeneration] = nil
-		}
-		messageSecrets[pending.epoch] = secrets
-	}
-
-	/// Key/nonce for the membership at `membershipIndex`'s next own send in
-	/// `epoch`, advancing that membership's own ratchet (slice 3b). The send side
-	/// derives through the same §9.2 secret tree the receive side uses — one
-	/// authority, no drift — but the own leaf's chain lives on the `Membership`,
-	/// not in the shared `GroupCore` store, so two local memberships never share a
-	/// send position and each spends its own generation.
-	///
-	/// Consumption is immediate (our own send cannot "fail to decrypt"), and the
-	/// generation returned is the one that was spent. Send is strictly sequential
-	/// — the requested generation is always the chain head — so this walks exactly
-	/// one step and never caches a skipped key.
-	mutating func deriveOwnSendKey(
-		membershipIndex: Int, epoch: UInt64, isHandshake: Bool,
-		_ provider: any MLS.CipherSuiteProvider
-	) throws -> (key: Data, nonce: Data, generation: UInt32) {
-		// A member frames only in its current epoch; a tag from any other epoch
-		// is stale state to discard, never a ratchet to resume — this is the
-		// structural bar against carrying a generation across an epoch (§9.1).
-		if memberships[membershipIndex].ownSend.epoch != epoch {
-			memberships[membershipIndex].ownSend = MLS.RFC9420.Membership.OwnSendState(
-				epoch: epoch)
-		}
-		let generation = memberships[membershipIndex].ownSend.nextGeneration(
-			isHandshake: isHandshake)
-		guard generation != .max else {
-			throw MLS.RFC9420.GroupError.sendGenerationExhausted
-		}
-
-		// Seed both own ratchets together from a single consumed leaf secret on
-		// the first send this epoch (§9.1: one leaf_secret forks into both). The
-		// leaf secret is consumed from — and deleted in — the shared `GroupCore`
-		// tree; the resulting chains are held on the membership.
-		if memberships[membershipIndex].ownSend.handshakeChain == nil {
-			guard var store = core.messageSecrets[epoch] else {
-				throw MLS.RFC9420.GroupError.messageFromUnretainedEpoch(
-					epoch: epoch)
-			}
-			let leaf = memberships[membershipIndex].leafIndex
-			let leafSecret: SecretBytes
-			do {
-				leafSecret = try store.tree.consumeLeafSecret(for: leaf, provider)
-			} catch MLS.SecretTree.SecretTreeError.subtreeExhausted {
-				throw MLS.RFC9420.GroupError.generationAlreadyConsumed(
-					generation: 0)
-			}
-			core.messageSecrets[epoch] = store
-			memberships[membershipIndex].ownSend.handshakeChain =
-				MLS.KeySchedule.RatchetChain(
-					headGeneration: 0,
-					headSecret: try MLS.KeySchedule.handshakeRatchetSecret(
-						provider, leafSecret: leafSecret))
-			memberships[membershipIndex].ownSend.applicationChain =
-				MLS.KeySchedule.RatchetChain(
-					headGeneration: 0,
-					headSecret: try MLS.KeySchedule.applicationRatchetSecret(
-						provider, leafSecret: leafSecret))
-		}
-
-		var chain =
-			isHandshake
-			? memberships[membershipIndex].ownSend.handshakeChain!
-			: memberships[membershipIndex].ownSend.applicationChain!
-		// generation == chain.headGeneration by construction (sequential send).
-		guard let headSecret = chain.headSecret else {
-			throw MLS.RFC9420.GroupError.generationAlreadyConsumed(
-				generation: generation)
-		}
-		let step = try MLS.KeySchedule.ratchetStep(
-			provider, secret: headSecret, generation: generation)
-		// Advance the chain (the sole send position): its new head IS the next
-		// generation. `generation != .max` was guarded above, so the head never
-		// wraps and the chain never retires.
-		chain.headGeneration = generation + 1
-		chain.headSecret = step.nextSecret
-		if isHandshake {
-			memberships[membershipIndex].ownSend.handshakeChain = chain
-		} else {
-			memberships[membershipIndex].ownSend.applicationChain = chain
-		}
-		return (step.key, step.nonce, generation)
+		core.state.commitConsumption(pending)
 	}
 }
 
@@ -433,22 +216,20 @@ extension MLS.RFC9420.Group {
 		let (_, signature) = try MLS.RFC9420.signPrivate(
 			provider, content: framed, groupContext: secrets.groupContext, sign: sign)
 
-		// Spend this membership's own generation (slice 3b) — seeded from and
-		// consuming the shared secret tree, advanced on the membership. Deferred
-		// until after the signature is in hand (S2): the closure may throw. A
-		// throw AFTER this point (deriveOwnSendKey's sendGenerationExhausted /
-		// generationAlreadyConsumed, or sealPrivate) now wastes a consumed
-		// signing ticket rather than a send generation — the right priority,
-		// since a burned one-time key costs more than a skipped generation.
-		let (key, nonce, generation) = try deriveOwnSendKey(
-			membershipIndex: membershipIndex, epoch: epochNumber,
-			isHandshake: isHandshake, provider)
-
-		let message = try MLS.RFC9420.sealPrivate(
-			provider, keySource: OneShotKey(key: key, nonce: nonce),
-			content: framed, signature: signature, generation: generation,
-			confirmationTag: nil, senderDataSecret: secrets.senderDataSecret,
-			reuseGuard: reuseGuard, paddingLength: paddingLength)
+		// Spend this membership's own generation, seeded from and consuming the
+		// shared secret tree. Deferred until after the signature is in hand: the
+		// closure may throw, and a throw after this point wastes a consumed signing
+		// ticket rather than a send generation — the right priority, since a
+		// burned one-time key costs more than a skipped generation.
+		let auth = MLS.FramedContentAuthData(signature: signature, confirmationTag: nil)
+		let body = try MLS.RFC9420.PrivateMessageContent(content: content, auth: auth)
+			.encode(paddingLength: 0)
+		let message = MLS.RFC9420.PrivateMessage(
+			try core.state.seal(
+				body, as: &memberships[membershipIndex], epoch: epochNumber,
+				contentType: content.contentType,
+				authenticatedData: authenticatedData,
+				reuseGuard: reuseGuard, paddingLength: paddingLength, provider))
 		return (message, signature)
 	}
 
@@ -471,21 +252,20 @@ extension MLS.RFC9420.Group {
 		reuseGuard: MLS.Framing.ReuseGuard,
 		paddingLength: Int
 	) throws -> MLS.RFC9420.PrivateMessage {
-		guard let secrets = core.messageSecrets[oldEpoch] else {
-			throw MLS.RFC9420.GroupError.messageFromUnretainedEpoch(epoch: oldEpoch)
-		}
 		// Spend the committer membership's own handshake generation in the old
-		// epoch (slice 3b) — exactly as `protectContent` spends it for a proposal.
-		let (key, nonce, generation) = try deriveOwnSendKey(
-			membershipIndex: membershipIndex, epoch: oldEpoch, isHandshake: true,
-			provider)
-
-		return try MLS.RFC9420.sealPrivate(
-			provider, keySource: OneShotKey(key: key, nonce: nonce),
-			content: framed, signature: signature, generation: generation,
-			confirmationTag: confirmationTag,
-			senderDataSecret: secrets.senderDataSecret,
-			reuseGuard: reuseGuard, paddingLength: paddingLength)
+		// epoch, exactly as `protectContent` spends it for a proposal.
+		let auth = MLS.FramedContentAuthData(
+			signature: signature, confirmationTag: confirmationTag)
+		let body = try MLS.RFC9420.PrivateMessageContent(
+			content: framed.content, auth: auth
+		)
+		.encode(paddingLength: 0)
+		return MLS.RFC9420.PrivateMessage(
+			try core.state.seal(
+				body, as: &memberships[membershipIndex], epoch: oldEpoch,
+				contentType: framed.content.contentType,
+				authenticatedData: framed.authenticatedData,
+				reuseGuard: reuseGuard, paddingLength: paddingLength, provider))
 	}
 
 	/// What `openPrivate` recovers from a `PrivateMessage`: the authenticated
@@ -512,57 +292,24 @@ extension MLS.RFC9420.Group {
 		_ provider: any MLS.CipherSuiteProvider,
 		_ message: MLS.RFC9420.PrivateMessage
 	) throws -> OpenedPrivate {
-		guard message.groupID == context.groupID else {
-			throw MLS.RFC9420.GroupError.wrongGroup
+		let opened = try core.state.openPrivate(
+			MLS.GroupEngine.PrivateEnvelope(message),
+			localLeaves: memberships.map(\.leafIndex), provider
+		) {
+			try MLS.RFC9420.PrivateMessageContent.decodeBody(
+				from: &$0, contentType: message.contentType)
 		}
-		guard [.application, .proposal, .commit].contains(message.contentType)
-		else {
-			throw MLS.RFC9420.GroupError.wrongContentType(message.contentType)
-		}
-		guard let secrets = messageSecrets[message.epoch] else {
-			throw MLS.RFC9420.GroupError.messageFromUnretainedEpoch(
-				epoch: message.epoch)
-		}
-
-		let senderData = try MLS.RFC9420.openSenderData(
-			provider, message: message,
-			senderDataSecret: secrets.senderDataSecret)
-		// Own-message guard = sender ∈ any local membership's leaf (D18 §3), not
-		// just `memberships[0]`: at N > 1 a message framed by a non-sole local leaf
-		// is still this device's own, and receiving it must fail the same clean way
-		// as the sole-membership case rather than falling through to a ratchet
-		// derivation that only fails later (its leaf secret was spent by that
-		// membership's own send).
-		guard !memberships.contains(where: { $0.leafIndex == senderData.leafIndex })
-		else {
-			throw MLS.RFC9420.GroupError.cannotDecryptOwnMessage
-		}
-		// `epoch`'s frozen signing key for the sender's leaf: the key the framing
-		// signature is verified against below, and the epoch-bound identity
-		// surfaced on `Unprotected`. Checked BEFORE deriving any message key — a
-		// leaf blank in the framing epoch can never authenticate, so a forged
-		// `sender_data` naming a blank leaf must not make the receiver bootstrap
-		// and walk that leaf's ratchet.
-		guard let senderSignatureKey = secrets.signatureKeys[senderData.leafIndex]
-		else {
-			throw MLS.RFC9420.GroupError.blankSenderLeaf
-		}
-		let (key, nonce, pending) = try deriveMessageKey(
-			epoch: message.epoch, leaf: senderData.leafIndex,
-			generation: senderData.generation,
-			isHandshake: message.contentType != .application, provider)
-
-		let authenticated = try MLS.RFC9420.openPrivateContent(
-			provider, message: message, senderData: senderData, key: key,
-			nonce: nonce, groupContext: secrets.groupContext,
+		let authenticated = try MLS.RFC9420.authenticate(
+			provider, opened.body, of: message, senderData: opened.senderData,
+			groupContext: opened.groupContext,
 			// The verified key IS the returned key, by construction: verification
 			// uses the exact key surfaced on `Unprotected`, so the vouched-for key
 			// and the one that authenticated the frame cannot decouple.
-			verificationKey: { _ in senderSignatureKey })
+			verificationKey: opened.senderSignatureKey)
 		return OpenedPrivate(
-			authenticated: authenticated, senderLeaf: senderData.leafIndex,
-			epoch: message.epoch, senderSignatureKey: senderSignatureKey,
-			pending: pending)
+			authenticated: authenticated, senderLeaf: opened.senderData.leafIndex,
+			epoch: message.epoch, senderSignatureKey: opened.senderSignatureKey,
+			pending: opened.pending)
 	}
 
 	/// Build the `Unprotected` view of an opened frame (D17). `authenticatedData`
