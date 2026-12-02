@@ -9,6 +9,6 @@ extension MLS.Slim.Ref: MLS.TreeKEM.NodeKeySlot where Object == MLS.HpkePublicKe
 	package static func commitment(
 		to key: MLS.HpkePublicKey, _ provider: any MLS.CipherSuiteProvider
 	) throws -> MLS.Slim.HPKEPublicKeyRef {
-		fatalError("unimplemented")
+		try compute(for: key, using: provider)
 	}
 }
