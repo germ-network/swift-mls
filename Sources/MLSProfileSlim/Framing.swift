@@ -146,14 +146,37 @@ extension MLS.Slim {
 			contentType: MLS.ContentType, in envelope: Envelope,
 			to writer: inout MLS.Writer
 		) throws {
-			fatalError("unimplemented")
+			guard signature.signatureType == envelope.signatureType else {
+				throw WireRuleError.wrongSignatureType(
+					required: envelope.signatureType)
+			}
+			try writer.encodeOptional(Optional(signature))
+			if contentType == .commit {
+				guard let confirmationTag else {
+					throw MLS.FramingError.confirmationTagMissing
+				}
+				try writer.encode(confirmationTag)
+			}
 		}
 
 		public static func decode(
 			contentType: MLS.ContentType, in envelope: Envelope,
 			from reader: inout MLS.Reader
 		) throws -> Self {
-			fatalError("unimplemented")
+			guard let signature = try reader.decodeOptional(SignatureOrRef.self) else {
+				if contentType == .commit {
+					throw WireRuleError.singleSignatureCommit
+				}
+				throw WireRuleError.signatureMissing(contentType)
+			}
+			guard signature.signatureType == envelope.signatureType else {
+				throw WireRuleError.wrongSignatureType(
+					required: envelope.signatureType)
+			}
+			let confirmationTag =
+				contentType == .commit
+				? try MLS.ConfirmationTag(from: &reader) : nil
+			return Self(signature: signature, confirmationTag: confirmationTag)
 		}
 	}
 

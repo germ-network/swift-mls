@@ -10,15 +10,98 @@ import Testing
 struct FramingTests {
 	typealias Slim = MLS.Slim
 
-	@Test(
-		"auth data is a presence octet, the SignatureOrRef, then the tag for commits",
-		.disabled("pending implementation"))
-	func authDataKnownAnswer() throws {}
+	private static func encodeAuth(
+		_ auth: Slim.FramedContentAuthData, contentType: MLS.ContentType,
+		in envelope: Slim.Envelope
+	) throws -> Data {
+		var writer = MLS.Writer()
+		try auth.encode(contentType: contentType, in: envelope, to: &writer)
+		return writer.data
+	}
+
+	private static func decodeAuth(
+		_ bytes: Data, contentType: MLS.ContentType, in envelope: Slim.Envelope
+	) throws -> Slim.FramedContentAuthData {
+		var reader = MLS.Reader(bytes)
+		let decoded = try Slim.FramedContentAuthData.decode(
+			contentType: contentType, in: envelope, from: &reader)
+		try reader.finish()
+		return decoded
+	}
+
+	@Test("auth data is a presence octet, the SignatureOrRef, then the tag for commits")
+	func authDataKnownAnswer() throws {
+		let refAuth = Slim.FramedContentAuthData(
+			signature: .signatureRef(
+				Slim.SignatureRef(Data([0xAA, 0xBB, 0xCC, 0xDD]))),
+			confirmationTag: nil)
+		let expectedRefBytes = Data([0x01, 0x02, 0x04, 0xAA, 0xBB, 0xCC, 0xDD])
+		#expect(
+			try Self.encodeAuth(refAuth, contentType: .application, in: .clear)
+				== expectedRefBytes)
+		#expect(
+			try Self.decodeAuth(expectedRefBytes, contentType: .application, in: .clear)
+				== refAuth)
+
+		let commitAuth = Slim.FramedContentAuthData(
+			signature: .signature(Slim.Signature(Data([0x11, 0x22, 0x33]))),
+			confirmationTag: MLS.ConfirmationTag(Data([0xEE, 0xFF])))
+		let expectedCommitBytes = Data([
+			0x01, 0x01, 0x03, 0x11, 0x22, 0x33, 0x02, 0xEE, 0xFF,
+		])
+		#expect(
+			try Self.encodeAuth(commitAuth, contentType: .commit, in: .encrypted)
+				== expectedCommitBytes)
+		#expect(
+			try Self.decodeAuth(
+				expectedCommitBytes, contentType: .commit, in: .encrypted)
+				== commitAuth)
+
+		#expect(throws: Slim.WireRuleError.wrongSignatureType(required: .signatureRef)) {
+			_ = try Self.encodeAuth(commitAuth, contentType: .commit, in: .clear)
+		}
+		#expect(throws: Slim.WireRuleError.wrongSignatureType(required: .signatureRef)) {
+			_ = try Self.decodeAuth(
+				expectedCommitBytes, contentType: .commit, in: .clear)
+		}
+		#expect(throws: Slim.WireRuleError.wrongSignatureType(required: .signature)) {
+			_ = try Self.encodeAuth(refAuth, contentType: .application, in: .encrypted)
+		}
+		#expect(throws: Slim.WireRuleError.wrongSignatureType(required: .signature)) {
+			_ = try Self.decodeAuth(
+				expectedRefBytes, contentType: .application, in: .encrypted)
+		}
+	}
 
 	@Test(
-		"auth data carries a confirmation tag exactly for commits; a commit without one does not encode",
-		.disabled("pending implementation"))
-	func authDataConfirmationTagOnlyForCommit() throws {}
+		"auth data carries a confirmation tag exactly for commits; a commit without one does not encode"
+	)
+	func authDataConfirmationTagOnlyForCommit() throws {
+		let sig = Slim.SignatureOrRef.signatureRef(Slim.SignatureRef(Data([0xAA, 0xBB])))
+		let commitWithoutTag = Slim.FramedContentAuthData(
+			signature: sig, confirmationTag: nil)
+		#expect(throws: MLS.FramingError.confirmationTagMissing) {
+			_ = try Self.encodeAuth(commitWithoutTag, contentType: .commit, in: .clear)
+		}
+
+		let tag = MLS.ConfirmationTag(Data([0xCC, 0xDD]))
+		for contentType: MLS.ContentType in [.application, .proposal] {
+			let withExtraTag = Slim.FramedContentAuthData(
+				signature: sig, confirmationTag: tag)
+			let withoutTag = Slim.FramedContentAuthData(
+				signature: sig, confirmationTag: nil)
+			let encoded = try Self.encodeAuth(
+				withExtraTag, contentType: contentType, in: .clear)
+			#expect(
+				encoded
+					== (try Self.encodeAuth(
+						withoutTag, contentType: contentType, in: .clear)))
+			#expect(
+				try Self.decodeAuth(
+					encoded, contentType: contentType, in: .clear)
+					== withoutTag)
+		}
+	}
 
 	@Test(
 		"in a public message an inline signature is rejected on decode and encode",
@@ -30,15 +113,29 @@ struct FramingTests {
 		.disabled("pending implementation"))
 	func privateEnvelopeRejectsSignatureRef() throws {}
 
-	@Test(
-		"application and proposal content without a signature is rejected",
-		.disabled("pending implementation"))
-	func missingSignatureRejectedForApplicationAndProposal() throws {}
+	@Test("application and proposal content without a signature is rejected")
+	func missingSignatureRejectedForApplicationAndProposal() throws {
+		for contentType: MLS.ContentType in [.application, .proposal] {
+			for envelope: Slim.Envelope in [.clear, .encrypted] {
+				#expect(throws: Slim.WireRuleError.signatureMissing(contentType)) {
+					_ = try Self.decodeAuth(
+						Data([0x00]), contentType: contentType,
+						in: envelope)
+				}
+			}
+		}
+	}
 
-	@Test(
-		"a commit without a framing signature is rejected as a single-signature commit",
-		.disabled("pending implementation"))
-	func commitWithoutSignatureIsSingleSignatureCommit() throws {}
+	@Test("a commit without a framing signature is rejected as a single-signature commit")
+	func commitWithoutSignatureIsSingleSignatureCommit() throws {
+		let bytes = Data([0x00, 0x02, 0xEE, 0xFF])
+		for envelope: Slim.Envelope in [.clear, .encrypted] {
+			#expect(throws: Slim.WireRuleError.singleSignatureCommit) {
+				_ = try Self.decodeAuth(
+					bytes, contentType: .commit, in: envelope)
+			}
+		}
+	}
 
 	@Test(
 		"remove, PSK, reinit, external init, group context extensions and app data update round-trip",
