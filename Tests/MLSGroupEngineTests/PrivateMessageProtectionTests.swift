@@ -48,7 +48,8 @@ import Testing
 			_ envelope: MLS.GroupEngine.PrivateEnvelope, bodyLength: Int
 		) throws -> Data {
 			try MLS.GroupEngine.openContent(
-				provider, envelope, senderData: senderData, key: key, nonce: nonce
+				provider, from: envelope, senderData: senderData, key: key,
+				nonce: nonce
 			) { try Data($0.readBytes(bodyLength)) }
 		}
 	}
@@ -67,7 +68,8 @@ import Testing
 		#expect(envelope.authenticatedData == Data("aad".utf8))
 
 		let senderData = try MLS.GroupEngine.openSenderData(
-			fixture.provider, envelope, senderDataSecret: fixture.senderDataSecret)
+			fixture.provider, from: envelope, senderDataSecret: fixture.senderDataSecret
+		)
 		#expect(senderData == fixture.senderData)
 		#expect(try fixture.open(envelope, bodyLength: Self.body.count) == Self.body)
 		let unpadded = try fixture.seal(Self.body)
@@ -111,7 +113,7 @@ import Testing
 		envelope.encryptedSenderData = tampered
 		#expect(throws: (any Error).self) {
 			try MLS.GroupEngine.openSenderData(
-				fixture.provider, envelope,
+				fixture.provider, from: envelope,
 				senderDataSecret: fixture.senderDataSecret)
 		}
 	}
@@ -208,9 +210,9 @@ import Testing
 
 	private static func open(
 		_ receiver: inout Core, _ envelope: MLS.GroupEngine.PrivateEnvelope,
-		excluding localLeaves: [MLS.LeafIndex] = [local]
-	) throws -> Core.OpenedPrivate<Data> {
-		try receiver.openPrivate(envelope, excluding: localLeaves, provider) {
+		localLeaves: [MLS.LeafIndex] = [local]
+	) throws -> Core.OpenedEnvelope<Data> {
+		try receiver.openPrivate(envelope, localLeaves: localLeaves, provider) {
 			try Data($0.readBytes(body.count))
 		}
 	}
@@ -224,7 +226,7 @@ import Testing
 	private static func derive(
 		_ core: inout Core, generation: UInt32, leaf: MLS.LeafIndex = remote
 	) throws -> Core.PendingConsumption {
-		try core.deriveMessageKey(
+		try core.deriveReceiveKey(
 			epoch: 1, leaf: leaf, generation: generation, isHandshake: false, provider
 		).pending
 	}
@@ -252,7 +254,7 @@ import Testing
 		let message = try Self.messages(from: Self.remote, count: 1)[0]
 		var receiver = try Self.core()
 		#expect(throws: MLS.GroupError.cannotDecryptOwnMessage) {
-			try Self.open(&receiver, message, excluding: [Self.local, Self.remote])
+			try Self.open(&receiver, message, localLeaves: [Self.local, Self.remote])
 		}
 		#expect(Self.chain(receiver, leaf: Self.remote) == nil)
 		#expect(Self.chain(receiver, leaf: Self.remote, isHandshake: true) == nil)
@@ -324,7 +326,8 @@ import Testing
 				reuseGuard: Self.guardBytes,
 				paddingLength: 0, Self.provider)
 			return try MLS.GroupEngine.openSenderData(
-				Self.provider, envelope, senderDataSecret: Self.senderDataSecret
+				Self.provider, from: envelope,
+				senderDataSecret: Self.senderDataSecret
 			).generation
 		}
 

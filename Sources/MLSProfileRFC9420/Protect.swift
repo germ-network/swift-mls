@@ -295,7 +295,7 @@ extension MLS.RFC9420 {
 		senderDataSecret: some ContiguousBytes
 	) throws -> MLS.Framing.SenderData {
 		try MLS.GroupEngine.openSenderData(
-			provider, MLS.GroupEngine.PrivateEnvelope(message),
+			provider, from: MLS.GroupEngine.PrivateEnvelope(message),
 			senderDataSecret: senderDataSecret)
 	}
 
@@ -309,7 +309,7 @@ extension MLS.RFC9420 {
 		verificationKey: (MLS.LeafIndex) throws -> MLS.SignaturePublicKey
 	) throws -> AuthenticatedContent {
 		let messageContent = try MLS.GroupEngine.openContent(
-			provider, MLS.GroupEngine.PrivateEnvelope(message),
+			provider, from: MLS.GroupEngine.PrivateEnvelope(message),
 			senderData: senderData, key: key, nonce: nonce,
 			decode: {
 				try PrivateMessageContent.decodeBody(

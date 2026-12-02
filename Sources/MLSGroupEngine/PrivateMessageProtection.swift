@@ -36,7 +36,8 @@ extension MLS.GroupEngine {
 
 	/// Pads `body`, encrypts it under (`key`, `nonce` with the sender data's
 	/// reuse guard applied), and seals the sender data under `senderDataSecret` keyed off
-	/// the resulting ciphertext sample (RFC 9420 §6.3.1-§6.3.2).
+	/// the resulting ciphertext sample (RFC 9420 §6.3.1-§6.3.2), and returns the
+	/// resulting envelope.
 	package static func sealEnvelope(
 		_ provider: any MLS.CipherSuiteProvider,
 		key: Data, nonce: Data,
@@ -77,7 +78,7 @@ extension MLS.GroupEngine {
 	/// member holds, so it can be forged over garbage ciphertext.
 	package static func openSenderData(
 		_ provider: any MLS.CipherSuiteProvider,
-		_ envelope: PrivateEnvelope,
+		from envelope: PrivateEnvelope,
 		senderDataSecret: some ContiguousBytes
 	) throws -> MLS.Framing.SenderData {
 		let senderDataAAD = MLS.Framing.SenderDataAAD(
@@ -94,7 +95,7 @@ extension MLS.GroupEngine {
 	/// guard applied) and decodes it with `decodePadded`.
 	package static func openContent<Body>(
 		_ provider: any MLS.CipherSuiteProvider,
-		_ envelope: PrivateEnvelope,
+		from envelope: PrivateEnvelope,
 		senderData: MLS.Framing.SenderData,
 		key: Data, nonce: Data,
 		decode: (inout MLS.Reader) throws -> Body
@@ -110,13 +111,13 @@ extension MLS.GroupEngine {
 		let plaintext = try provider.aeadOpen(
 			key: key, nonce: guardedNonce, aad: Data(aadWriter.bytes),
 			ciphertext: envelope.ciphertext)
-		return try decodePadded(plaintext, decode)
+		return try decodePadded(plaintext, decode: decode)
 	}
 
-	/// Decodes `body` from `plaintext`, then requires every remaining byte to
+	/// Decodes a `Body` from `plaintext`, then requires every remaining byte to
 	/// be zero padding (`MLS.FramingError.paddingNotZero`).
 	package static func decodePadded<Body>(
-		_ plaintext: Data, _ decode: (inout MLS.Reader) throws -> Body
+		_ plaintext: Data, decode: (inout MLS.Reader) throws -> Body
 	) throws -> Body {
 		var reader = MLS.Reader(plaintext)
 		let value = try decode(&reader)
@@ -138,16 +139,16 @@ extension MLS.GroupEngine.Core {
 	/// message at that generation.
 	package struct PendingConsumption: Sendable {
 		package let epoch: UInt64
-		package let chain: MLS.GroupEngine.MessageSecrets.ChainKey
+		package let chainKey: MLS.GroupEngine.MessageSecrets.ChainKey
 		/// nil: the key came from the skipped cache (remove it);
 		/// non-nil: the chain advances to this state.
-		package let advanced: MLS.KeySchedule.RatchetChain?
+		package let advancedChain: MLS.KeySchedule.RatchetChain?
 		package let consumedGeneration: UInt32
 	}
 
 	/// What `openPrivate` recovers before the profile verifies the framing
 	/// signature over its own to-be-signed structure.
-	package struct OpenedPrivate<Body> {
+	package struct OpenedEnvelope<Body> {
 		package let senderData: MLS.Framing.SenderData
 		/// The group context of `envelope.epoch`, which the framing signature binds.
 		package let groupContext: MLS.GroupContext
@@ -161,8 +162,9 @@ extension MLS.GroupEngine.Core {
 	/// with the consumption deferred. The RFC 9420 §15.3 bounds
 	/// (`retention.maxForwardJump`, `maxSkippedKeysPerSender`) run before any
 	/// derivation loop: the RFC's own DoS is a forged `generation = 0xffffffff`
-	/// forcing billions of derivations.
-	package mutating func deriveMessageKey(
+	/// forcing billions of derivations. A sender's first-touch chain bootstrap
+	/// persists even if the caller never commits the consumption.
+	package mutating func deriveReceiveKey(
 		epoch: UInt64, leaf: MLS.LeafIndex, generation: UInt32,
 		isHandshake: Bool, _ provider: any MLS.CipherSuiteProvider
 	) throws -> (key: Data, nonce: Data, pending: PendingConsumption) {
@@ -221,7 +223,7 @@ extension MLS.GroupEngine.Core {
 			return (
 				cached.key.withUnsafeBytes { Data($0) }, cached.nonce,
 				PendingConsumption(
-					epoch: epoch, chain: chainKey, advanced: nil,
+					epoch: epoch, chainKey: chainKey, advancedChain: nil,
 					consumedGeneration: generation)
 			)
 		}
@@ -265,17 +267,19 @@ extension MLS.GroupEngine.Core {
 		return (
 			result.key, result.nonce,
 			PendingConsumption(
-				epoch: epoch, chain: chainKey, advanced: advanced,
+				epoch: epoch, chainKey: chainKey, advancedChain: advanced,
 				consumedGeneration: generation)
 		)
 	}
 
+	/// Applies a receive derivation's deferred consumption once the content
+	/// AEAD has opened; a no-op if the epoch is no longer retained.
 	package mutating func commitConsumption(_ pending: PendingConsumption) {
 		guard var secrets = messageSecrets[pending.epoch] else { return }
-		if let advanced = pending.advanced {
-			secrets.chains[pending.chain] = advanced
+		if let advanced = pending.advancedChain {
+			secrets.chains[pending.chainKey] = advanced
 		} else {
-			secrets.chains[pending.chain]?.skipped[pending.consumedGeneration] = nil
+			secrets.chains[pending.chainKey]?.skipped[pending.consumedGeneration] = nil
 		}
 		messageSecrets[pending.epoch] = secrets
 	}
@@ -315,10 +319,10 @@ extension MLS.GroupEngine.Core {
 	/// persists.
 	package mutating func openPrivate<Body>(
 		_ envelope: MLS.GroupEngine.PrivateEnvelope,
-		excluding localLeaves: [MLS.LeafIndex],
+		localLeaves: [MLS.LeafIndex],
 		_ provider: any MLS.CipherSuiteProvider,
 		decode: (inout MLS.Reader) throws -> Body
-	) throws -> OpenedPrivate<Body> {
+	) throws -> OpenedEnvelope<Body> {
 		guard envelope.groupID == context.groupID else {
 			throw MLS.GroupError.wrongGroup
 		}
@@ -331,7 +335,7 @@ extension MLS.GroupEngine.Core {
 		}
 
 		let senderData = try MLS.GroupEngine.openSenderData(
-			provider, envelope, senderDataSecret: secrets.senderDataSecret)
+			provider, from: envelope, senderDataSecret: secrets.senderDataSecret)
 		// A message framed by any local leaf is this device's own: refuse it
 		// cleanly here rather than let it fall through to a ratchet derivation
 		// that fails later (that leaf's secret was spent by its own send).
@@ -347,15 +351,15 @@ extension MLS.GroupEngine.Core {
 		else {
 			throw MLS.GroupError.blankSenderLeaf
 		}
-		let (key, nonce, pending) = try deriveMessageKey(
+		let (key, nonce, pending) = try deriveReceiveKey(
 			epoch: envelope.epoch, leaf: senderData.leafIndex,
 			generation: senderData.generation,
 			isHandshake: envelope.contentType != .application, provider)
 
 		let body = try MLS.GroupEngine.openContent(
-			provider, envelope, senderData: senderData, key: key, nonce: nonce,
+			provider, from: envelope, senderData: senderData, key: key, nonce: nonce,
 			decode: decode)
-		return OpenedPrivate(
+		return OpenedEnvelope(
 			senderData: senderData, groupContext: secrets.groupContext,
 			senderSignatureKey: senderSignatureKey, body: body, pending: pending)
 	}

@@ -37,7 +37,7 @@ extension MLS.RFC9420.Group {
 		epoch: UInt64, leaf: MLS.LeafIndex, generation: UInt32,
 		isHandshake: Bool, _ provider: any MLS.CipherSuiteProvider
 	) throws -> (key: Data, nonce: Data, pending: PendingConsumption) {
-		try core.state.deriveMessageKey(
+		try core.state.deriveReceiveKey(
 			epoch: epoch, leaf: leaf, generation: generation,
 			isHandshake: isHandshake, provider)
 	}
@@ -294,7 +294,7 @@ extension MLS.RFC9420.Group {
 	) throws -> OpenedPrivate {
 		let opened = try core.state.openPrivate(
 			MLS.GroupEngine.PrivateEnvelope(message),
-			excluding: memberships.map(\.leafIndex), provider
+			localLeaves: memberships.map(\.leafIndex), provider
 		) {
 			try MLS.RFC9420.PrivateMessageContent.decodeBody(
 				from: &$0, contentType: message.contentType)
