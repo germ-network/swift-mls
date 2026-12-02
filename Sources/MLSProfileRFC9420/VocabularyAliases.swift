@@ -15,6 +15,7 @@ extension MLS.RFC9420 {
 	public typealias Capabilities = MLS.Capabilities
 	public typealias RequiredCapabilities = MLS.RequiredCapabilities
 	public typealias GroupError = MLS.GroupError
+	public typealias CommitRejection = MLS.CommitRejection
 	public typealias GroupContext = MLS.GroupContext
 	public typealias LeafNodeSource = MLS.LeafNodeSource
 	public typealias GroupSecrets = MLS.GroupSecrets
@@ -63,4 +64,8 @@ extension [MLS.RFC9420.Extension] {
 
 extension MLS.RFC9420 {
 	public typealias RosterEntry = MLS.RosterEntry
+}
+
+extension MLS.RFC9420.Group {
+	public typealias CommitRandomness = MLS.CommitRandomness
 }

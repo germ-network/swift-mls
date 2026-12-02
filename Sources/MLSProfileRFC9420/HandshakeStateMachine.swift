@@ -133,17 +133,6 @@ extension MLS.RFC9420 {
 		case rejected(CommitRejection)
 	}
 
-	/// An authentically framed but invalid private commit (D17 §1.1). `sender` is
-	/// a leaf in `epoch`'s roster (not the current tree — the same epoch-bound
-	/// attribution `Unprotected` carries); `reason` is the validation error that
-	/// rejected it — the thrown error itself (a `GroupError`, `FramingError`, …),
-	/// so an app can pattern-match known cases (`Error` refines `Sendable`).
-	public struct CommitRejection: Sendable {
-		public let sender: MLS.LeafIndex
-		public let epoch: UInt64
-		public let reason: any Error
-	}
-
 	/// Sending a commit (D17 §1.1, table row 33). The committer seals the commit
 	/// in the OLD epoch — a private commit spends the next generation of its own
 	/// handshake ratchet there (RFC 9420 §12.4.1 + §9.1) — so this is the output

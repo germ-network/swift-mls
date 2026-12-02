@@ -1,0 +1,167 @@
+import Foundation
+import MLSCodec
+import MLSCrypto
+import MLSFraming
+import MLSGroupEngine
+import MLSKeySchedule
+import MLSTreeKEM
+import MLSTreeMath
+import MLSVocabulary
+import SecretBytes
+
+extension MLS.Slim {
+	/// A SlimMLS group as seen by one local member.
+	///
+	/// Every commit this group sends carries a framing signature, including a
+	/// commit with a path and an unchanged signature key. -01 §9.2 requires
+	/// that signature to be absent when the single-signature construction of
+	/// §9.4 applies; this package does not implement §9.4, so sending the
+	/// signature is a declared deviation from -01 §9.2. A received commit
+	/// without a framing signature is rejected
+	/// (``WireRuleError/commitSignatureMissing``).
+	///
+	/// -01 §12 makes a group Slim by the `slim_mls` GroupContext extension but
+	/// sets no rule for removing it or for members that lack it. This package
+	/// rejects a GroupContextExtensions proposal that drops it and requires
+	/// every leaf, the creator's and each added member's, to list it in its
+	/// capabilities. That is this package's reading, not the draft's.
+	///
+	/// Messages go out with a ``LargeObjectCarrier`` holding the objects they
+	/// reference, and come in with whatever carrier the Delivery Service
+	/// delivered. A receive whose required references cannot be resolved from
+	/// that carrier and the group's own objects changes no state and reports
+	/// ``UnresolvedReferences``, so the caller can fetch the objects and retry.
+	public struct Group: Sendable {
+		var core: MLS.GroupEngine.Core<EngineProjection>
+		var membership: MLS.Membership
+		/// Resolved HPKE public keys for the current tree's slots. A slot with
+		/// no entry is a key this member has not been given (-01 §9.5
+		/// basic-processing delivery); it is needed only to send a commit with
+		/// a path.
+		var keys: [HPKEPublicKeyRef: MLS.HpkePublicKey]
+		/// How every leaf this group resolves is authenticated. One value per
+		/// group, so members' views of a leaf cannot diverge.
+		let leafAuthentication: LeafAuthentication
+		/// The signatures of the current tree's leaves (leaf signatures and
+		/// key_package batch signatures), kept so this member can hand a joiner
+		/// every object the tree references (-01 §6 local cache).
+		var signatures: [SignatureRef: Signature]
+		/// Which custom proposal types edit the tree. One value per group.
+		let classifier: CustomProposalClassifier
+		/// A consumer check on every commit this group receives, run after the
+		/// confirmation tag verifies; throwing rejects the commit. One value
+		/// per group, so a retried commit runs it too. This member's own
+		/// commits are the consumer's own choice and do not run it.
+		let postCommitCheck: StateCheck?
+
+		/// Sees a new or joined group's context and tree and rejects it by
+		/// throwing.
+		package typealias StateCheck =
+			@Sendable (MLS.GroupContext, MLS.TreeKEM.RatchetTree<HPKEPublicKeyRef>)
+			throws
+			-> Void
+
+		public var context: MLS.GroupContext { core.context }
+		public var epoch: UInt64 { core.context.epoch }
+		public var myLeafIndex: MLS.LeafIndex { membership.leafIndex }
+		/// The current members, computed from the tree (O(members)).
+		public var roster: [MLS.RosterEntry] { fatalError("unimplemented") }
+
+		/// The encryption-key references a commit with a path from this member
+		/// would encrypt to (its copath resolution) whose keys it does not hold.
+		/// While this is non-empty such a commit throws
+		/// ``UnresolvedReferences``; supply the keys with ``supply(_:using:)``.
+		/// Computed from the tree (O(tree)).
+		public var unresolvedEncryptionKeys: Set<ReferenceID> {
+			fatalError("unimplemented")
+		}
+
+		/// RFC 9420 §11: creates a one-member group. `keyPackage` is the
+		/// creator's own, from ``KeyPackage/makeBatch(_:signatureKey:credential:sign:using:)``,
+		/// with `carrier` holding its objects; `leafSecretKey` is the private
+		/// half of its leaf encryption key. Every group carries the `slim_mls`
+		/// GroupContext extension (-01 §12) in addition to `extensions`, so the
+		/// creator's leaf must list `slim_mls` in its capabilities.
+		public static func create(
+			_ provider: any MLS.CipherSuiteProvider,
+			groupID: Data,
+			keyPackage: KeyPackage,
+			carrier: LargeObjectCarrier,
+			leafSecretKey: MLS.HpkeSecretKey,
+			extensions: [MLS.Extension] = [],
+			epochSecret: SecretBytes,
+			lifetimeCheck: MLS.LifetimeCheck
+		) throws -> Group {
+			try create(
+				provider, groupID: groupID, keyPackage: keyPackage,
+				carrier: carrier, leafSecretKey: leafSecretKey,
+				extensions: extensions, epochSecret: epochSecret,
+				lifetimeCheck: lifetimeCheck, leafAuthentication: .standard,
+				classifier: .opaque, postCommitCheck: nil)
+		}
+
+		package static func create(
+			_ provider: any MLS.CipherSuiteProvider,
+			groupID: Data,
+			keyPackage: KeyPackage,
+			carrier: LargeObjectCarrier,
+			leafSecretKey: MLS.HpkeSecretKey,
+			extensions: [MLS.Extension],
+			epochSecret: SecretBytes,
+			lifetimeCheck: MLS.LifetimeCheck,
+			leafAuthentication: LeafAuthentication,
+			classifier: CustomProposalClassifier,
+			postCommitCheck: StateCheck?
+		) throws -> Group {
+			fatalError("unimplemented")
+		}
+
+		/// Builds the joined group from a Welcome's decrypted contents: the
+		/// joined `context`, its slim ratchet `tree`, the GroupInfo `signer`, the
+		/// joiner, PSK and path secrets, and the joiner's own leaf secret.
+		/// `pskSecret` is all-zero (`Nh` bytes) when the Welcome names no PSKs.
+		///
+		/// Precondition: the caller has verified the GroupInfo signature against
+		/// the `signer` leaf. Objects the tree references resolve from
+		/// `carrier`; HPKE keys it cannot resolve stay unresolved (-01 §10.1),
+		/// while a leaf's credential, signature key or signature that cannot be
+		/// resolved throws ``UnresolvedReferences``. A `context` without the
+		/// `slim_mls` extension, or a joiner leaf that does not support it, is
+		/// rejected (-01 §12).
+		package static func makeJoined(
+			_ provider: any MLS.CipherSuiteProvider,
+			context: MLS.GroupContext,
+			tree: [Node?],
+			carrier: LargeObjectCarrier,
+			signer: MLS.LeafIndex,
+			myLeafIndex: MLS.LeafIndex,
+			leafSecretKey: MLS.HpkeSecretKey,
+			joinerSecret: SecretBytes,
+			pskSecret: SecretBytes,
+			pathSecret: SecretBytes?,
+			confirmationTag: MLS.ConfirmationTag,
+			leafAuthentication: LeafAuthentication,
+			classifier: CustomProposalClassifier,
+			postJoinCheck: StateCheck? = nil,
+			postCommitCheck: StateCheck? = nil
+		) throws -> Group {
+			fatalError("unimplemented")
+		}
+
+		/// Every object the current tree references that this member holds:
+		/// credentials, signature keys, leaf and batch signatures, and HPKE
+		/// keys. A Welcome's carrier is built from it.
+		package func treeObjects() -> LargeObjectCarrier {
+			fatalError("unimplemented")
+		}
+
+		/// Adds the HPKE public keys in `carrier` that the current tree
+		/// references and this member does not yet hold. Each key is validated
+		/// once, here. Objects the tree does not reference are ignored.
+		public mutating func supply(
+			_ carrier: LargeObjectCarrier, using provider: any MLS.CipherSuiteProvider
+		) throws {
+			fatalError("unimplemented")
+		}
+	}
+}

@@ -9,7 +9,8 @@ import MLSVocabulary
 extension MLS.Slim {
 	/// -01 §9.2's `SlimProposal`: RFC 9420's `Proposal` with Add carrying a
 	/// ``KeyPackage`` and Update a ``LeafNode``; "Other proposal variants are
-	/// unchanged". An unrecognized proposal type is a decode error.
+	/// unchanged". A proposal type with no typed arm, other than 0, decodes
+	/// as ``custom(type:body:)``.
 	public enum Proposal: Sendable, Equatable {
 		case add(KeyPackage)
 		case update(LeafNode)
@@ -20,6 +21,13 @@ extension MLS.Slim {
 		case groupContextExtensions([MLS.Extension])
 		/// draft-ietf-mls-extensions-09 §4.7's `AppDataUpdate` (0x0008).
 		case appDataUpdate(MLS.Extensions.AppDataUpdate)
+		/// A proposal type this package has no typed arm for, encoded as
+		/// `type || opaque body<V>`. -01 and RFC 9420 §12.1 prescribe no body
+		/// framing for such types; the `opaque<V>` wrapper is this package's
+		/// reading, not the draft's, matching the convention peers use. A type
+		/// with a typed arm or type 0 is not a custom type and fails to encode.
+		/// The group's classifier decides whether a custom type edits the tree.
+		case custom(type: MLS.ProposalType, body: Data)
 
 		public var proposalType: MLS.ProposalType {
 			switch self {
@@ -31,6 +39,7 @@ extension MLS.Slim {
 			case .externalInit: .init(.externalInit)
 			case .groupContextExtensions: .init(.groupContextExtensions)
 			case .appDataUpdate: .init(.appDataUpdate)
+			case .custom(let type, _): type
 			}
 		}
 	}
@@ -333,6 +342,7 @@ extension MLS.Slim.Proposal: MLSCodable {
 		case .groupContextExtensions(let extensions):
 			try writer.encodeExtensionList(extensions)
 		case .appDataUpdate(let update): try writer.encode(update)
+		case .custom(_, let body): try writer.writeOpaque(body)
 		}
 	}
 
