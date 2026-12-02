@@ -96,16 +96,35 @@ extension MLS.Slim.Group {
 	}
 
 	/// Verifies a proposal message and resolves what it references, for a
-	/// later commit by reference. A private proposal spends a generation; if
-	/// its references cannot be resolved it returns `.unresolved`, and a
-	/// public one throws ``MLS/Slim/UnresolvedReferences``. A message that is
-	/// not a proposal throws `notAProposal`.
+	/// later commit by reference. A private proposal spends a generation when
+	/// it verifies or returns `.unresolved`; any other failure, such as an
+	/// invalid reference, throws and spends nothing, because no group is
+	/// returned to hold the spent generation. A public proposal throws
+	/// ``MLS/Slim/UnresolvedReferences`` for unresolved references. A message
+	/// that is not a proposal throws `notAProposal`. Whether the proposal is
+	/// valid to commit is decided when a commit names it.
 	public func verifying(
 		_ provider: any MLS.CipherSuiteProvider,
 		proposal message: MLS.Slim.Message,
 		carrier: MLS.Slim.LargeObjectCarrier = .init()
 	) throws -> MLS.Slim.Transition<MLS.Slim.ProposalVerification> {
-		fatalError("unimplemented")
+		switch message {
+		case .publicMessage(let message):
+			let frame = try publicFrame(provider, message, expecting: .proposal)
+			return MLS.Slim.Transition(
+				group: self,
+				output: try proposalOutcome(
+					provider, frame, carrier: carrier, verifying: message))
+		case .privateMessage(let message):
+			let (group, frame) = try privateFrame(
+				provider, message, expecting: .proposal)
+			return MLS.Slim.Transition(
+				group: group,
+				output: try group.privateProposalOutcome(
+					provider, frame, carrier: carrier))
+		default:
+			throw MLS.GroupError.notAProposal
+		}
 	}
 
 	/// Retries a private proposal that returned `.unresolved`. Throws
@@ -116,7 +135,12 @@ extension MLS.Slim.Group {
 		held message: MLS.Slim.UnresolvedMessage,
 		carrier: MLS.Slim.LargeObjectCarrier
 	) throws -> MLS.Slim.ProposalVerification {
-		fatalError("unimplemented")
+		try requireCurrent(message)
+		return try privateProposalOutcome(
+			provider,
+			Frame(
+				content: message.content, sender: message.sender,
+				signatureKey: message.senderSignatureKey), carrier: carrier)
 	}
 
 	/// Decrypts and verifies an application message. Throws
@@ -369,32 +393,15 @@ extension MLS.Slim.Group {
 						encryptedPathSecrets: ciphertexts), key
 				))
 		}
-		var signature: Slim.Signature?
-		switch frame.content.auth.signature {
-		case .signature(let inline): signature = inline
-		case .signatureRef(let ref):
-			switch resolver.resolve(ref, using: provider) {
-			case .resolved(let found): signature = found
-			case .unresolved: missing.insert(Slim.ReferenceID(ref))
-			case .invalid(let error): throw error
-			}
-		}
+		let signature = try framingSignature(
+			frame, from: resolver, using: provider, missing: &missing)
 		guard missing.isEmpty, let resolved, let pathLeaf = pathLeafOrNone, let signature
 		else {
 			throw Slim.UnresolvedReferences(missing: missing)
 		}
 		if let publicMessage {
-			guard
-				try MLS.verifyWithLabel(
-					provider, publicKey: frame.signatureKey,
-					label: "FramedContentTBS",
-					content: try publicMessage.content.signedContent(
-						wireFormat: Slim.Envelope.clear.wireFormat,
-						groupContext: context
-					).toBeSigned(), signature: signature.data)
-			else { throw MLS.CryptoError.signatureVerificationFailed }
+			try verifyFraming(publicMessage, signature, frame, provider)
 		}
-
 		do {
 			try Self.requireSlimMLS(resolved.map(\.proposal))
 			var learnedSignatures = Dictionary(
@@ -440,5 +447,93 @@ extension MLS.Slim.Group {
 					sender: frame.sender, epoch: frame.content.content.epoch,
 					reason: error))
 		}
+	}
+
+	/// The framing signature of `frame`, inline or resolved from its
+	/// signature_ref; an unresolved reference is added to `missing`.
+	func framingSignature(
+		_ frame: Frame, from resolver: MLS.Slim.LargeObjectResolver,
+		using provider: any MLS.CipherSuiteProvider,
+		missing: inout Set<MLS.Slim.ReferenceID>
+	) throws -> MLS.Slim.Signature? {
+		switch frame.content.auth.signature {
+		case .signature(let inline): return inline
+		case .signatureRef(let ref):
+			switch resolver.resolve(ref, using: provider) {
+			case .resolved(let found): return found
+			case .unresolved: missing.insert(MLS.Slim.ReferenceID(ref))
+			case .invalid(let error): throw error
+			}
+		}
+		return nil
+	}
+
+	/// Verifies a public message's framing `signature` under the sender's key.
+	func verifyFraming(
+		_ message: MLS.Slim.PublicMessage, _ signature: MLS.Slim.Signature, _ frame: Frame,
+		_ provider: any MLS.CipherSuiteProvider
+	) throws {
+		guard
+			try MLS.verifyWithLabel(
+				provider, publicKey: frame.signatureKey, label: "FramedContentTBS",
+				content: try message.content.signedContent(
+					wireFormat: MLS.Slim.Envelope.clear.wireFormat,
+					groupContext: context
+				).toBeSigned(), signature: signature.data)
+		else { throw MLS.CryptoError.signatureVerificationFailed }
+	}
+
+	/// A private proposal's outcome, after its key is spent: unresolved
+	/// references are held for a retry; anything else throws.
+	func privateProposalOutcome(
+		_ provider: any MLS.CipherSuiteProvider, _ frame: Frame,
+		carrier: MLS.Slim.LargeObjectCarrier
+	) throws -> MLS.Slim.ProposalVerification {
+		do {
+			return try proposalOutcome(
+				provider, frame, carrier: carrier, verifying: nil)
+		} catch let error as MLS.Slim.UnresolvedReferences {
+			return .unresolved(
+				MLS.Slim.UnresolvedMessage(
+					missing: error.missing, sender: frame.sender,
+					epoch: frame.content.content.epoch, content: frame.content,
+					senderSignatureKey: frame.signatureKey))
+		}
+	}
+
+	/// Resolves a proposal's references and, for a public one, verifies its
+	/// referenced signature. Throws ``MLS/Slim/UnresolvedReferences`` for
+	/// anything unresolved.
+	func proposalOutcome(
+		_ provider: any MLS.CipherSuiteProvider, _ frame: Frame,
+		carrier: MLS.Slim.LargeObjectCarrier,
+		verifying publicMessage: MLS.Slim.PublicMessage?
+	) throws -> MLS.Slim.ProposalVerification {
+		guard case .proposal(let proposal) = frame.content.content.content else {
+			throw MLS.GroupError.notAProposal
+		}
+		let resolver = try resolver(carrier: carrier, using: provider)
+		var missing: Set<MLS.Slim.ReferenceID> = []
+		var resolved: MLS.Slim.ResolvedProposal?
+		do {
+			resolved = try MLS.Slim.ResolvedProposal(
+				resolving: proposal, from: resolver, using: provider,
+				classifier: classifier, authentication: leafAuthentication)
+		} catch let error as MLS.Slim.UnresolvedReferences {
+			missing.formUnion(error.missing)
+		}
+		let signature = try framingSignature(
+			frame, from: resolver, using: provider, missing: &missing)
+		guard missing.isEmpty, let resolved, let signature else {
+			throw MLS.Slim.UnresolvedReferences(missing: missing)
+		}
+		if let publicMessage {
+			try verifyFraming(publicMessage, signature, frame, provider)
+		}
+		return .verified(
+			MLS.Slim.VerifiedProposal(
+				sender: frame.sender, epoch: frame.content.content.epoch,
+				groupID: context.groupID, proposal: proposal,
+				ref: try frame.content.proposalRef(provider), resolved: resolved))
 	}
 }

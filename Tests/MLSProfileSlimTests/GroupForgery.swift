@@ -44,36 +44,50 @@ extension Fixture {
 	) throws -> (message: MLS.Slim.Message, carrier: MLS.Slim.LargeObjectCarrier) {
 		var draft = try draft(of: sent)
 		try edit(&draft)
+		return try publicMessage(
+			from: sent.before, member, draft.framed,
+			confirmationTag: draft.confirmationTag,
+			signatureBytes: draft.signatureBytes, membershipTag: draft.membershipTag,
+			carrier: draft.carrier)
+	}
+
+	/// A public message framing `framed` as `group`'s member, signed and tagged
+	/// unless a field is overridden.
+	static func publicMessage(
+		from group: MLS.Slim.Group, _ member: Member, _ framed: MLS.Slim.FramedContent,
+		confirmationTag: MLS.ConfirmationTag? = nil, signatureBytes: Data? = nil,
+		membershipTag: MLS.MembershipTag? = nil,
+		carrier: MLS.Slim.LargeObjectCarrier = .init()
+	) throws -> (message: MLS.Slim.Message, carrier: MLS.Slim.LargeObjectCarrier) {
 		let provider = member.provider
-		let wireFormat = MLS.Slim.Envelope.clear.wireFormat
-		let signedContent = try draft.framed.signedContent(
-			wireFormat: wireFormat, groupContext: sent.before.context)
+		let signedContent = try framed.signedContent(
+			wireFormat: MLS.Slim.Envelope.clear.wireFormat, groupContext: group.context)
 		let signature = MLS.Slim.Signature(
-			try draft.signatureBytes
+			try signatureBytes
 				?? MLS.sign(
 					member.sign, role: .framedContent,
 					label: "FramedContentTBS",
 					content: try signedContent.toBeSigned()))
 		let auth = MLS.Slim.FramedContentAuthData(
 			signature: .signatureRef(try .compute(for: signature, using: provider)),
-			confirmationTag: draft.confirmationTag)
+			confirmationTag: confirmationTag)
 		var authWriter = MLS.Writer()
 		try auth.encode(
-			contentType: draft.framed.content.contentType, in: .clear, to: &authWriter)
-		var carrier = draft.carrier
-		carrier.signatures.append(signature)
+			contentType: framed.content.contentType, in: .clear, to: &authWriter)
+		var outgoing = carrier
+		outgoing.signatures.append(signature)
 		return (
 			.publicMessage(
 				MLS.Slim.PublicMessage(
-					content: draft.framed, auth: auth,
-					membershipTag: try draft.membershipTag
+					content: framed, auth: auth,
+					membershipTag: try membershipTag
 						?? MLS.Framing.membershipTag(
 							provider,
-							membershipKey: sent.before.core.epoch
+							membershipKey: group.core.epoch
 								.membershipKey,
 							signedContent: signedContent,
 							encodedAuthData: Data(authWriter.bytes)))),
-			carrier
+			outgoing
 		)
 	}
 

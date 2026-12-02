@@ -186,41 +186,10 @@ extension MLS.Slim.Group {
 			learnedSignatures: learnedSignatures, welcomeInputs: welcomeInputs,
 			confirmationTag: confirmationTag)
 
-		var sealed = self
-		let message: Slim.Message
-		let auth: Slim.FramedContentAuthData
-		switch framing {
-		case .clear:
-			outgoing.signatures.append(signature)
-			auth = Slim.FramedContentAuthData(
-				signature: .signatureRef(
-					try .compute(for: signature, using: provider)),
-				confirmationTag: confirmationTag)
-			var authWriter = MLS.Writer()
-			try auth.encode(contentType: .commit, in: .clear, to: &authWriter)
-			message = .publicMessage(
-				Slim.PublicMessage(
-					content: framed, auth: auth,
-					membershipTag: try MLS.Framing.membershipTag(
-						provider, membershipKey: core.epoch.membershipKey,
-						signedContent: signedContent,
-						encodedAuthData: Data(authWriter.bytes))))
-		case .encrypted:
-			auth = Slim.FramedContentAuthData(
-				signature: .signature(signature), confirmationTag: confirmationTag)
-			message = .privateMessage(
-				try sealed.core.seal(
-					try Slim.PrivateMessageContent(
-						content: framed.content, auth: auth
-					)
-					.encode(paddingLength: 0),
-					as: &sealed.membership, epoch: context.epoch,
-					contentType: .commit,
-					authenticatedData: Data(),
-					reuseGuard: reuseGuard
-						?? MLS.Framing.ReuseGuard(provider.randomBytes(4)),
-					paddingLength: paddingLength, provider))
-		}
+		let (message, _, sealed) = try framedMessage(
+			framed, signedContent: signedContent, signature: signature,
+			confirmationTag: confirmationTag, framing: framing, reuseGuard: reuseGuard,
+			paddingLength: paddingLength, carrier: &outgoing, provider)
 		return Slim.Transition(
 			group: sealed,
 			output: Slim.SentCommit(
@@ -242,12 +211,27 @@ extension MLS.Slim.Group {
 		reuseGuard: MLS.Framing.ReuseGuard? = nil,
 		paddingLength: Int = 0
 	) throws -> MLS.Slim.Transition<MLS.Slim.SentProposal> {
-		fatalError("unimplemented")
+		switch proposal {
+		case .update: throw MLS.GroupError.migratedUpdateHasNoPendingSecret
+		case .reInit: throw MLS.GroupError.unsupportedReInit
+		case .externalInit: throw MLS.GroupError.externalInitInRegularCommit
+		default: break
+		}
+		let resolved = try MLS.Slim.ResolvedProposal(
+			resolving: proposal, from: try resolver(carrier: carrier, using: provider),
+			using: provider, classifier: classifier, authentication: leafAuthentication)
+		try Self.requireSlimMLS([resolved])
+		return try sendingProposal(
+			provider, proposal, resolved: resolved, carrier: carrier, sign: sign,
+			framing: framing, reuseGuard: reuseGuard, paddingLength: paddingLength,
+			pendingUpdate: nil)
 	}
 
 	/// Proposes replacing this member's leaf with one under
 	/// `encryptionKey`, optionally rotating to `newIdentity`. The secret key is
-	/// kept in the returned group until a commit applies the update.
+	/// kept in the returned group until a commit applies the update. Leaf
+	/// policy is checked here only when rotating; receivers check it when a
+	/// commit names the proposal.
 	public func proposingUpdate(
 		_ provider: any MLS.CipherSuiteProvider,
 		encryptionKey: (secretKey: MLS.HpkeSecretKey, publicKey: MLS.HpkePublicKey),
@@ -257,7 +241,48 @@ extension MLS.Slim.Group {
 		paddingLength: Int = 0,
 		newIdentity: MLS.NewSigningIdentity? = nil
 	) throws -> MLS.Slim.Transition<MLS.Slim.SentProposal> {
-		fatalError("unimplemented")
+		typealias Slim = MLS.Slim
+		guard let current = core.memberViews[myLeafIndex] else {
+			throw MLS.GroupError.ownLeafNotFound
+		}
+		let signatureKey = newIdentity?.signatureKey ?? current.signatureKey
+		let credential = newIdentity?.credential ?? current.credential
+		let tbs = try Slim.LeafNodeTBS(
+			encryptionKeyRef: .compute(for: encryptionKey.publicKey, using: provider),
+			signatureKeyRef: .compute(for: signatureKey, using: provider),
+			credentialRef: .compute(for: credential, using: provider),
+			capabilities: current.capabilities, source: .update,
+			extensions: current.extensions,
+			placement: .inGroup(groupID: context.groupID, leafIndex: myLeafIndex))
+		if let newIdentity {
+			try checkRotation(
+				newIdentity, tbs: tbs, proposals: [],
+				extensions: context.extensions,
+				in: .updateProposal(replacedKey: current.encryptionKey))
+		}
+		let leafSignature = Slim.Signature(
+			try MLS.sign(
+				sign, role: .leafNode, label: "LeafNodeTBS",
+				content: try tbs.mlsEncoded()))
+		let leaf = try Slim.LeafNode(
+			tbs: tbs, signatureRef: try .compute(for: leafSignature, using: provider),
+			proof: nil)
+		let objects = Slim.LargeObjectCarrier(
+			hpkePublicKeys: [encryptionKey.publicKey],
+			signaturePublicKeys: [signatureKey],
+			credentials: [credential], signatures: [leafSignature])
+		var resolver = Slim.LargeObjectResolver()
+		try resolver.add(objects, using: provider)
+		let resolved = try Slim.ResolvedLeafNode(
+			resolving: leaf, from: resolver, using: provider,
+			authentication: leafAuthentication)
+		try leafAuthentication.verify(
+			resolved, .inGroup(groupID: context.groupID, leafIndex: myLeafIndex),
+			provider)
+		return try sendingProposal(
+			provider, .update(leaf), resolved: .update(resolved), carrier: objects,
+			sign: sign, framing: framing, reuseGuard: reuseGuard,
+			paddingLength: paddingLength, pendingUpdate: encryptionKey)
 	}
 
 	/// Sends `applicationData` in the current epoch, signed inline and
@@ -322,6 +347,107 @@ extension MLS.Slim.Group {
 					}))
 		}
 		return MLS.Slim.UpdatePath(leafNode: leaf, nodes: wireNodes)
+	}
+
+	/// A proposal framed and signed by this member. A private proposal spends
+	/// a handshake generation; `pendingUpdate` keeps an Update's secret key
+	/// until a commit applies it.
+	func sendingProposal(
+		_ provider: any MLS.CipherSuiteProvider, _ proposal: MLS.Slim.Proposal,
+		resolved: MLS.Slim.ResolvedProposal, carrier: MLS.Slim.LargeObjectCarrier,
+		sign: MLS.SigningClosure, framing: MLS.Slim.Envelope,
+		reuseGuard: MLS.Framing.ReuseGuard?, paddingLength: Int,
+		pendingUpdate: (secretKey: MLS.HpkeSecretKey, publicKey: MLS.HpkePublicKey)?
+	) throws -> MLS.Slim.Transition<MLS.Slim.SentProposal> {
+		guard let current = core.memberViews[myLeafIndex] else {
+			throw MLS.GroupError.ownLeafNotFound
+		}
+		let framed = MLS.Slim.FramedContent(
+			groupID: context.groupID, epoch: context.epoch,
+			sender: .member(myLeafIndex),
+			authenticatedData: Data(), content: .proposal(proposal))
+		let (signedContent, signature) = try signedFraming(
+			framed, wireFormat: framing.wireFormat, key: current.signatureKey,
+			sign: sign,
+			provider)
+		var outgoing = carrier
+		var (message, auth, sealed) = try framedMessage(
+			framed, signedContent: signedContent, signature: signature,
+			confirmationTag: nil, framing: framing, reuseGuard: reuseGuard,
+			paddingLength: paddingLength, carrier: &outgoing, provider)
+		if let pendingUpdate {
+			var pending = sealed.membership.pendingUpdate
+			if pending?.epoch == context.epoch {
+				pending?.updates.append(
+					(pendingUpdate.publicKey, pendingUpdate.secretKey))
+			} else {
+				pending = (
+					context.epoch, 2 * myLeafIndex.value,
+					[(pendingUpdate.publicKey, pendingUpdate.secretKey)]
+				)
+			}
+			sealed.membership.pendingUpdate = pending
+		}
+		let ref = try MLS.Slim.AuthenticatedContent(
+			wireFormat: framing.wireFormat, content: framed, auth: auth
+		).proposalRef(provider)
+		return MLS.Slim.Transition(
+			group: sealed,
+			output: MLS.Slim.SentProposal(
+				message: message, carrier: outgoing,
+				verified: MLS.Slim.VerifiedProposal(
+					sender: myLeafIndex, epoch: context.epoch,
+					groupID: context.groupID,
+					proposal: proposal, ref: ref, resolved: resolved)))
+	}
+
+	/// `framed` as a public message, with its signature_ref's bytes added to
+	/// `carrier`, or sealed as a private message with the signature inline.
+	/// Returns the group with any spent generation.
+	func framedMessage(
+		_ framed: MLS.Slim.FramedContent, signedContent: MLS.Framing.SignedContent,
+		signature: MLS.Slim.Signature, confirmationTag: MLS.ConfirmationTag?,
+		framing: MLS.Slim.Envelope, reuseGuard: MLS.Framing.ReuseGuard?, paddingLength: Int,
+		carrier: inout MLS.Slim.LargeObjectCarrier, _ provider: any MLS.CipherSuiteProvider
+	) throws -> (message: MLS.Slim.Message, auth: MLS.Slim.FramedContentAuthData, group: Self) {
+		var sealed = self
+		switch framing {
+		case .clear:
+			carrier.signatures.append(signature)
+			let auth = MLS.Slim.FramedContentAuthData(
+				signature: .signatureRef(
+					try .compute(for: signature, using: provider)),
+				confirmationTag: confirmationTag)
+			var authWriter = MLS.Writer()
+			try auth.encode(
+				contentType: framed.content.contentType, in: .clear, to: &authWriter
+			)
+			return (
+				.publicMessage(
+					MLS.Slim.PublicMessage(
+						content: framed, auth: auth,
+						membershipTag: try MLS.Framing.membershipTag(
+							provider,
+							membershipKey: core.epoch.membershipKey,
+							signedContent: signedContent,
+							encodedAuthData: Data(authWriter.bytes)))),
+				auth, sealed
+			)
+		case .encrypted:
+			let auth = MLS.Slim.FramedContentAuthData(
+				signature: .signature(signature), confirmationTag: confirmationTag)
+			let message = try sealed.core.seal(
+				try MLS.Slim.PrivateMessageContent(
+					content: framed.content, auth: auth
+				)
+				.encode(paddingLength: 0),
+				as: &sealed.membership, epoch: context.epoch,
+				contentType: framed.content.contentType, authenticatedData: Data(),
+				reuseGuard: reuseGuard
+					?? MLS.Framing.ReuseGuard(provider.randomBytes(4)),
+				paddingLength: paddingLength, provider)
+			return (.privateMessage(message), auth, sealed)
+		}
 	}
 
 	/// `framed` signed in this epoch by `sign`, checked against `key` so a
@@ -434,7 +560,9 @@ extension MLS.Slim.Group {
 	func checkRotation(
 		_ identity: MLS.NewSigningIdentity, tbs: MLS.Slim.LeafNodeTBS,
 		proposals: [(proposal: MLS.Slim.ResolvedProposal, sender: MLS.Sender)],
-		extensions: [MLS.Extension]
+		extensions: [MLS.Extension],
+		in policy: MLS.GroupEngine.LeafPolicyContext<MLS.Slim.HPKEPublicKeyRef> =
+			.commitUpdatePath
 	) throws {
 		let others = try MLS.Slim.EngineProjection.applyProposals(
 			proposals, committer: myLeafIndex, to: core.tree,
@@ -446,7 +574,7 @@ extension MLS.Slim.Group {
 			credential: identity.credential, capabilities: tbs.capabilities,
 			source: tbs.source, extensions: tbs.extensions)
 		try MLS.GroupEngine.validateLeafPolicy(
-			view, in: .commitUpdatePath,
+			view, in: policy,
 			roster: MLS.GroupEngine.LeafPolicyRoster(
 				groupRequirements: try MLS.GroupEngine.requiredCapabilities(
 					in: extensions),
