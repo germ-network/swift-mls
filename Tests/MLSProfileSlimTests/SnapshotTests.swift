@@ -15,69 +15,340 @@ import Testing
 @Suite struct SnapshotTests {
 	typealias Slim = MLS.Slim
 
+	// MARK: Helpers
+
+	/// Counts the calls its check closure sees.
+	private final class Calls: @unchecked Sendable {
+		private let lock = NSLock()
+		private var count = 0
+		var value: Int {
+			lock.lock()
+			defer { lock.unlock() }
+			return count
+		}
+		var check: Slim.Group.StateCheck {
+			{ _, _ in
+				self.lock.lock()
+				self.count += 1
+				self.lock.unlock()
+			}
+		}
+	}
+
+	private static let customType = MLS.ProposalType(rawValue: 0xF001)
+
+	private static let customClassifier = Slim.CustomProposalClassifier { type, body in
+		type == customType ? .add(try Slim.KeyPackage(mlsEncoded: body)) : nil
+	}
+
+	/// `group` archived and restored, checked equal to it in everything
+	/// observable: the snapshot, member views, context, missing keys, held
+	/// keys and signatures and the tree's objects.
+	@discardableResult
+	private func roundTrip(
+		_ group: Slim.Group,
+		classifier: Slim.CustomProposalClassifier = .opaque,
+		postCommitCheck: Slim.Group.StateCheck? = nil
+	) throws -> Slim.Group {
+		let provider = try Fixture.provider(group.context.cipherSuite)
+		let restored = try Slim.Group.restore(
+			from: try group.archive(), provider, leafAuthentication: .standard,
+			classifier: classifier, postCommitCheck: postCommitCheck)
+		try expectEqual(restored, group)
+		try expectCanonicalObjects(group)
+		return restored
+	}
+
+	/// The archived objects are strictly increasing by encoding in each list
+	/// (so sorted and duplicate-free) and hold no HPKE ciphertexts.
+	private func expectCanonicalObjects(_ group: Slim.Group) throws {
+		let objects = try Slim.LargeObjectCarrier(
+			mlsEncoded: try group.makeSnapshot().objects)
+		func increasing<Object: MLSCodable>(_ list: [Object]) throws -> Bool {
+			let encodings = try list.map { try $0.mlsEncoded() }
+			return zip(encodings, encodings.dropFirst()).allSatisfy {
+				$0.lexicographicallyPrecedes($1)
+			}
+		}
+		#expect(try increasing(objects.hpkePublicKeys))
+		#expect(try increasing(objects.signaturePublicKeys))
+		#expect(try increasing(objects.credentials))
+		#expect(try increasing(objects.signatures))
+		#expect(objects.hpkeCiphertexts.isEmpty)
+	}
+
+	private func expectEqual(_ restored: Slim.Group, _ original: Slim.Group) throws {
+		#expect(try restored.makeSnapshot() == original.makeSnapshot())
+		#expect(restored.core.memberViews == original.core.memberViews)
+		#expect(restored.context == original.context)
+		#expect(restored.myLeafIndex == original.myLeafIndex)
+		#expect(restored.unresolvedEncryptionKeys == original.unresolvedEncryptionKeys)
+		#expect(restored.keys == original.keys)
+		#expect(restored.signatures == original.signatures)
+		#expect(try restored.canonicalTreeObjects() == original.canonicalTreeObjects())
+	}
+
+	private func customMembers(_ names: String...) throws -> [Fixture.Member] {
+		try names.map {
+			try Fixture.member(
+				identity: $0,
+				capabilities: Fixture.capabilities(
+					.init(id: 0x0001),
+					extensions: [
+						Fixture.appDataDictionaryType,
+						Slim.Draft01.ExtensionType.slimMLS,
+					], proposals: [Self.customType]))
+		}
+	}
+
+	private func customAdd(_ member: Fixture.Member) throws -> Slim.ProposalOrRef {
+		.proposal(
+			.custom(type: Self.customType, body: try member.keyPackage.mlsEncoded()))
+	}
+
+	/// bob's Update by reference, proposed to alice and committed by her.
+	private struct Updating {
+		let alice: Fixture.Member
+		let bob: Fixture.Member
+		let bobProposing: Slim.Group
+		let proposed: Slim.SentProposal
+		let commit: Fixture.Sent
+	}
+
+	private func updating() throws -> Updating {
+		let (alice, bob, a, b) = try Fixture.pair()
+		let keys = try bob.provider.hpkeGenerateKeyPair()
+		let transition = try b.proposingUpdate(
+			bob.provider, encryptionKey: keys, sign: bob.sign, framing: .clear)
+		let proposed = transition.output
+		guard
+			case .verified(let seen) = try a.verifying(
+				alice.provider, proposal: proposed.message,
+				carrier: proposed.carrier
+			).output
+		else { throw Fixture.Failure("proposal not verified") }
+		let commit = try Fixture.commit(
+			a, alice, proposals: [.reference(seen.ref)], verifiedProposals: [seen])
+		return Updating(
+			alice: alice, bob: bob, bobProposing: transition.group, proposed: proposed,
+			commit: commit)
+	}
+
 	// MARK: Round trip at each lifecycle point
 
 	/// A freshly created one-member group round-trips.
 	@Test func roundTripAfterCreate() throws {
-		Issue.record("pending")
+		let alice = try Fixture.member()
+		try roundTrip(try alice.create())
 	}
 
 	/// Both sides of an Add by KeyPackage round-trip.
 	@Test func roundTripAfterAdd() throws {
-		Issue.record("pending")
+		let (alice, bob, a, b) = try Fixture.pair()
+		try roundTrip(a)
+		try roundTrip(b)
+
+		// A member who shares alice's credential adds no second copy of it.
+		let twin = try Fixture.member()
+		let adding = try Fixture.commit(
+			a, alice, proposals: [Fixture.add(twin)], carrier: twin.carrier)
+		#expect(
+			twin.keyPackage.leafNode.credentialRef
+				== alice.keyPackage.leafNode.credentialRef)
+		let archived = try Slim.LargeObjectCarrier(
+			mlsEncoded: try adding.after.makeSnapshot().objects)
+		#expect(adding.after.treeObjects().credentials.count == 3)
+		#expect(archived.credentials.count == 2)
+		try roundTrip(adding.after)
+		try roundTrip(try Fixture.receive(b, bob, adding).applied)
 	}
 
 	/// A three-member group round-trips after a Remove leaves a blank leaf.
 	@Test func roundTripThreeMemberAfterRemove() throws {
-		Issue.record("pending")
+		let (alice, bob, a, b) = try Fixture.pair()
+		let carol = try Fixture.member(identity: "carol")
+		let adding = try Fixture.commit(
+			a, alice, proposals: [Fixture.add(carol)], carrier: carol.carrier)
+		_ = try Fixture.receive(b, bob, adding).applied
+		let carolAt2 = try Fixture.join(carol, adding, at: 2)
+		let removing = try Fixture.commit(
+			adding.after, alice,
+			proposals: [.proposal(.remove(MLS.LeafIndex(value: 1)))],
+			framing: .encrypted)
+		let carolAt3 = try Fixture.receive(carolAt2, carol, removing).applied
+		#expect(removing.after.roster.map(\.leaf.value) == [0, 2])
+		try roundTrip(removing.after)
+		let restored = try roundTrip(carolAt3)
+		#expect(restored.roster.map(\.leaf.value) == [0, 2])
 	}
 
 	/// A group round-trips after a commit with an external PSK.
 	@Test func roundTripAfterExternalPsk() throws {
-		Issue.record("pending")
+		let (alice, bob, a, b) = try Fixture.pair()
+		let identifier = MLS.PreSharedKeyIdentifier.external(
+			pskID: Data("psk".utf8),
+			nonce: Data(repeating: 7, count: alice.provider.hashSize))
+		let secret = try SecretBytes(
+			bytes: Data(repeating: 9, count: alice.provider.hashSize))
+		let sent = try Fixture.commit(
+			a, alice, proposals: [.proposal(.preSharedKey(identifier))], path: false,
+			psk: { _ in secret })
+		let bobAt2 = try Fixture.receive(
+			b, bob, sent.message, carrier: sent.carrier, psk: { _ in secret }
+		).applied
+		try roundTrip(sent.after)
+		try roundTrip(bobAt2)
 	}
 
 	/// A group round-trips after a commit with a resumption PSK, keeping the
 	/// retained resumption secrets.
 	@Test func roundTripAfterResumptionPsk() throws {
-		Issue.record("pending")
+		let (alice, bob, a, b) = try Fixture.pair()
+		let first = try Fixture.commit(a, alice)
+		let bobAt2 = try Fixture.receive(b, bob, first).applied
+		let identifier = MLS.PreSharedKeyIdentifier.resumption(
+			.init(
+				usage: .application, groupID: a.context.groupID,
+				epoch: first.after.epoch),
+			nonce: Data(repeating: 3, count: alice.provider.hashSize))
+		let second = try Fixture.commit(
+			first.after, alice, proposals: [.proposal(.preSharedKey(identifier))],
+			path: false)
+		let bobAt3 = try Fixture.receive(bobAt2, bob, second).applied
+		#expect(try second.after.makeSnapshot().core.resumptionPsks.entries.count > 1)
+		try roundTrip(second.after)
+		try roundTrip(bobAt3)
 	}
 
 	/// A group round-trips after a commit that rotates the committer's
 	/// signature key, keeping the new key and credential in the roster.
 	@Test func roundTripAfterSignatureRotation() throws {
-		Issue.record("pending")
+		let (alice, bob, a, b) = try Fixture.pair()
+		let rotated = try Fixture.Signer(alice.signer.suite, identity: "alice-2")
+		let provider = alice.provider
+		let sign: MLS.SigningClosure = { request in
+			try provider.sign(
+				privateKey: request.role == .framedContent
+					? alice.signer.secretKey : rotated.secretKey,
+				content: request.signContent)
+		}
+		let rotating = try Fixture.commit(
+			a, alice,
+			newIdentity: MLS.NewSigningIdentity(
+				credential: rotated.credential, signatureKey: rotated.publicKey),
+			sign: sign)
+		let bobAt2 = try Fixture.receive(b, bob, rotating).applied
+		for group in [try roundTrip(rotating.after), try roundTrip(bobAt2)] {
+			#expect(group.roster.first?.presentation.credential == rotated.credential)
+		}
 	}
 
 	/// A receiver with HPKE keys trimmed from its carrier stays exactly as
 	/// unresolved after restore, and round-trips again after a late supply.
 	@Test func roundTripTrimmedReceiverBeforeAndAfterSupply() throws {
-		Issue.record("pending")
+		let (alice, bob, a, b) = try Fixture.pair()
+		let sent = try Fixture.commit(a, alice)
+		var trimmed = sent.carrier
+		trimmed.hpkePublicKeys = []
+		let bobAt2 = try Fixture.receive(b, bob, sent, carrier: trimmed).applied
+		#expect(!bobAt2.unresolvedEncryptionKeys.isEmpty)
+		var restored = try roundTrip(bobAt2)
+		try restored.supply(sent.carrier, using: bob.provider)
+		#expect(restored.unresolvedEncryptionKeys.isEmpty)
+		try roundTrip(restored)
 	}
 
 	/// A member with two outstanding Updates by reference round-trips with
 	/// both pending key pairs.
 	@Test func roundTripWithPendingUpdate() throws {
-		Issue.record("pending")
+		let (_, bob, _, b) = try Fixture.pair()
+		let first = try b.proposingUpdate(
+			bob.provider, encryptionKey: try bob.provider.hpkeGenerateKeyPair(),
+			sign: bob.sign, framing: .clear)
+		let second = try first.group.proposingUpdate(
+			bob.provider, encryptionKey: try bob.provider.hpkeGenerateKeyPair(),
+			sign: bob.sign, framing: .clear)
+		#expect(second.group.membership.pendingUpdate?.updates.count == 2)
+		let restored = try roundTrip(second.group)
+		#expect(restored.membership.pendingUpdate?.updates.count == 2)
 	}
 
 	/// A group whose custom proposal its classifier reads as an Add
 	/// round-trips, and the restored receiver, given the same classifier and
 	/// post-commit check, runs both on the next commit.
 	@Test func roundTripAfterCustomAdd() throws {
-		Issue.record("pending")
+		let members = try customMembers("alice", "bob", "carol")
+		let (alice, bob, carol) = (members[0], members[1], members[2])
+		let classifier = Self.customClassifier
+		let calls = Calls()
+		let first = try Fixture.commit(
+			try alice.create(classifier: classifier), alice,
+			proposals: [try customAdd(bob)], carrier: bob.carrier, path: false)
+		let bobAt1 = try Fixture.join(
+			bob, first, at: 1, classifier: classifier, postCommitCheck: calls.check)
+		try roundTrip(first.after, classifier: classifier)
+		let restored = try roundTrip(
+			bobAt1, classifier: classifier, postCommitCheck: calls.check)
+
+		let second = try Fixture.commit(
+			first.after, alice, proposals: [try customAdd(carol)],
+			carrier: carol.carrier)
+		let received = try Fixture.receive(restored, bob, second).applied
+		#expect(received.roster.count == 3)
+		#expect(received.context == second.after.context)
+		#expect(calls.value == 1)
 	}
 
 	/// Own send ratchets, skipped keys and a retained prior epoch survive a
 	/// round trip after application messages.
 	@Test func roundTripAfterApplicationMessages() throws {
-		Issue.record("pending")
+		let (alice, bob, a, b) = try Fixture.pair()
+		var sender = a
+		var receiver = b
+		let first = try sender.protect(
+			alice.provider, applicationData: Data("one".utf8), sign: alice.sign)
+		let second = try sender.protect(
+			alice.provider, applicationData: Data("two".utf8), sign: alice.sign)
+		// Opening the second message first leaves the first message's key skipped.
+		try receiver.unprotect(bob.provider, message: second)
+
+		var restoredSender = try roundTrip(sender)
+		let third = try restoredSender.protect(
+			alice.provider, applicationData: Data("three".utf8), sign: alice.sign)
+		#expect(
+			try receiver.unprotect(bob.provider, message: third).applicationData
+				== Data("three".utf8))
+
+		var restoredReceiver = try roundTrip(receiver)
+		#expect(
+			try restoredReceiver.unprotect(bob.provider, message: first).applicationData
+				== Data("one".utf8))
+
+		// A retained prior epoch survives: a message from epoch 1 opens after
+		// the group has advanced and been restored.
+		let late = try restoredSender.protect(
+			alice.provider, applicationData: Data("late".utf8), sign: alice.sign)
+		let advance = try Fixture.commit(restoredSender, alice)
+		let bobAt2 = try Fixture.receive(receiver, bob, advance).applied
+		var restoredAt2 = try roundTrip(bobAt2)
+		#expect(
+			try restoredAt2.unprotect(bob.provider, message: late).applicationData
+				== Data("late".utf8))
 	}
 
 	/// The round trip holds for every hash length the tests cover.
 	@Test(arguments: Fixture.suites)
 	func roundTripAllSuites(suite: MLS.CipherSuite) throws {
-		Issue.record("pending")
+		let (alice, bob, a, b) = try Fixture.pair(suite)
+		let sent = try Fixture.commit(a, alice)
+		let bobAt2 = try Fixture.receive(b, bob, sent).applied
+		try roundTrip(sent.after)
+		try roundTrip(bobAt2)
+
+		var restored = try Slim.Group.restore(from: try bobAt2.archive(), bob.provider)
+		let next = try Fixture.commit(sent.after, alice)
+		restored = try Fixture.receive(restored, bob, next).applied
+		#expect(restored.context == next.after.context)
 	}
 
 	// MARK: Restore, then keep working
@@ -86,24 +357,58 @@ import Testing
 	/// the same commit and end with equal snapshots, so no state that
 	/// processing reads is missing from the archive.
 	@Test func restoredAndOriginalAgreeAfterCommit() throws {
-		Issue.record("pending")
+		let (alice, bob, a, b) = try Fixture.pair()
+		let restored = try roundTrip(b)
+		let sent = try Fixture.commit(a, alice, framing: .encrypted)
+		let fromOriginal = try Fixture.receive(b, bob, sent).applied
+		let fromRestored = try Fixture.receive(restored, bob, sent).applied
+		#expect(fromRestored.context == sent.after.context)
+		try expectEqual(fromRestored, fromOriginal)
 	}
 
 	/// A restored member commits, and its peer processes the commit.
 	@Test func restoredCommitterCommitsAndPeerProcesses() throws {
-		Issue.record("pending")
+		let (alice, bob, a, b) = try Fixture.pair()
+		let restored = try roundTrip(a)
+		let sent = try Fixture.commit(restored, alice)
+		let bobAt2 = try Fixture.receive(b, bob, sent).applied
+		#expect(bobAt2.context == sent.after.context)
+		let reply = try Fixture.commit(bobAt2, bob)
+		#expect(
+			try Fixture.receive(sent.after, alice, reply).applied.context
+				== reply.after.context)
 	}
 
 	/// A restored member's pending Update by reference lands when a peer
 	/// commits it.
 	@Test func restoredPendingUpdateLandsByReference() throws {
-		Issue.record("pending")
+		let scenario = try updating()
+		let restored = try roundTrip(scenario.bobProposing)
+		let commit = scenario.commit
+		let received = try Fixture.receive(
+			restored, scenario.bob, commit.message, carrier: commit.carrier,
+			verifiedProposals: [scenario.proposed.verified]
+		).applied
+		#expect(received.context == commit.after.context)
+		let original = try Fixture.receive(
+			scenario.bobProposing, scenario.bob, commit.message,
+			carrier: commit.carrier,
+			verifiedProposals: [scenario.proposed.verified]
+		).applied
+		try expectEqual(received, original)
 	}
 
 	/// A restored receiver opens an application message sent after the
 	/// archive was taken.
 	@Test func restoredReceiverOpensApplicationMessage() throws {
-		Issue.record("pending")
+		let (alice, bob, a, b) = try Fixture.pair()
+		let restored = try roundTrip(b)
+		var sender = a
+		let message = try sender.protect(
+			alice.provider, applicationData: Data("after".utf8), sign: alice.sign)
+		let opened = try restored.unprotecting(bob.provider, message).output
+		#expect(opened.applicationData == Data("after".utf8))
+		#expect(opened.sender == MLS.LeafIndex(value: 0))
 	}
 
 	// MARK: Rejection

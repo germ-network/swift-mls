@@ -37,14 +37,41 @@ extension MLS.Slim.Group {
 	package static let snapshotFormat: UInt64 = 0x1_0001
 
 	package func makeSnapshot() throws -> Snapshot {
-		fatalError("unimplemented")
+		Snapshot(
+			format: Self.snapshotFormat,
+			core: try MLS.GroupEngine.CoreArchive(
+				core, ratchetTree: try MLS.Slim.encodeRatchetTree(core.tree.nodes)),
+			leafIndex: myLeafIndex.value,
+			membership: MLS.GroupEngine.MembershipArchive(
+				membership, currentEpoch: core.context.epoch),
+			objects: try canonicalTreeObjects().mlsEncoded())
+	}
+
+	/// ``treeObjects()`` in the one order and multiplicity an archive holds:
+	/// each list deduplicated and sorted bytewise by each object's TLS
+	/// encoding, with no HPKE ciphertexts. Equal state gives equal bytes.
+	package func canonicalTreeObjects() throws -> MLS.Slim.LargeObjectCarrier {
+		let objects = treeObjects()
+		return MLS.Slim.LargeObjectCarrier(
+			hpkePublicKeys: try Self.canonical(objects.hpkePublicKeys),
+			signaturePublicKeys: try Self.canonical(objects.signaturePublicKeys),
+			credentials: try Self.canonical(objects.credentials),
+			signatures: try Self.canonical(objects.signatures))
+	}
+
+	private static func canonical<Object: MLSCodable>(_ objects: [Object]) throws
+		-> [Object]
+	{
+		var byEncoding: [Data: Object] = [:]
+		for object in objects { byEncoding[try object.mlsEncoded()] = object }
+		return byEncoding.sorted { $0.key.lexicographicallyPrecedes($1.key) }.map(\.value)
 	}
 
 	/// This group's state, encoded into zeroizing storage for the caller to
 	/// seal. A message held as ``UnresolvedMessage`` and a ``PendingCommit``
 	/// are not part of it: a restart before their retry or apply loses them.
 	public func archive() throws -> SecretArchive {
-		fatalError("unimplemented")
+		try SecretArchive(encoding: makeSnapshot())
 	}
 
 	/// Restores a group from ``archive()``'s output, with standard leaf
@@ -70,7 +97,36 @@ extension MLS.Slim.Group {
 		classifier: MLS.Slim.CustomProposalClassifier,
 		postCommitCheck: StateCheck?
 	) throws -> MLS.Slim.Group {
-		fatalError("unimplemented")
+		let snapshot = try archive.decode(Snapshot.self)
+		var keys: [MLS.Slim.HPKEPublicKeyRef: MLS.HpkePublicKey] = [:]
+		var signatures: [MLS.Slim.SignatureRef: MLS.Slim.Signature] = [:]
+		let core: MLS.GroupEngine.Core<MLS.Slim.EngineProjection> =
+			try snapshot.core.restoredCore(using: provider) { treeBytes in
+				var resolver = MLS.Slim.LargeObjectResolver()
+				try resolver.add(
+					try MLS.Slim.LargeObjectCarrier(
+						mlsEncoded: snapshot.objects),
+					using: provider)
+				let resolved = try resolvedTree(
+					try MLS.Slim.decodeRatchetTree(treeBytes), from: resolver,
+					using: provider, authentication: leafAuthentication)
+				keys = resolved.keys
+				signatures = resolved.signatures
+				return (
+					resolved.tree,
+					Dictionary(
+						uniqueKeysWithValues: resolved.leaves.map {
+							($0.index, $0.leaf.view)
+						})
+				)
+			}
+		let membership = try snapshot.membership.restoredMembership(
+			leafKey: UInt64(snapshot.leafIndex), tree: core.tree,
+			currentEpoch: core.context.epoch, using: provider)
+		return MLS.Slim.Group(
+			core: core, membership: membership, keys: keys,
+			leafAuthentication: leafAuthentication, signatures: signatures,
+			classifier: classifier, postCommitCheck: postCommitCheck)
 	}
 }
 
