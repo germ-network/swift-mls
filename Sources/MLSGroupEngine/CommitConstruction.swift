@@ -58,7 +58,7 @@ extension MLS.GroupEngine.Core {
 	///   installed, and the provisional extensions.
 	/// - `frame` frames and signs the commit for the path it is given (nil
 	///   when pathless) and returns the confirmed-transcript-hash input bytes.
-	///   The path's node keys are slots, as the tree holds them.
+	///   The path's node keys are resolved HPKE public keys.
 	/// - `keyFor` resolves a copath recipient's slot to its HPKE key; any key
 	///   resolved there is validated by the profile.
 	///
@@ -85,7 +85,7 @@ extension MLS.GroupEngine.Core {
 			_ provisionalExtensions: [MLS.Extension]
 		) throws -> P.Leaf,
 		frame: (
-			_ path: (leaf: P.Leaf, nodes: [MLS.TreeKEM.PathNode<P.Slot>])?
+			_ path: (leaf: P.Leaf, nodes: [MLS.TreeKEM.PathNode<MLS.HpkePublicKey>])?
 		) throws -> Data
 	) throws -> MLS.GroupEngine.ConstructedCommit<P> {
 		guard
@@ -175,6 +175,7 @@ extension MLS.GroupEngine.Core {
 		var stage: MLS.TreeKEM.CommitPathStage?
 		var unfilteredNodeIndices: [UInt32] = []
 		var pathOutput: (leaf: P.Leaf, nodes: [MLS.TreeKEM.PathNode<P.Slot>])?
+		var framedPath: (leaf: P.Leaf, nodes: [MLS.TreeKEM.PathNode<MLS.HpkePublicKey>])?
 		var provisionalContextEncoded = Data()
 		let commitSecret: SecretBytes
 
@@ -222,7 +223,21 @@ extension MLS.GroupEngine.Core {
 			let (pathNodes, derivedCommitSecret) = try newTree.finishCommitPath(
 				pathStage, groupContext: provisionalContextEncoded,
 				excluding: addedLeaves, keyFor: keyFor, provider)
+			guard pathStage.nodePublicKeys.count == pathNodes.count else {
+				throw MLS.TreeKEM.TreeError.publicKeyMismatch
+			}
+			let framedNodes = try zip(pathNodes, pathStage.nodePublicKeys).map {
+				node, key in
+				guard try P.Slot.commitment(to: key, provider) == node.encryptionKey
+				else {
+					throw MLS.TreeKEM.TreeError.publicKeyMismatch
+				}
+				return MLS.TreeKEM.PathNode(
+					encryptionKey: key,
+					encryptedPathSecrets: node.encryptedPathSecrets)
+			}
 			pathOutput = (newLeaf, pathNodes)
+			framedPath = (newLeaf, framedNodes)
 			commitSecret = derivedCommitSecret
 			stage = pathStage
 		} else {
@@ -230,7 +245,7 @@ extension MLS.GroupEngine.Core {
 				bytes: Data(repeating: 0, count: provider.hashSize))
 		}
 
-		let transcriptHashInput = try frame(pathOutput)
+		let transcriptHashInput = try frame(framedPath)
 		let advance = try advanced(
 			transcriptHashInput: transcriptHashInput, tree: newTree,
 			extensions: provisionalExtensions, commitSecret: commitSecret,

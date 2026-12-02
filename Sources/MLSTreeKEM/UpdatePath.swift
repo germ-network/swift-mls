@@ -52,6 +52,7 @@ extension MLS.TreeKEM {
 		/// after the commit lands, since `beginCommitPath` only ever wrote
 		/// the *public* keys into the tree.
 		public let nodeSecretKeys: [MLS.HpkeSecretKey]
+		package let nodePublicKeys: [MLS.HpkePublicKey]
 		/// The committer's own new leaf's `parent_hash` — install this on
 		/// the `LeafNode` being signed (encap step 3) before computing the
 		/// tree hash for `GroupContext` (step 4).
@@ -107,12 +108,14 @@ extension MLS.TreeKEM.RatchetTree {
 		var secret = firstPathSecret
 		var pathSecrets: [SecretBytes] = []
 		var secretKeys: [MLS.HpkeSecretKey] = []
+		var publicKeys: [MLS.HpkePublicKey] = []
 
 		for (step, isFiltered) in zip(path, filtered) where !isFiltered {
 			pathSecrets.append(secret)
 			let (secretKey, publicKey) = try MLS.TreeKEM.nodeKeyPair(
 				provider, pathSecret: secret)
 			secretKeys.append(secretKey)
+			publicKeys.append(publicKey)
 			try setParent(
 				step.path,
 				to: .init(
@@ -127,7 +130,7 @@ extension MLS.TreeKEM.RatchetTree {
 		return MLS.TreeKEM.CommitPathStage(
 			path: path, filtered: filtered, firstPathSecret: firstPathSecret,
 			unfilteredPathSecrets: pathSecrets, nodeSecretKeys: secretKeys,
-			leafParentHash: leafParentHash)
+			nodePublicKeys: publicKeys, leafParentHash: leafParentHash)
 	}
 
 	/// Encap step 5: encrypt each unfiltered path secret to every member

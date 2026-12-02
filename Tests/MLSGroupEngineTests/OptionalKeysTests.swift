@@ -65,7 +65,7 @@ import Testing
 		let m1 = MLS.Membership(leafIndex: index(1), secretKeys: [2: k1.0])
 
 		let newLeafKey = try provider.hpkeGenerateKeyPair()
-		var capturedNodes: [MLS.TreeKEM.PathNode<TagSlot>] = []
+		var capturedNodes: [MLS.TreeKEM.PathNode<MLS.HpkePublicKey>] = []
 		var capturedLeaf: SyntheticLeaf?
 		let transcriptInput = Data("commit-frame".utf8)
 		let constructed = try core.constructedCommit(
@@ -95,7 +95,12 @@ import Testing
 				return transcriptInput
 			})
 		let nodes = capturedNodes.map {
-			(node: $0, key: Optional(MLS.HpkePublicKey($0.encryptionKey.tag)))
+			(
+				node: MLS.TreeKEM.PathNode(
+					encryptionKey: TagSlot($0.encryptionKey.data),
+					encryptedPathSecrets: $0.encryptedPathSecrets),
+				key: Optional($0.encryptionKey)
+			)
 		}
 		return (
 			core, [m0, m1],

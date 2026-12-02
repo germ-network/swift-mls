@@ -23,7 +23,8 @@ import Testing
 		var events: [String] = []
 		var parentHash: Data?
 		var signedLeaf: SyntheticLeaf?
-		var framedPath: (leaf: SyntheticLeaf, nodes: [MLS.TreeKEM.PathNode<TagSlot>])?
+		var framedPath:
+			(leaf: SyntheticLeaf, nodes: [MLS.TreeKEM.PathNode<MLS.HpkePublicKey>])?
 		var framedCalls = 0
 		var askedNodes: [UInt32] = []
 		var treeAtSigning: MLS.TreeKEM.RatchetTree<TagSlot>?
@@ -151,9 +152,12 @@ import Testing
 					path.leaf,
 					path.nodes.map {
 						(
-							node: $0,
-							key: Optional(
-								MLS.HpkePublicKey($0.encryptionKey.tag))
+							node: MLS.TreeKEM.PathNode(
+								encryptionKey: TagSlot(
+									$0.encryptionKey.data),
+								encryptedPathSecrets: $0
+									.encryptedPathSecrets),
+							key: Optional($0.encryptionKey)
 						)
 					}
 				)
@@ -539,5 +543,24 @@ import Testing
 			_ = try construct(group, committer: 0, trace: trace)
 		}
 		#expect(trace.events.isEmpty)
+	}
+
+	/// Property: `frame` receives each path node's resolved `MLS.HpkePublicKey`,
+	/// and each key commits to the node's slot installed in `newTree`.
+	@Test func frameReceivesResolvedPathKeys() throws {
+		let group = try makeGroup(leaves: 3, locals: [0])
+		let trace = Trace()
+		let constructed = try construct(group, trace: trace)
+		let framed = try #require(trace.framedPath)
+		#expect(framed.nodes.count == 2)
+		let newTree = delta(constructed).newTree
+		let parent1 = try #require(newTree.parent(at: 1))
+		let parent3 = try #require(newTree.parent(at: 3))
+		#expect(
+			try TagSlot.commitment(to: framed.nodes[0].encryptionKey, group.provider)
+				== parent1.encryptionKey)
+		#expect(
+			try TagSlot.commitment(to: framed.nodes[1].encryptionKey, group.provider)
+				== parent3.encryptionKey)
 	}
 }
