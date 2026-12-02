@@ -37,7 +37,7 @@ extension Fixture {
 				let key = P521.Signing.PrivateKey()
 				secretKey = try MLS.SignatureSecretKey(key.rawRepresentation)
 				publicKey = MLS.SignaturePublicKey(key.publicKey.x963Representation)
-			case 0x0001, 0x0003:
+			case 0x0001:
 				let key = Curve25519.Signing.PrivateKey()
 				secretKey = try MLS.SignatureSecretKey(key.rawRepresentation)
 				publicKey = MLS.SignaturePublicKey(key.publicKey.rawRepresentation)
@@ -202,7 +202,6 @@ extension Fixture {
 		let merkleRoot: Data
 		let initKeys: [MLS.HpkePublicKey]
 		let encryptionKeys: [MLS.HpkePublicKey]
-		let leafTBS: [MLS.Slim.LeafNodeTBS]
 
 		var provider: any MLS.CipherSuiteProvider { signer.provider }
 
@@ -285,8 +284,7 @@ extension Fixture {
 				signatures: [signature]),
 			batchSignature: signature, merkleRoot: root,
 			initKeys: entries.map(\.initKey),
-			encryptionKeys: entries.map(\.encryptionKey),
-			leafTBS: tbs)
+			encryptionKeys: entries.map(\.encryptionKey))
 	}
 }
 

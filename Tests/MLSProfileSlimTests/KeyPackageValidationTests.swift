@@ -255,9 +255,11 @@ import Testing
 				resolving: package, from: Slim.LargeObjectResolver(),
 				using: provider)
 			Issue.record("a leaf with two dictionaries resolved")
-		} catch is Slim.UnresolvedReferences {
-			Issue.record("a leaf with two dictionaries was reported unresolved")
-		} catch {}
+		} catch let error as MLS.WireError {
+			let raw = MLS.Extensions.AppDataDictionary.extensionType
+			let type = MLS.ExtensionType(rawValue: raw)
+			#expect(error == .duplicateExtensionType(type))
+		}
 	}
 
 	@Test("An app_data_dictionary repeating some other component is malformed")
@@ -557,6 +559,17 @@ import Testing
 		Self.expect(
 			MLS.GroupError.keyPackageInitKeyReused, resolving: batch.keyPackages[0],
 			from: try batch.resolver(), using: signer.provider)
+		let entry = Slim.KeyPackage.BatchEntry(
+			initKey: key, encryptionKey: key,
+			lifetime: MLS.Lifetime(notBefore: 0, notAfter: .max),
+			capabilities: Fixture.capabilities(signer.suite, extensions: []))
+		let reused = MLS.GroupError.keyPackageInitKeyReused
+		#expect(throws: reused) {
+			try Slim.KeyPackage.makeBatch(
+				[entry], signatureKey: signer.publicKey,
+				credential: signer.credential, sign: signer.signingClosure,
+				using: signer.provider)
+		}
 	}
 
 	// MARK: RFC 9420 §10.1 policy and keys

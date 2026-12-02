@@ -161,7 +161,7 @@ import Testing
 		let signer = try Fixture.Signer(.init(id: 0x0001))
 		var entries = try Self.entries(signer, count: 2)
 		for index in entries.indices {
-			entries[index].extensions = [
+			entries[index].outerExtensions = [
 				MLS.Extension(
 					type: .init(rawValue: 0x7F03), data: Data([UInt8(index)]))
 			]
@@ -169,7 +169,8 @@ import Testing
 		let (keyPackages, _) = try Self.make(signer, entries: entries)
 		var hashes: Set<Data> = []
 		for (index, keyPackage) in keyPackages.enumerated() {
-			#expect(keyPackage.outerKeyPackage.extensions == entries[index].extensions)
+			let outerExtensions = keyPackage.outerKeyPackage.extensions
+			#expect(outerExtensions == entries[index].outerExtensions)
 			let components = try Self.dictionary(of: keyPackage.leafNode).components
 			#expect(components.count == 1)
 			let value = try #require(

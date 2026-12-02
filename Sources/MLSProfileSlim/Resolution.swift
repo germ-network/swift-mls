@@ -10,9 +10,12 @@ extension MLS.Slim {
 	/// A reference by kind and value: identifies a reference within one
 	/// resolution, whose cipher suite is fixed.
 	public struct ReferenceID: Hashable, Sendable {
+		/// The kind of object the reference names.
 		public let kind: ReferenceKind
+		/// The reference's hash bytes.
 		public let value: Data
 
+		/// Creates the identity of `ref`.
 		public init<Object>(_ ref: Ref<Object>) {
 			kind = Object.referenceKind
 			value = ref.value
@@ -25,8 +28,10 @@ extension MLS.Slim {
 	/// the message. Lists every missing reference at once, so one fetch
 	/// round can supply them all.
 	public struct UnresolvedReferences: Error, Sendable, Equatable {
+		/// Every required reference with no candidate yet.
 		public let missing: Set<ReferenceID>
 
+		/// Creates an error naming `missing` as unresolved.
 		public init(missing: Set<ReferenceID>) {
 			self.missing = missing
 		}
@@ -41,18 +46,24 @@ extension MLS.Slim {
 	/// it "needs immediately"; this package reads that as every member's,
 	/// which is this package's reading, not the draft's.
 	package struct ResolvedLeafNode: Sendable {
+		/// The wire leaf.
 		package let leafNode: LeafNode
+		/// The object `leafNode.signatureKeyRef` names.
 		package let signatureKey: MLS.SignaturePublicKey
+		/// The object `leafNode.credentialRef` names.
 		package let credential: MLS.Credential
+		/// The object `leafNode.signatureRef` names: the leaf's own
+		/// signature, or its batch's for a `key_package` leaf.
 		package let signature: Signature
+		/// The object `leafNode.encryptionKeyRef` names, if supplied.
 		package let encryptionKey: MLS.HpkePublicKey?
 		/// How ``MLS/Slim/EngineProjection`` authenticates this leaf.
 		package let authentication: LeafAuthentication
 
-		/// Resolves `leaf`'s references through `resolver`. Throws
-		/// ``UnresolvedReferences`` naming every required reference with no
-		/// candidate yet, or ``InvalidReference`` for a reference no object
-		/// can match.
+		/// Creates `leaf` with the objects its references name in `resolver`.
+		/// Throws ``UnresolvedReferences`` naming every required reference
+		/// with no candidate yet, or ``InvalidReference`` for a reference no
+		/// object can match.
 		package init(
 			resolving leaf: LeafNode, from resolver: LargeObjectResolver,
 			using provider: any MLS.CipherSuiteProvider,
@@ -89,12 +100,17 @@ extension MLS.Slim {
 	/// A ``KeyPackage`` with the objects its references name. The init key
 	/// is optional: only a committer encrypting a Welcome to it needs it.
 	package struct ResolvedKeyPackage: Sendable {
+		/// The wire KeyPackage.
 		package let keyPackage: KeyPackage
+		/// The KeyPackage's leaf, resolved.
 		package let leaf: ResolvedLeafNode
+		/// The object `keyPackage.outerKeyPackage.initKeyRef` names, if
+		/// supplied.
 		package let initKey: MLS.HpkePublicKey?
 
-		/// Checks every -01 §7/§7.1/§7.2 rule that needs no resolved object,
-		/// then resolves the leaf and, when supplied, the init key. So a
+		/// Creates `keyPackage` with the objects its references name in
+		/// `resolver`, after checking every -01 §7/§7.1/§7.2 rule that needs
+		/// no resolved object. The init key is resolved only if supplied. So a
 		/// package that is invalid on its face throws its validation error,
 		/// never ``UnresolvedReferences``: nobody fetches objects for it. The
 		/// checks: MLS 1.0 and `provider`'s cipher suite (-01 §4 computes a
