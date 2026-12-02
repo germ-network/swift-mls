@@ -113,42 +113,91 @@ extension MLS.Slim {
 
 extension MLS.Slim.RecipientIdentifierType: MLSCodable {
 	public func encode(to writer: inout MLS.Writer) throws {
-		fatalError("unimplemented")
+		writer.writeUInt8(id)
 	}
 
 	public init(from reader: inout MLS.Reader) throws {
-		fatalError("unimplemented")
+		id = try reader.readUInt8()
 	}
 }
 
 extension MLS.Slim.EncryptedGroupSecrets: MLSCodable {
 	public func encode(to writer: inout MLS.Writer) throws {
-		fatalError("unimplemented")
+		try writer.encode(recipient.recipientType)
+		switch recipient {
+		case .keyPackageRef(let ref): try writer.encode(ref)
+		case .leafNodeIndex(let index): try writer.encode(index)
+		}
+		try writer.encode(encryptedGroupSecrets)
 	}
 
 	public init(from reader: inout MLS.Reader) throws {
-		fatalError("unimplemented")
+		let recipientType = try MLS.Slim.RecipientIdentifierType(from: &reader)
+		let recipient: MLS.Slim.Recipient
+		switch recipientType {
+		case MLS.Slim.Draft01.RecipientIdentifierType.keyPackageRef:
+			recipient = .keyPackageRef(try reader.decode())
+		case MLS.Slim.Draft01.RecipientIdentifierType.leafNodeIndex:
+			recipient = .leafNodeIndex(try reader.decode())
+		default:
+			throw MLS.Slim.WireRuleError.unknownRecipientIdentifierType(
+				recipientType)
+		}
+		self.recipient = recipient
+		encryptedGroupSecrets = try reader.decode()
 	}
 }
 
 extension MLS.Slim.WelcomeGroupInfo: MLSCodable {
 	public func encode(to writer: inout MLS.Writer) throws {
-		fatalError("unimplemented")
+		try writer.encode(infoType)
+		switch self {
+		case .encrypted(let data):
+			try writer.writeOpaque(data)
+		case .plaintext(let groupInfo):
+			try groupInfo.encode(in: .clear, to: &writer)
+		}
 	}
 
 	public init(from reader: inout MLS.Reader) throws {
-		fatalError("unimplemented")
+		switch try MLS.Slim.WelcomeGroupInfoType(from: &reader) {
+		case .encrypted:
+			self = .encrypted(Data(try reader.readOpaque()))
+		case .plaintext:
+			self = .plaintext(
+				try MLS.Slim.GroupInfo.decode(in: .clear, from: &reader))
+		}
 	}
 }
 
 /// Encode and decode reject a `leaf_node_index` recipient alongside an
 /// encrypted `WelcomeGroupInfo` (-01 §8.2).
 extension MLS.Slim.Welcome: MLSCodable {
+	private static func validateRecipients(
+		_ secrets: [MLS.Slim.EncryptedGroupSecrets],
+		groupInfo: MLS.Slim.WelcomeGroupInfo?
+	) throws {
+		if case .encrypted = groupInfo,
+			secrets.contains(where: {
+				if case .leafNodeIndex = $0.recipient { return true }
+				return false
+			})
+		{
+			throw MLS.Slim.WireRuleError.leafIndexRecipientWithEncryptedGroupInfo
+		}
+	}
+
 	public func encode(to writer: inout MLS.Writer) throws {
-		fatalError("unimplemented")
+		try Self.validateRecipients(secrets, groupInfo: groupInfo)
+		try writer.encode(cipherSuite)
+		try writer.encodeVector(secrets)
+		try writer.encodeOptional(groupInfo)
 	}
 
 	public init(from reader: inout MLS.Reader) throws {
-		fatalError("unimplemented")
+		cipherSuite = try reader.decode()
+		secrets = try reader.decodeVector()
+		groupInfo = try reader.decodeOptional(MLS.Slim.WelcomeGroupInfo.self)
+		try Self.validateRecipients(secrets, groupInfo: groupInfo)
 	}
 }
