@@ -30,10 +30,50 @@ extension MLS.Slim {
 
 extension MLS.Slim.Message: MLSCodable {
 	public func encode(to writer: inout MLS.Writer) throws {
-		fatalError("unimplemented")
+		try writer.encode(MLS.ProtocolVersion.mls10)
+		try writer.encode(wireFormat)
+		switch self {
+		case .welcome(let welcome): try writer.encode(welcome)
+		case .keyPackage(let keyPackage):
+			// RFC 9420 §10 requires MLSMessage.version to match the KeyPackage's version.
+			guard keyPackage.outerKeyPackage.version == .mls10 else {
+				throw MLS.WireError.unsupportedProtocolVersion(
+					keyPackage.outerKeyPackage.version)
+			}
+			try writer.encode(keyPackage)
+		case .groupInfo(let groupInfo):
+			try groupInfo.encode(in: .clear, to: &writer)
+		case .publicMessage(let message): try writer.encode(message)
+		case .privateMessage(let message): try writer.encode(message)
+		}
 	}
 
 	public init(from reader: inout MLS.Reader) throws {
-		fatalError("unimplemented")
+		let version = try MLS.ProtocolVersion(from: &reader)
+		guard version == .mls10 else {
+			throw MLS.WireError.unsupportedProtocolVersion(version)
+		}
+		let wireFormat = try MLS.WireFormat(from: &reader)
+		switch wireFormat {
+		case MLS.Slim.Draft01.WireFormat.welcome:
+			self = .welcome(try reader.decode())
+		case MLS.Slim.Draft01.WireFormat.keyPackage:
+			let keyPackage = try MLS.Slim.KeyPackage(from: &reader)
+			// RFC 9420 §10: the carried KeyPackage's version must match MLSMessage.version.
+			guard keyPackage.outerKeyPackage.version == version else {
+				throw MLS.WireError.unsupportedProtocolVersion(
+					keyPackage.outerKeyPackage.version)
+			}
+			self = .keyPackage(keyPackage)
+		case MLS.Slim.Draft01.WireFormat.groupInfo:
+			self = .groupInfo(
+				try MLS.Slim.GroupInfo.decode(in: .clear, from: &reader))
+		case MLS.Slim.Draft01.WireFormat.publicMessage:
+			self = .publicMessage(try reader.decode())
+		case MLS.Slim.Draft01.WireFormat.privateMessage:
+			self = .privateMessage(try reader.decode())
+		default:
+			throw MLS.WireError.unknownWireFormat(wireFormat)
+		}
 	}
 }
