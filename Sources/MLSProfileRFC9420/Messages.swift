@@ -75,57 +75,9 @@ extension MLS.RFC9420 {
 		}
 	}
 
-	/// `struct { opaque group_id<V>; uint64 epoch; ContentType
-	/// content_type; opaque authenticated_data<V>; opaque
-	/// encrypted_sender_data<V>; opaque ciphertext<V>; } PrivateMessage;`
-	public struct PrivateMessage: Sendable, Equatable, MLSCodable {
-		public var groupID: Data
-		public var epoch: UInt64
-		public var contentType: MLS.ContentType
-		public var authenticatedData: Data
-		public var encryptedSenderData: Data
-		public var ciphertext: Data
-
-		public init(
-			groupID: Data, epoch: UInt64, contentType: MLS.ContentType,
-			authenticatedData: Data,
-			encryptedSenderData: Data, ciphertext: Data
-		) {
-			self.groupID = groupID
-			self.epoch = epoch
-			self.contentType = contentType
-			self.authenticatedData = authenticatedData
-			self.encryptedSenderData = encryptedSenderData
-			self.ciphertext = ciphertext
-		}
-
-		init(_ envelope: MLS.GroupEngine.PrivateEnvelope) {
-			self.init(
-				groupID: envelope.groupID, epoch: envelope.epoch,
-				contentType: envelope.contentType,
-				authenticatedData: envelope.authenticatedData,
-				encryptedSenderData: envelope.encryptedSenderData,
-				ciphertext: envelope.ciphertext)
-		}
-
-		public func encode(to writer: inout MLS.Writer) throws {
-			try writer.writeOpaque(groupID)
-			writer.writeUInt64(epoch)
-			try writer.encode(contentType)
-			try writer.writeOpaque(authenticatedData)
-			try writer.writeOpaque(encryptedSenderData)
-			try writer.writeOpaque(ciphertext)
-		}
-
-		public init(from reader: inout MLS.Reader) throws {
-			groupID = Data(try reader.readOpaque())
-			epoch = try reader.readUInt64()
-			contentType = try MLS.ContentType(from: &reader)
-			authenticatedData = Data(try reader.readOpaque())
-			encryptedSenderData = Data(try reader.readOpaque())
-			ciphertext = Data(try reader.readOpaque())
-		}
-	}
+	/// RFC 9420 §6.3.1 `PrivateMessage`; the wire struct is shared with other
+	/// profiles and lives in MLSFraming.
+	public typealias PrivateMessage = MLS.PrivateMessage
 }
 
 extension MLS.RFC9420.PublicMessage: MLSEncodable {
@@ -236,5 +188,16 @@ extension MLS.GroupEngine.PrivateEnvelope {
 			authenticatedData: message.authenticatedData,
 			encryptedSenderData: message.encryptedSenderData,
 			ciphertext: message.ciphertext)
+	}
+}
+
+extension MLS.PrivateMessage {
+	init(_ envelope: MLS.GroupEngine.PrivateEnvelope) {
+		self.init(
+			groupID: envelope.groupID, epoch: envelope.epoch,
+			contentType: envelope.contentType,
+			authenticatedData: envelope.authenticatedData,
+			encryptedSenderData: envelope.encryptedSenderData,
+			ciphertext: envelope.ciphertext)
 	}
 }
