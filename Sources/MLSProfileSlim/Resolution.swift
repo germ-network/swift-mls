@@ -1,0 +1,188 @@
+import Foundation
+import MLSCodec
+import MLSCrypto
+import MLSExtensions
+import MLSGroupEngine
+import MLSVocabulary
+
+extension MLS.Slim {
+	/// A reference by kind and value: identifies a reference within one
+	/// resolution, whose cipher suite is fixed.
+	public struct ReferenceID: Hashable, Sendable {
+		public let kind: ReferenceKind
+		public let value: Data
+
+		public init<Object>(_ ref: Ref<Object>) {
+			kind = Object.referenceKind
+			value = ref.value
+		}
+	}
+
+	/// The references a structure needs that no candidate has been supplied
+	/// for yet (-01 §6 step 3). Not a validation failure: the caller may
+	/// fetch the objects, add them to the resolver and try again, or drop
+	/// the message. Lists every missing reference at once, so one fetch
+	/// round can supply them all.
+	public struct UnresolvedReferences: Error, Sendable, Equatable {
+		public let missing: Set<ReferenceID>
+
+		public init(missing: Set<ReferenceID>) {
+			self.missing = missing
+		}
+	}
+
+	/// A ``LeafNode`` with the objects its references name. The HPKE key is
+	/// optional: -01 §8.1, §9.5 and §10.1 let a client go without keys it
+	/// does not need yet. The signature key, credential and signature are
+	/// required, because every leaf the engine admits, including every leaf
+	/// of a joined tree, is authenticated and judged under RFC 9420 §7.3.
+	/// -01 §10.1 lets a delivery service send a joiner only the credentials
+	/// it "needs immediately"; this package reads that as every member's,
+	/// which is this package's reading, not the draft's.
+	package struct ResolvedLeafNode: Sendable {
+		package let leafNode: LeafNode
+		package let signatureKey: MLS.SignaturePublicKey
+		package let credential: MLS.Credential
+		package let signature: Signature
+		package let encryptionKey: MLS.HpkePublicKey?
+		/// How ``MLS/Slim/EngineProjection`` authenticates this leaf.
+		package let authentication: LeafAuthentication
+
+		/// Resolves `leaf`'s references through `resolver`. Throws
+		/// ``UnresolvedReferences`` naming every required reference with no
+		/// candidate yet, or ``InvalidReference`` for a reference no object
+		/// can match.
+		package init(
+			resolving leaf: LeafNode, from resolver: LargeObjectResolver,
+			using provider: any MLS.CipherSuiteProvider,
+			authentication: LeafAuthentication = .standard
+		) throws {
+			fatalError("unimplemented")
+		}
+
+		/// The fields RFC 9420 §7.3 policy and the engine's roster read.
+		package var view: MLS.GroupEngine.LeafView<HPKEPublicKeyRef> {
+			fatalError("unimplemented")
+		}
+	}
+
+	/// A ``KeyPackage`` with the objects its references name. The init key
+	/// is optional: only a committer encrypting a Welcome to it needs it.
+	package struct ResolvedKeyPackage: Sendable {
+		package let keyPackage: KeyPackage
+		package let leaf: ResolvedLeafNode
+		package let initKey: MLS.HpkePublicKey?
+
+		/// Checks every -01 §7/§7.1/§7.2 rule that needs no resolved object,
+		/// then resolves the leaf and, when supplied, the init key. So a
+		/// package that is invalid on its face throws its validation error,
+		/// never ``UnresolvedReferences``: nobody fetches objects for it. The
+		/// checks: MLS 1.0 and `provider`'s cipher suite (-01 §4 computes a
+		/// package's references under its own suite), a `key_package` leaf
+		/// source, init key reference distinct from the leaf's, exactly one
+		/// ``OuterKeyPackageHash`` matching the outer package, and a Merkle
+		/// proof that reconstructs a root. Then throws as
+		/// ``ResolvedLeafNode/init(resolving:from:using:authentication:)``.
+		/// RFC 9420 §7.3 leaf policy and the batch signature need resolved
+		/// objects, so ``validate(groupContext:roster:currentTime:using:)``
+		/// checks them.
+		package init(
+			resolving keyPackage: KeyPackage, from resolver: LargeObjectResolver,
+			using provider: any MLS.CipherSuiteProvider
+		) throws {
+			fatalError("unimplemented")
+		}
+	}
+
+	/// A ``Proposal`` with its leaf or KeyPackage resolved, plus the custom
+	/// proposal types a ``CustomProposalClassifier`` recognized.
+	package enum ResolvedProposal: Sendable {
+		case add(ResolvedKeyPackage)
+		case update(ResolvedLeafNode)
+		case remove(MLS.LeafIndex)
+		case preSharedKey(MLS.PreSharedKeyIdentifier)
+		case reInit(MLS.ReInitProposal)
+		case externalInit(MLS.ExternalInitProposal)
+		case groupContextExtensions([MLS.Extension])
+		case appDataUpdate(MLS.Extensions.AppDataUpdate)
+		/// A custom type applied to the tree as an add.
+		case customAdd(MLS.ProposalType, ResolvedKeyPackage)
+		/// A custom type applied to the tree as an update of its sender's leaf.
+		case customUpdate(MLS.ProposalType, ResolvedLeafNode)
+		/// A custom type the engine neither validates nor applies.
+		case custom(MLS.ProposalType, body: Data)
+
+		/// Resolves `proposal`'s leaf or KeyPackage, if it carries one.
+		package init(
+			resolving proposal: Proposal, from resolver: LargeObjectResolver,
+			using provider: any MLS.CipherSuiteProvider,
+			authentication: LeafAuthentication = .standard
+		) throws {
+			fatalError("unimplemented")
+		}
+
+		/// Classifies a custom proposal of `type` with `classifier`, then
+		/// resolves the KeyPackage or leaf it carries. Throws
+		/// `MLS.GroupError.customProposalUsesDefaultType` for a type in
+		/// `MLS.defaultProposalTypes`: a classifier may not reshape a default
+		/// proposal.
+		package init(
+			resolvingCustom type: MLS.ProposalType, body: Data,
+			from resolver: LargeObjectResolver,
+			using provider: any MLS.CipherSuiteProvider,
+			classifier: CustomProposalClassifier,
+			authentication: LeafAuthentication = .standard
+		) throws {
+			fatalError("unimplemented")
+		}
+	}
+
+	/// How an `update` or `commit` leaf's own signature is checked.
+	/// ``standard`` is -01 §5.1's: the leaf signature over its
+	/// ``LeafNodeTBS`` at its placement. A consumer may replace it, for
+	/// example to accept a leaf signed for another group. A `key_package`
+	/// leaf is always checked by its Merkle proof and batch signature, which
+	/// -01 §5.1 says validation "MUST verify"; a replacement never applies
+	/// to it.
+	package struct LeafAuthentication: Sendable {
+		package typealias Verify =
+			@Sendable (
+				ResolvedLeafNode, LeafNode.Placement, any MLS.CipherSuiteProvider
+			) throws -> Void
+
+		package let verify: Verify
+
+		package init(_ verify: @escaping Verify) {
+			self.verify = verify
+		}
+
+		package static let standard = LeafAuthentication { leaf, placement, provider in
+			try leaf.verifyLeafSignature(at: placement, using: provider)
+		}
+	}
+
+	/// The shape of a custom proposal that edits the tree, with the object
+	/// its body carries.
+	package enum CustomProposalShape: Sendable {
+		case add(KeyPackage)
+		case update(LeafNode)
+	}
+
+	/// Recognizes custom proposal types that edit the tree as an add or an
+	/// update, so the engine applies them under that shape's rules. Returns
+	/// nil for a type it leaves opaque.
+	package struct CustomProposalClassifier: Sendable {
+		package typealias Classify =
+			@Sendable (MLS.ProposalType, Data) throws
+			-> CustomProposalShape?
+
+		package let classify: Classify
+
+		package init(_ classify: @escaping Classify) {
+			self.classify = classify
+		}
+
+		/// Leaves every custom type opaque.
+		package static let opaque = CustomProposalClassifier { _, _ in nil }
+	}
+}

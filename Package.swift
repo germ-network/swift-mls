@@ -180,15 +180,15 @@ let package = Package(
             // SlimMLS (draft-robert-mls-slim, tracking -01). Never depends on
             // MLSProfileRFC9420: the Slim profile shares RFC 9420 vocabulary
             // only through components below both profiles (MLSFraming,
-            // MLSVocabulary, MLSExtensions, MLSTreeMath), and its tree hashes
-            // run through the shared MLSTreeKEM with reference-valued node
-            // slots. No
-            // library product yet -- the profile is incomplete and its draft
-            // code points will churn.
+            // MLSVocabulary, MLSExtensions, MLSTreeMath), its tree hashes run
+            // through the shared MLSTreeKEM with reference-valued node slots,
+            // and its group mechanism is the package-only MLSGroupEngine over
+            // a Slim projection. No library product yet -- the profile is
+            // incomplete and its draft code points will churn.
             name: "MLSProfileSlim",
             dependencies: [
                 "MLSCodec", "MLSCrypto", "MLSFraming", "MLSVocabulary", "MLSExtensions",
-                "MLSTreeKEM", "MLSTreeMath",
+                "MLSTreeKEM", "MLSTreeMath", "MLSGroupEngine",
             ]
         ),
         .target(
@@ -315,7 +315,7 @@ let package = Package(
             name: "MLSProfileSlimTests",
             dependencies: [
                 "MLSProfileSlim", "MLSCodec", "MLSCrypto", "MLSFraming", "MLSVocabulary",
-                "MLSExtensions", "MLSTreeKEM", "MLSTreeMath",
+                "MLSExtensions", "MLSTreeKEM", "MLSTreeMath", "MLSGroupEngine",
             ]
         ),
         .testTarget(
