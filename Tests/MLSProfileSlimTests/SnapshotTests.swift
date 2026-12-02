@@ -2,6 +2,7 @@ import Foundation
 import MLSCodec
 import MLSCrypto
 import MLSGroupEngine
+import MLSTreeKEM
 import MLSVocabulary
 import SecretBytes
 import Testing
@@ -134,6 +135,77 @@ import Testing
 			commit: commit)
 	}
 
+	/// alice and carol after alice removed bob from a three-member group:
+	/// leaf 1 is blank.
+	private func afterRemove() throws -> (alice: Slim.Group, carol: Slim.Group) {
+		let (alice, bob, a, b) = try Fixture.pair()
+		let carol = try Fixture.member(identity: "carol")
+		let adding = try Fixture.commit(
+			a, alice, proposals: [Fixture.add(carol)], carrier: carol.carrier)
+		_ = try Fixture.receive(b, bob, adding).applied
+		let carolAt2 = try Fixture.join(carol, adding, at: 2)
+		let removing = try Fixture.commit(
+			adding.after, alice,
+			proposals: [.proposal(.remove(MLS.LeafIndex(value: 1)))],
+			framing: .encrypted)
+		return (
+			removing.after,
+			try Fixture.receive(carolAt2, carol, removing).applied
+		)
+	}
+
+	/// bob's group after alice's path commit (a parent node holds a key),
+	/// with its provider.
+	private func receiver() throws -> (
+		provider: any MLS.CipherSuiteProvider, group: Slim.Group
+	) {
+		let (alice, bob, a, b) = try Fixture.pair()
+		return (
+			bob.provider,
+			try Fixture.receive(b, bob, try Fixture.commit(a, alice)).applied
+		)
+	}
+
+	private func restoring(
+		_ snapshot: Slim.Group.Snapshot, _ provider: any MLS.CipherSuiteProvider
+	) throws -> Slim.Group {
+		try Slim.Group.restore(from: try SecretArchive(encoding: snapshot), provider)
+	}
+
+	private func objects(of snapshot: Slim.Group.Snapshot) throws -> Slim.LargeObjectCarrier {
+		try Slim.LargeObjectCarrier(mlsEncoded: snapshot.objects)
+	}
+
+	/// `carrier`, deduplicated and sorted: the canonical form an archive holds.
+	private func canonicalized(_ carrier: Slim.LargeObjectCarrier) throws
+		-> Slim.LargeObjectCarrier
+	{
+		func canonical<Object: MLSCodable>(_ list: [Object]) throws -> [Object] {
+			var seen: [Data: Object] = [:]
+			for object in list { seen[try object.mlsEncoded()] = object }
+			return seen.sorted { $0.key.lexicographicallyPrecedes($1.key) }.map(\.value)
+		}
+		return Slim.LargeObjectCarrier(
+			hpkePublicKeys: try canonical(carrier.hpkePublicKeys),
+			signaturePublicKeys: try canonical(carrier.signaturePublicKeys),
+			credentials: try canonical(carrier.credentials),
+			signatures: try canonical(carrier.signatures))
+	}
+
+	/// A top-level map of format 2's shape (a `memberships` map at key 2),
+	/// built from engine types.
+	private struct FormatTwo: Codable {
+		var format: UInt64
+		var core: MLS.GroupEngine.CoreArchive
+		var memberships: MLS.GroupEngine.IntegerKeyedMap<MLS.GroupEngine.MembershipArchive>
+
+		enum CodingKeys: Int, CodingKey, ArchiveIntegerCodingKey {
+			case format = 0
+			case core = 1
+			case memberships = 2
+		}
+	}
+
 	// MARK: Round trip at each lifecycle point
 
 	/// A freshly created one-member group round-trips.
@@ -165,19 +237,9 @@ import Testing
 
 	/// A three-member group round-trips after a Remove leaves a blank leaf.
 	@Test func roundTripThreeMemberAfterRemove() throws {
-		let (alice, bob, a, b) = try Fixture.pair()
-		let carol = try Fixture.member(identity: "carol")
-		let adding = try Fixture.commit(
-			a, alice, proposals: [Fixture.add(carol)], carrier: carol.carrier)
-		_ = try Fixture.receive(b, bob, adding).applied
-		let carolAt2 = try Fixture.join(carol, adding, at: 2)
-		let removing = try Fixture.commit(
-			adding.after, alice,
-			proposals: [.proposal(.remove(MLS.LeafIndex(value: 1)))],
-			framing: .encrypted)
-		let carolAt3 = try Fixture.receive(carolAt2, carol, removing).applied
-		#expect(removing.after.roster.map(\.leaf.value) == [0, 2])
-		try roundTrip(removing.after)
+		let (removing, carolAt3) = try afterRemove()
+		#expect(removing.roster.map(\.leaf.value) == [0, 2])
+		try roundTrip(removing)
 		let restored = try roundTrip(carolAt3)
 		#expect(restored.roster.map(\.leaf.value) == [0, 2])
 	}
@@ -415,50 +477,209 @@ import Testing
 
 	/// An RFC 9420 archive is an unsupported format to Slim restore.
 	@Test func rfcFormatRejected() throws {
-		Issue.record("pending")
+		let (provider, group) = try receiver()
+		let snapshot = try group.makeSnapshot()
+		let archive = try SecretArchive(
+			encoding: FormatTwo(
+				format: 2, core: snapshot.core,
+				memberships: MLS.GroupEngine.IntegerKeyedMap([
+					UInt64(snapshot.leafIndex): snapshot.membership
+				])))
+		#expect(throws: MLS.SnapshotError.unsupportedFormat(2)) {
+			try Slim.Group.restore(from: archive, provider)
+		}
+		var foreign = snapshot
+		foreign.format = Slim.Group.snapshotFormat + 1
+		#expect(throws: MLS.SnapshotError.unsupportedFormat(Slim.Group.snapshotFormat + 1))
+		{
+			try restoring(foreign, provider)
+		}
 	}
 
 	/// A provider for another cipher suite is rejected.
 	@Test func cipherSuiteMismatchRejected() throws {
-		Issue.record("pending")
+		let (_, group) = try receiver()
+		let other = try Fixture.provider(.init(id: 0x0007))
+		#expect(throws: MLS.SnapshotError.cipherSuiteMismatch) {
+			try restoring(try group.makeSnapshot(), other)
+		}
 	}
 
 	/// An archive missing a credential, signature key or signature the tree
 	/// references is an inconsistent store.
 	@Test func missingObjectRejected() throws {
-		Issue.record("pending")
+		let (provider, group) = try receiver()
+		let snapshot = try group.makeSnapshot()
+		var withoutCredential = try objects(of: snapshot)
+		withoutCredential.credentials.removeFirst()
+		var withoutKey = try objects(of: snapshot)
+		withoutKey.signaturePublicKeys.removeFirst()
+		var withoutSignature = try objects(of: snapshot)
+		withoutSignature.signatures.removeFirst()
+		for carrier in [withoutCredential, withoutKey, withoutSignature] {
+			var damaged = snapshot
+			damaged.objects = try carrier.mlsEncoded()
+			#expect(throws: MLS.SnapshotError.inconsistentStore("objects")) {
+				try restoring(damaged, provider)
+			}
+		}
+		// A missing HPKE key is not an inconsistency: it restores as unresolved.
+		var withoutHpke = try objects(of: snapshot)
+		withoutHpke.hpkePublicKeys.removeFirst()
+		var trimmed = snapshot
+		trimmed.objects = try withoutHpke.mlsEncoded()
+		let restored = try restoring(trimmed, provider)
+		#expect(restored.keys.count == group.keys.count - 1)
 	}
 
 	/// An archive carrying an object the tree does not reference is an
 	/// inconsistent store.
 	@Test func unreferencedObjectRejected() throws {
-		Issue.record("pending")
+		let (provider, group) = try receiver()
+		let snapshot = try group.makeSnapshot()
+		let stranger = try Fixture.member(identity: "mallory")
+		let unreferenced: [Slim.LargeObjectCarrier] = [
+			Slim.LargeObjectCarrier(hpkePublicKeys: stranger.carrier.hpkePublicKeys),
+			Slim.LargeObjectCarrier(
+				signaturePublicKeys: stranger.carrier.signaturePublicKeys),
+			Slim.LargeObjectCarrier(credentials: stranger.carrier.credentials),
+			Slim.LargeObjectCarrier(signatures: stranger.carrier.signatures),
+		]
+		for extra in unreferenced {
+			var carrier = try objects(of: snapshot)
+			carrier.hpkePublicKeys += extra.hpkePublicKeys
+			carrier.signaturePublicKeys += extra.signaturePublicKeys
+			carrier.credentials += extra.credentials
+			carrier.signatures += extra.signatures
+			var damaged = snapshot
+			damaged.objects = try canonicalized(carrier).mlsEncoded()
+			#expect(throws: MLS.SnapshotError.inconsistentStore("objects")) {
+				try restoring(damaged, provider)
+			}
+		}
 	}
 
 	/// Objects duplicated, out of order or of a kind the tree never
 	/// references (an HPKE ciphertext) are an inconsistent store.
 	@Test func nonCanonicalObjectsRejected() throws {
-		Issue.record("pending")
+		let (provider, group) = try receiver()
+		let snapshot = try group.makeSnapshot()
+		var duplicated = try objects(of: snapshot)
+		duplicated.credentials.append(duplicated.credentials[0])
+		var reversed = try objects(of: snapshot)
+		reversed.signaturePublicKeys.reverse()
+		var withCiphertext = try objects(of: snapshot)
+		withCiphertext.hpkeCiphertexts = [
+			MLS.HpkeCiphertext(kemOutput: Data([1]), ciphertext: Data([2]))
+		]
+		for carrier in [duplicated, reversed, withCiphertext] {
+			#expect(try objects(of: snapshot) != carrier)
+			var damaged = snapshot
+			damaged.objects = try carrier.mlsEncoded()
+			#expect(throws: MLS.SnapshotError.inconsistentStore("objects")) {
+				try restoring(damaged, provider)
+			}
+		}
 	}
 
 	/// A malformed objects section is reported after the core section's
 	/// config, suite and length checks, keeping the format-2 restore order.
 	@Test func restoreFailureOrderKept() throws {
-		Issue.record("pending")
+		let (provider, group) = try receiver()
+		var malformed = try group.makeSnapshot()
+		malformed.objects = Data([0xFF])
+		// The objects section is read at the tree step, so it fails on its own...
+		#expect(throws: MLS.SnapshotError.inconsistentStore("objects")) {
+			try restoring(malformed, provider)
+		}
+
+		// ...but the core's config, suite and length checks come first.
+		var configured = malformed
+		configured.core.config = MLS.GroupEngine.SnapshotConfig()
+		#expect(throws: MLS.SnapshotError.unexpectedConfig) {
+			try restoring(configured, provider)
+		}
+		let other = try Fixture.provider(.init(id: 0x0007))
+		#expect(throws: MLS.SnapshotError.cipherSuiteMismatch) {
+			try restoring(malformed, other)
+		}
+		var shortHash = malformed
+		shortHash.core.interimTranscriptHash = Data([1])
+		#expect(
+			throws: MLS.SnapshotError.wrongLength(
+				field: "interim_transcript_hash", expected: provider.hashSize,
+				actual: 1)
+		) {
+			try restoring(shortHash, provider)
+		}
 	}
 
 	/// A tree with a node of the wrong kind for its position is rejected.
 	@Test func wrongNodeKindRejected() throws {
-		Issue.record("pending")
+		let (provider, group) = try receiver()
+		let snapshot = try group.makeSnapshot()
+		let nodes = try Slim.decodeRatchetTree(snapshot.core.ratchetTree)
+		#expect(nodes.count == 3)
+
+		var parentAtLeaf = snapshot
+		var misplaced = nodes
+		misplaced[0] = nodes[1]
+		parentAtLeaf.core.ratchetTree = try Slim.encodeRatchetTree(misplaced)
+		#expect(throws: MLS.TreeKEM.TreeError.wrongNodeKind(index: 0)) {
+			try restoring(parentAtLeaf, provider)
+		}
+
+		var leafAtParent = snapshot
+		misplaced = nodes
+		misplaced[1] = nodes[0]
+		leafAtParent.core.ratchetTree = try Slim.encodeRatchetTree(misplaced)
+		#expect(throws: MLS.TreeKEM.TreeError.wrongNodeKind(index: 1)) {
+			try restoring(leafAtParent, provider)
+		}
 	}
 
 	/// A leaf index naming a blank or absent leaf is rejected.
 	@Test func blankLeafIndexRejected() throws {
-		Issue.record("pending")
+		let (_, carol) = try afterRemove()
+		let provider = try Fixture.provider(carol.context.cipherSuite)
+		var blank = try carol.makeSnapshot()
+		blank.leafIndex = 1
+		#expect(throws: MLS.SnapshotError.myLeafIndexBlank(1)) {
+			try restoring(blank, provider)
+		}
+		var absent = blank
+		absent.leafIndex = UInt32.max
+		#expect(throws: MLS.SnapshotError.myLeafIndexBlank(UInt32.max)) {
+			try restoring(absent, provider)
+		}
 	}
 
 	/// A secret key off the member's direct path is rejected.
 	@Test func offPathSecretKeyRejected() throws {
-		Issue.record("pending")
+		let (provider, group) = try receiver()
+		let snapshot = try group.makeSnapshot()
+		let secret = try SecretField(
+			wrappedValue: SecretBytes(
+				bytes: Data(repeating: 1, count: provider.hpkeSecretKeySize ?? 32)))
+		// bob is leaf 1 (node 2): node 0 is alice's leaf, off his direct path.
+		var otherLeaf = snapshot
+		otherLeaf.membership.treeSecretKeys.entries[0] = secret
+		#expect(throws: MLS.SnapshotError.treeSecretKeyOffDirectPath(node: 0)) {
+			try restoring(otherLeaf, provider)
+		}
+		// A node index past UInt32 names no node, even where its low 32 bits
+		// are bob's own leaf.
+		var beyond = snapshot
+		beyond.membership.treeSecretKeys.entries[(1 << 32) | 2] = secret
+		#expect(throws: MLS.SnapshotError.treeSecretKeyOffDirectPath(node: UInt32.max)) {
+			try restoring(beyond, provider)
+		}
+		// A direct-path node that is blank holds no key.
+		let (_, bob, _, b) = try Fixture.pair()
+		var blankParent = try b.makeSnapshot()
+		blankParent.membership.treeSecretKeys.entries[1] = secret
+		#expect(throws: MLS.SnapshotError.treeSecretKeyOffDirectPath(node: 1)) {
+			try restoring(blankParent, bob.provider)
+		}
 	}
 }

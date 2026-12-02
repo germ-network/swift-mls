@@ -97,16 +97,25 @@ extension MLS.Slim.Group {
 		classifier: MLS.Slim.CustomProposalClassifier,
 		postCommitCheck: StateCheck?
 	) throws -> MLS.Slim.Group {
+		let format = try archive.decode(MLS.GroupEngine.FormatProbe.self).format
+		guard format == snapshotFormat else {
+			throw MLS.SnapshotError.unsupportedFormat(format)
+		}
 		let snapshot = try archive.decode(Snapshot.self)
 		var keys: [MLS.Slim.HPKEPublicKeyRef: MLS.HpkePublicKey] = [:]
 		var signatures: [MLS.Slim.SignatureRef: MLS.Slim.Signature] = [:]
-		let core: MLS.GroupEngine.Core<MLS.Slim.EngineProjection> =
-			try snapshot.core.restoredCore(using: provider) { treeBytes in
+		let core: MLS.GroupEngine.Core<MLS.Slim.EngineProjection>
+		do {
+			core = try snapshot.core.restoredCore(using: provider) { treeBytes in
 				var resolver = MLS.Slim.LargeObjectResolver()
-				try resolver.add(
-					try MLS.Slim.LargeObjectCarrier(
-						mlsEncoded: snapshot.objects),
-					using: provider)
+				let carrier: MLS.Slim.LargeObjectCarrier
+				do {
+					carrier = try MLS.Slim.LargeObjectCarrier(
+						mlsEncoded: snapshot.objects)
+				} catch {
+					throw MLS.SnapshotError.inconsistentStore("objects")
+				}
+				try resolver.add(carrier, using: provider)
 				let resolved = try resolvedTree(
 					try MLS.Slim.decodeRatchetTree(treeBytes), from: resolver,
 					using: provider, authentication: leafAuthentication)
@@ -120,13 +129,24 @@ extension MLS.Slim.Group {
 						})
 				)
 			}
+		} catch is MLS.Slim.UnresolvedReferences {
+			// The archive omits an object the tree references; there is no
+			// one to fetch it from.
+			throw MLS.SnapshotError.inconsistentStore("objects")
+		}
 		let membership = try snapshot.membership.restoredMembership(
 			leafKey: UInt64(snapshot.leafIndex), tree: core.tree,
 			currentEpoch: core.context.epoch, using: provider)
-		return MLS.Slim.Group(
+		let group = MLS.Slim.Group(
 			core: core, membership: membership, keys: keys,
 			leafAuthentication: leafAuthentication, signatures: signatures,
 			classifier: classifier, postCommitCheck: postCommitCheck)
+		// What the archive holds must be exactly what the tree references and
+		// this member holds, in canonical form.
+		guard try group.canonicalTreeObjects().mlsEncoded() == snapshot.objects else {
+			throw MLS.SnapshotError.inconsistentStore("objects")
+		}
+		return group
 	}
 }
 
