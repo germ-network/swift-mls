@@ -2,9 +2,10 @@ import MLSCodec
 import MLSTreeMath
 
 extension MLS {
-	/// An authentically framed but invalid commit. `sender` is
-	/// a leaf in `epoch`'s roster (not the current tree); `reason` is the validation error that
-	/// rejected it — the thrown error itself (a `GroupError`, `FramingError`, …),
+	/// An authentically framed but invalid handshake message: a commit, or a
+	/// proposal in a profile that reports rejected proposals this way.
+	/// `sender` is a leaf in `epoch`'s roster (not the current tree); `reason`
+	/// is the validation error that rejected it — the thrown error itself (a `GroupError`, `FramingError`, …),
 	/// so an app can pattern-match known cases (`Error` refines `Sendable`).
 	public struct CommitRejection: Sendable {
 		public let sender: MLS.LeafIndex
