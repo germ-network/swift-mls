@@ -65,7 +65,13 @@ extension MLS.Slim {
 		public var epoch: UInt64 { core.context.epoch }
 		public var myLeafIndex: MLS.LeafIndex { membership.leafIndex }
 		/// The current members, computed from the tree (O(members)).
-		public var roster: [MLS.RosterEntry] { fatalError("unimplemented") }
+		public var roster: [MLS.RosterEntry] {
+			core.memberViews.sorted { $0.key.value < $1.key.value }
+				.map {
+					MLS.RosterEntry(
+						leaf: $0.key, presentation: $0.value.presentation)
+				}
+		}
 
 		/// The encryption-key references a commit with a path from this member
 		/// would encrypt to (its copath resolution) whose keys it does not hold.
@@ -113,7 +119,67 @@ extension MLS.Slim {
 			classifier: CustomProposalClassifier,
 			postCommitCheck: StateCheck?
 		) throws -> Group {
-			fatalError("unimplemented")
+			let contextExtensions =
+				extensions.filter { $0.type != Draft01.ExtensionType.slimMLS }
+				+ [MLS.Slim.slimMLSExtension]
+			try contextExtensions.checkUniqueTypes()
+			guard
+				keyPackage.leafNode.capabilities.extensions.contains(
+					Draft01.ExtensionType.slimMLS)
+			else { throw WireRuleError.slimMLSExtensionRequired }
+
+			var resolver = LargeObjectResolver()
+			try resolver.add(carrier, using: provider)
+			let resolved = try ResolvedKeyPackage(
+				resolving: keyPackage, from: resolver, using: provider)
+			let leaf = resolved.leaf
+			guard let encryptionKey = leaf.encryptionKey else {
+				throw UnresolvedReferences(
+					missing: [ReferenceID(leaf.leafNode.encryptionKeyRef)])
+			}
+
+			let (record, view) = try EngineProjection.storage(for: leaf)
+			let tree = MLS.TreeKEM.RatchetTree(singleLeaf: record)
+			let context = MLS.GroupContext(
+				version: .mls10, cipherSuite: provider.cipherSuite,
+				groupID: groupID, epoch: 0, treeHash: try tree.treeHash(provider),
+				confirmedTranscriptHash: Data(), extensions: contextExtensions)
+			let memberViews = [MLS.LeafIndex(value: 0): view]
+			let members = EngineProjection.memberRoster(of: memberViews)
+			try resolved.validate(
+				groupContext: context,
+				roster: MLS.GroupEngine.LeafPolicyRoster(
+					groupRequirements: try MLS.GroupEngine.requiredCapabilities(
+						in: contextExtensions),
+					memberCredentialTypes: members.credentialTypes,
+					memberCapabilities: Array(members.byLeaf.values)),
+				currentTime: lifetimeCheck.unixSeconds, using: provider)
+
+			let fanOut = try MLS.KeySchedule.fromEpochSecret(
+				provider, epochSecret: epochSecret)
+			let confirmationTag = try MLS.Framing.confirmationTag(
+				provider, confirmationKey: fanOut.confirmationKey,
+				confirmedTranscriptHash: Data())
+			var core = MLS.GroupEngine.Core<EngineProjection>(
+				context: context, tree: tree, memberViews: memberViews,
+				interimTranscriptHash: try MLS.Framing.interimTranscriptHash(
+					provider, confirmed: Data(),
+					confirmationTag: confirmationTag),
+				epoch: MLS.EpochSecrets(retaining: fanOut),
+				resumptionPsks: [0: fanOut.resumptionPsk])
+			try core.installMessageSecrets(
+				context: context, senderDataSecret: fanOut.senderDataSecret,
+				encryptionSecret: fanOut.encryptionSecret,
+				applicationExportSecret: fanOut.applicationExportSecret)
+			return Group(
+				core: core,
+				membership: MLS.Membership(
+					leafIndex: MLS.LeafIndex(value: 0),
+					secretKeys: [0: leafSecretKey]),
+				keys: [leaf.leafNode.encryptionKeyRef: encryptionKey],
+				leafAuthentication: leafAuthentication,
+				signatures: [leaf.leafNode.signatureRef: leaf.signature],
+				classifier: classifier, postCommitCheck: postCommitCheck)
 		}
 
 		/// Builds the joined group from a Welcome's decrypted contents: the
