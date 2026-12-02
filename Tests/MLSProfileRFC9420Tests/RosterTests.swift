@@ -20,12 +20,15 @@ struct RosterTests {
 		let nonBlank = group.tree.nonBlankLeaves()
 		#expect(Set(members.keys) == Set(nonBlank.map(\.index)))
 		for (index, record) in nonBlank {
-			let decoded = try MLS.RFC9420.LeafNode(mlsEncoded: record.encoded).engineView
+			let decoded = try MLS.RFC9420.LeafNode(mlsEncoded: record.encoded)
+				.engineView
 			#expect(members[index] == decoded)
 		}
 	}
 
-	@Test("RFC roster equals decoded records across create, add, update, remove, path, join, and restore")
+	@Test(
+		"RFC roster equals decoded records across create, add, update, remove, path, join, and restore"
+	)
 	func rfcRosterEqualsDecodedRecordsAcrossLifecycle() throws {
 		let suite = Self.provider
 

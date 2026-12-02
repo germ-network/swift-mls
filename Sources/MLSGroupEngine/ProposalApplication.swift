@@ -101,7 +101,9 @@ extension MLS.GroupEngine.GroupProjection {
 		// a signature key. Join-side validation never sees this: it runs
 		// once, at join.
 		var postCommitSignatureKeys: Set<MLS.SignaturePublicKey> = []
-		for (leafIndex, leafView) in provisionalMembers.sorted(by: { $0.key.value < $1.key.value }) {
+		for (leafIndex, leafView) in provisionalMembers.sorted(by: {
+			$0.key.value < $1.key.value
+		}) {
 			guard postCommitSignatureKeys.insert(leafView.signatureKey).inserted
 			else {
 				throw MLS.GroupError.duplicateSignatureKey(leaf: leafIndex)

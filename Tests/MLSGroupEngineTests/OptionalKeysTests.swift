@@ -17,7 +17,8 @@ import Testing
 /// to its slot.
 @Suite struct OptionalKeysTests {
 	private typealias Projection = SyntheticProjection
-	private static let suite = SwiftCryptoProvider().cipherSuiteProvider(for: .curve25519Aes128)!
+	private static let suite = SwiftCryptoProvider().cipherSuiteProvider(
+		for: .curve25519Aes128)!
 
 	private func index(_ value: UInt32) -> MLS.LeafIndex { MLS.LeafIndex(value: value) }
 
@@ -118,7 +119,9 @@ import Testing
 		let setup = try makeTwoMemberGroup()
 		var unresolvedLeaf = setup.pathResult.leaf
 		unresolvedLeaf.keyResolved = false
-		let missingNodes = setup.pathResult.nodes.map { (node: $0.node, key: MLS.HpkePublicKey?.none) }
+		let missingNodes = setup.pathResult.nodes.map {
+			(node: $0.node, key: MLS.HpkePublicKey?.none)
+		}
 
 		let input = MLS.GroupEngine.CommitInput<Projection>(
 			committer: index(0),
@@ -132,7 +135,9 @@ import Testing
 			psk: { _ in nil }, currentTime: nil, provider: Self.suite)
 		let delta = validated.takeDelta()
 		#expect(delta.newContext.epoch == 2)
-		#expect(delta.newTree.parent(at: 1)?.encryptionKey == missingNodes[0].node.encryptionKey)
+		#expect(
+			delta.newTree.parent(at: 1)?.encryptionKey
+				== missingNodes[0].node.encryptionKey)
 	}
 
 	/// Property: when a path node supplies a key whose commitment does not

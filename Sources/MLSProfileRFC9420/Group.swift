@@ -393,7 +393,8 @@ extension MLS.RFC9420.Group {
 			.makeJoined(
 				MLS.GroupEngine.JoinInput(
 					context: groupInfo.groupContext, tree: tree,
-					members: try MLS.RFC9420.EngineProjection.memberViews(of: tree),
+					members: try MLS.RFC9420.EngineProjection.memberViews(
+						of: tree),
 					signer: groupInfo.signer,
 					myLeafIndex: myLeafIndex,
 					leafSecretKey: credentials.encryptionKey,

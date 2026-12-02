@@ -545,7 +545,10 @@ extension MLS.RFC9420.Group {
 			(
 				leaf: path.leafNode,
 				nodes: path.nodes.map {
-					(node: $0.pathNode, key: Optional($0.pathNode.encryptionKey))
+					(
+						node: $0.pathNode,
+						key: Optional($0.pathNode.encryptionKey)
+					)
 				}
 			)
 		}

@@ -24,7 +24,9 @@ extension MLS.GroupEngine {
 		package let path:
 			(
 				leaf: P.Leaf,
-				nodes: [(node: MLS.TreeKEM.PathNode<P.Slot>, key: MLS.HpkePublicKey?)]
+				nodes: [(
+					node: MLS.TreeKEM.PathNode<P.Slot>, key: MLS.HpkePublicKey?
+				)]
 			)?
 		package let confirmedTranscriptHashInput: Data
 		package let confirmationTag: MLS.ConfirmationTag
@@ -38,7 +40,9 @@ extension MLS.GroupEngine {
 			proposals: [(proposal: P.Proposal, sender: MLS.Sender)],
 			path: (
 				leaf: P.Leaf,
-				nodes: [(node: MLS.TreeKEM.PathNode<P.Slot>, key: MLS.HpkePublicKey?)]
+				nodes: [(
+					node: MLS.TreeKEM.PathNode<P.Slot>, key: MLS.HpkePublicKey?
+				)]
 			)?,
 			confirmedTranscriptHashInput: Data, confirmationTag: MLS.ConfirmationTag,
 			migratedUpdateSecrets: [MLS.HpkePublicKey: MLS.HpkeSecretKey] = [:]
@@ -280,7 +284,9 @@ extension MLS.GroupEngine.Core {
 			// §12.4.2/§7.6: whole-tree signature-key uniqueness for the path
 			// leaf (checked post-merge so removing a colliding member in the
 			// same commit is allowed).
-			for (leafIndex, leaf) in provisionalMembers.sorted(by: { $0.key.value < $1.key.value })
+			for (leafIndex, leaf) in provisionalMembers.sorted(by: {
+				$0.key.value < $1.key.value
+			})
 			where leafIndex != commit.committer {
 				guard leaf.signatureKey != pathLeafView.signatureKey else {
 					throw MLS.GroupError.duplicateSignatureKey(leaf: leafIndex)

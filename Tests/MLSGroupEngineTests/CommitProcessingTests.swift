@@ -682,10 +682,12 @@ import Testing
 				nodes: [
 					(
 						node: MLS.TreeKEM.PathNode(
-							encryptionKey: TagSlot(Data("fresh-parent".utf8)),
+							encryptionKey: TagSlot(
+								Data("fresh-parent".utf8)),
 							encryptedPathSecrets: []),
 						key: Optional(
-							MLS.HpkePublicKey(Data("fresh-parent".utf8)))
+							MLS.HpkePublicKey(Data("fresh-parent".utf8))
+						)
 					)
 				]
 			),

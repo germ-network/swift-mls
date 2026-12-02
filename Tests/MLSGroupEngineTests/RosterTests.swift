@@ -17,20 +17,23 @@ import Testing
 /// records.
 @Suite struct RosterTests {
 	private typealias Projection = SyntheticProjection
-	private static let suite = SwiftCryptoProvider().cipherSuiteProvider(for: .curve25519Aes128)!
+	private static let suite = SwiftCryptoProvider().cipherSuiteProvider(
+		for: .curve25519Aes128)!
 
 	private func index(_ value: UInt32) -> MLS.LeafIndex { MLS.LeafIndex(value: value) }
 
 	private func makeContext(epoch: UInt64 = 1, treeHash: Data = Data()) -> MLS.GroupContext {
 		MLS.GroupContext(
 			version: .mls10, cipherSuite: .curve25519Aes128, groupID: syntheticGroupID,
-			epoch: epoch, treeHash: treeHash, confirmedTranscriptHash: Data("confirmed".utf8),
+			epoch: epoch, treeHash: treeHash,
+			confirmedTranscriptHash: Data("confirmed".utf8),
 			extensions: [])
 	}
 
 	private func makeEpochSecrets() throws -> MLS.EpochSecrets {
 		MLS.EpochSecrets(
-			restoringInitSecret: try SecretBytes(bytes: Data(repeating: 0x01, count: 32)),
+			restoringInitSecret: try SecretBytes(
+				bytes: Data(repeating: 0x01, count: 32)),
 			exporterSecret: try SecretBytes(bytes: Data(repeating: 0x02, count: 32)),
 			epochAuthenticator: Data(repeating: 0x03, count: 32),
 			membershipKey: try SecretBytes(bytes: Data(repeating: 0x04, count: 32)))
@@ -125,7 +128,9 @@ import Testing
 		let (nextCore, _) = try delta.apply(
 			onto: core, memberships: [membership0, membership1WithPending])
 
-		#expect(Set(nextCore.members.keys) == Set(nextCore.tree.nonBlankLeaves().map(\.index)))
+		#expect(
+			Set(nextCore.members.keys)
+				== Set(nextCore.tree.nonBlankLeaves().map(\.index)))
 		#expect(Set(nextCore.members.keys) == [index(0), index(1), index(2)])
 		#expect(nextCore.members[index(0)]?.encryptionKey == TagSlot(newPathLeafKey.1.data))
 		#expect(nextCore.members[index(1)]?.encryptionKey == updateLeaf.view.encryptionKey)
@@ -277,7 +282,8 @@ import Testing
 			provider: provider,
 			keyFor: { _, slot in MLS.HpkePublicKey(slot.tag) },
 			signLeaf: { parentHash, _, _ in
-				var leaf = syntheticLeaf("a2", at: 0, source: .commit(parentHash: parentHash))
+				var leaf = syntheticLeaf(
+					"a2", at: 0, source: .commit(parentHash: parentHash))
 				leaf.view.encryptionKey = TagSlot(newLeafKey.1.data)
 				return leaf
 			},
@@ -289,7 +295,8 @@ import Testing
 		if case .credentialReplaced(_, let old, _)? = credReplaced {
 			#expect(old.signatureKey == overrideSigKey)
 		} else {
-			Issue.record("expected credentialReplaced effect using roster's signatureKey")
+			Issue.record(
+				"expected credentialReplaced effect using roster's signatureKey")
 		}
 	}
 }
