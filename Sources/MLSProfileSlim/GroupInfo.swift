@@ -41,23 +41,64 @@ extension MLS.Slim {
 }
 
 extension MLS.Slim.GroupInfo {
+	private static let replacedRFC9420Extensions: Set<UInt16> = [
+		MLS.KnownExtensionType.ratchetTree.rawValue,
+		MLS.KnownExtensionType.externalPub.rawValue,
+	]
+
+	private static func validateExtensions(_ extensions: [MLS.Extension]) throws {
+		for ext in extensions where replacedRFC9420Extensions.contains(ext.type.rawValue) {
+			throw MLS.Slim.WireRuleError.rfc9420Extension(ext.type)
+		}
+	}
+
+	private func encodeTBS(to writer: inout MLS.Writer) throws {
+		try writer.encode(groupContext)
+		try writer.encodeExtensionList(extensions)
+		try writer.encode(confirmationTag)
+		try writer.encode(signer)
+	}
+
 	/// Throws ``MLS/Slim/WireRuleError`` if `signature`'s variant is not the
 	/// one `envelope` requires or `extensions` holds a replaced RFC 9420
 	/// extension, so a malformed GroupInfo can't be emitted.
 	public func encode(in envelope: MLS.Slim.Envelope, to writer: inout MLS.Writer) throws {
-		fatalError("unimplemented")
+		try Self.validateExtensions(extensions)
+		guard signature.signatureType == envelope.signatureType else {
+			throw MLS.Slim.WireRuleError.wrongSignatureType(
+				required: envelope.signatureType)
+		}
+		try encodeTBS(to: &writer)
+		try writer.encode(signature)
 	}
 
 	/// Decodes and enforces the same rules as ``encode(in:to:)``.
 	public static func decode(
 		in envelope: MLS.Slim.Envelope, from reader: inout MLS.Reader
 	) throws -> Self {
-		fatalError("unimplemented")
+		let groupContext = try MLS.GroupContext(from: &reader)
+		let extensions = try reader.decodeExtensionList()
+		try validateExtensions(extensions)
+		let confirmationTag = try MLS.ConfirmationTag(from: &reader)
+		let signer = try MLS.LeafIndex(from: &reader)
+		let signature = try MLS.Slim.SignatureOrRef(from: &reader)
+		guard signature.signatureType == envelope.signatureType else {
+			throw MLS.Slim.WireRuleError.wrongSignatureType(
+				required: envelope.signatureType)
+		}
+		return Self(
+			groupContext: groupContext,
+			extensions: extensions,
+			confirmationTag: confirmationTag,
+			signer: signer,
+			signature: signature)
 	}
 
 	/// `SlimGroupInfoTBS`: every field except `signature`, signed under
 	/// "GroupInfoTBS" (-01 §5.3).
 	public func toBeSigned() throws -> Data {
-		fatalError("unimplemented")
+		var writer = MLS.Writer()
+		try encodeTBS(to: &writer)
+		return writer.data
 	}
 }
