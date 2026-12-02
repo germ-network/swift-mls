@@ -177,15 +177,19 @@ let package = Package(
             ]
         ),
         .target(
-            // SlimMLS (draft-robert-mls-slim, tracking -01): references, the
-            // large-object carrier and the resolver. Depends on NEITHER
-            // MLSProfileRFC9420 NOR MLSFraming: refs are RefHash over the
-            // shared MLSCrypto and MLSVocabulary types, so the Slim profile
-            // shares RFC 9420 vocabulary only through components below both
-            // profiles. No library product yet -- the profile is incomplete
-            // and its draft code points will churn.
+            // SlimMLS (draft-robert-mls-slim, tracking -01). Never depends on
+            // MLSProfileRFC9420: the Slim profile shares RFC 9420 vocabulary
+            // only through components below both profiles (MLSFraming,
+            // MLSVocabulary, MLSExtensions, MLSTreeMath), and its tree hashes
+            // run through the shared MLSTreeKEM with reference-valued node
+            // slots. No
+            // library product yet -- the profile is incomplete and its draft
+            // code points will churn.
             name: "MLSProfileSlim",
-            dependencies: ["MLSCodec", "MLSCrypto", "MLSVocabulary"]
+            dependencies: [
+                "MLSCodec", "MLSCrypto", "MLSFraming", "MLSVocabulary", "MLSExtensions",
+                "MLSTreeKEM", "MLSTreeMath",
+            ]
         ),
         .target(
             // draft-ietf-mls-combiner-02's generic APQ combiner: the {classical,
@@ -309,7 +313,10 @@ let package = Package(
             // must stand without it, and a test target that linked it would
             // hide an accidental dependency.
             name: "MLSProfileSlimTests",
-            dependencies: ["MLSProfileSlim", "MLSCodec", "MLSCrypto", "MLSVocabulary"]
+            dependencies: [
+                "MLSProfileSlim", "MLSCodec", "MLSCrypto", "MLSFraming", "MLSVocabulary",
+                "MLSExtensions", "MLSTreeKEM", "MLSTreeMath",
+            ]
         ),
         .testTarget(
             name: "MLSCombinerTests",
