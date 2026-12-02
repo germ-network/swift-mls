@@ -3,6 +3,7 @@ import MLSCodec
 import MLSCrypto
 import MLSGroupEngine
 import MLSTreeKEM
+import MLSTreeMath
 import MLSVocabulary
 import SecretBytes
 
@@ -89,7 +90,46 @@ extension MLS.Slim.Group {
 		keys: [MLS.Slim.HPKEPublicKeyRef: MLS.HpkePublicKey],
 		signatures: [MLS.Slim.SignatureRef: MLS.Slim.Signature]
 	) {
-		fatalError("unimplemented")
+		guard let last = nodes.last else { throw MLS.TreeKEM.TreeError.emptyTree }
+		guard last != nil else { throw MLS.TreeKEM.TreeError.trailingBlankLeaves }
+
+		var treeNodes: [MLS.TreeKEM.TreeNode<MLS.Slim.HPKEPublicKeyRef>?] = []
+		var leaves: [(index: MLS.LeafIndex, leaf: MLS.Slim.ResolvedLeafNode)] = []
+		var keys: [MLS.Slim.HPKEPublicKeyRef: MLS.HpkePublicKey] = [:]
+		var signatures: [MLS.Slim.SignatureRef: MLS.Slim.Signature] = [:]
+		var missing: Set<MLS.Slim.ReferenceID> = []
+		for (position, node) in nodes.enumerated() {
+			switch node {
+			case nil: treeNodes.append(nil)
+			case .leaf(let leafNode):
+				treeNodes.append(.leaf(try leafNode.record))
+				do {
+					let leaf = try MLS.Slim.ResolvedLeafNode(
+						resolving: leafNode, from: resolver,
+						using: provider,
+						authentication: authentication)
+					leaves.append(
+						(MLS.LeafIndex(value: UInt32(position / 2)), leaf))
+					signatures[leafNode.signatureRef] = leaf.signature
+					if let key = leaf.encryptionKey {
+						keys[leafNode.encryptionKeyRef] = key
+					}
+				} catch let error as MLS.Slim.UnresolvedReferences {
+					missing.formUnion(error.missing)
+				}
+			case .parent(let parent):
+				treeNodes.append(.parent(parent))
+				switch resolver.resolve(parent.encryptionKey, using: provider) {
+				case .resolved(let key): keys[parent.encryptionKey] = key
+				case .unresolved: break
+				case .invalid(let error): throw error
+				}
+			}
+		}
+		let tree = try MLS.TreeKEM.RatchetTree(nodes: treeNodes)
+		try tree.validateNodeKinds()
+		if !missing.isEmpty { throw MLS.Slim.UnresolvedReferences(missing: missing) }
+		return (tree, leaves, keys, signatures)
 	}
 }
 
@@ -97,6 +137,15 @@ extension MLS.TreeKEM.RatchetTree where Slot == MLS.Slim.HPKEPublicKeyRef {
 	/// This tree as `slim_ratchet_tree` nodes (-01 §13), decoding each stored
 	/// leaf record.
 	package var nodes: [MLS.Slim.Node?] {
-		get throws { fatalError("unimplemented") }
+		get throws {
+			try (0..<serializedNodeCount).map { index in
+				if MLS.TreeMath.isLeaf(index) {
+					return try leaf(at: MLS.LeafIndex(value: index / 2)).map {
+						.leaf(try MLS.Slim.LeafNode(mlsEncoded: $0.encoded))
+					}
+				}
+				return parent(at: index).map { .parent($0) }
+			}
+		}
 	}
 }
