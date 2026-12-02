@@ -48,7 +48,8 @@ extension MLS.Slim {
 		/// Throws ``LeafNodeError/leafNodeSourceNotKeyPackage`` for an
 		/// `update` or `commit` source placed in a KeyPackage. A
 		/// `key_package` leaf placed in a group is valid (a member added but
-		/// never updated) and carries no group binding.
+		/// never updated) and carries no group binding, so its placement is
+		/// stored as `.keyPackage`: a TBS is equal exactly when its bytes are.
 		public init(
 			encryptionKeyRef: HPKEPublicKeyRef, signatureKeyRef: SignaturePublicKeyRef,
 			credentialRef: CredentialRef, capabilities: MLS.Capabilities,
@@ -98,7 +99,9 @@ extension MLS.Slim {
 			case keyPackage
 		}
 
-		/// This leaf's ``LeafNodeTBS`` at `placement`.
+		/// This leaf's ``LeafNodeTBS`` at `placement`. Throws
+		/// ``LeafNodeError/leafNodeSourceNotKeyPackage`` for an `update` or
+		/// `commit` leaf at `.keyPackage`.
 		public func toBeSigned(placement: Placement) throws -> LeafNodeTBS {
 			fatalError("unimplemented")
 		}

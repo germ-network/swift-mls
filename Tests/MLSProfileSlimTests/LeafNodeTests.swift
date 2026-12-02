@@ -51,12 +51,12 @@ struct LeafNodeTests {
 	func toBeSignedKnownAnswerPerPlacement() throws {}
 
 	@Test(
-		"the TBS never contains the signature or proof",
+		"two leaves differing only in signature and proof have equal TBS bytes",
 		.disabled("pending implementation"))
-	func toBeSignedExcludesSignatureAndProof() throws {}
+	func toBeSignedIgnoresSignatureAndProof() throws {}
 
 	@Test(
-		"a key_package leaf placed in a group encodes no group binding",
+		"a key_package leaf placed in a group encodes no group binding and equals its KeyPackage TBS",
 		.disabled("pending implementation"))
 	func keyPackageLeafInGroupHasNoBinding() throws {}
 
