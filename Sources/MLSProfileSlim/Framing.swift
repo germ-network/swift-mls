@@ -242,14 +242,28 @@ extension MLS.Slim {
 		}
 
 		public func encode(paddingLength: Int) throws -> Data {
-			fatalError("unimplemented")
+			var writer = MLS.Writer()
+			try content.encodeBody(to: &writer)
+			try auth.encode(
+				contentType: content.contentType, in: .encrypted, to: &writer)
+			return MLS.Framing.padded(
+				writer.data, toLength: writer.count + paddingLength)
 		}
 
 		/// Rejects non-zero padding with `MLS.FramingError.paddingNotZero`.
 		public static func decode(_ plaintext: Data, contentType: MLS.ContentType) throws
 			-> Self
 		{
-			fatalError("unimplemented")
+			var reader = MLS.Reader(plaintext)
+			let content = try Content.decodeBody(
+				contentType: contentType, from: &reader)
+			let auth = try FramedContentAuthData.decode(
+				contentType: contentType, in: .encrypted, from: &reader)
+			guard try reader.readBytes(reader.bytesRemaining).allSatisfy({ $0 == 0 })
+			else {
+				throw MLS.FramingError.paddingNotZero
+			}
+			return Self(content: content, auth: auth)
 		}
 	}
 }
@@ -372,42 +386,102 @@ extension MLS.Slim.Commit: MLSCodable {
 	}
 }
 
+extension MLS.Slim.Content {
+	fileprivate func encodeBody(to writer: inout MLS.Writer) throws {
+		switch self {
+		case .application(let data): try writer.writeOpaque(data)
+		case .proposal(let proposal): try writer.encode(proposal)
+		case .commit(let commit): try writer.encode(commit)
+		}
+	}
+
+	fileprivate static func decodeBody(
+		contentType: MLS.ContentType, from reader: inout MLS.Reader
+	) throws -> Self {
+		switch contentType {
+		case .application: .application(Data(try reader.readOpaque()))
+		case .proposal: .proposal(try reader.decode())
+		case .commit: .commit(try reader.decode())
+		default: throw MLS.WireError.unknownContentType(contentType)
+		}
+	}
+}
+
 extension MLS.Slim.Content: MLSCodable {
 	public func encode(to writer: inout MLS.Writer) throws {
-		fatalError("unimplemented")
+		try writer.encode(contentType)
+		try encodeBody(to: &writer)
 	}
 
 	public init(from reader: inout MLS.Reader) throws {
-		fatalError("unimplemented")
+		let contentType = try MLS.ContentType(from: &reader)
+		self = try Self.decodeBody(contentType: contentType, from: &reader)
 	}
 }
 
 extension MLS.Slim.FramedContent: MLSCodable {
 	public func encode(to writer: inout MLS.Writer) throws {
-		fatalError("unimplemented")
+		try writer.writeOpaque(groupID)
+		writer.writeUInt64(epoch)
+		try writer.encode(sender)
+		try writer.writeOpaque(authenticatedData)
+		try writer.encode(content)
 	}
 
 	public init(from reader: inout MLS.Reader) throws {
-		fatalError("unimplemented")
+		groupID = Data(try reader.readOpaque())
+		epoch = try reader.readUInt64()
+		sender = try reader.decode()
+		authenticatedData = Data(try reader.readOpaque())
+		content = try reader.decode()
 	}
 }
 
 extension MLS.Slim.AuthenticatedContent: MLSCodable {
+	private static func envelope(for wireFormat: MLS.WireFormat) throws -> MLS.Slim.Envelope {
+		switch wireFormat {
+		case MLS.Slim.Draft01.WireFormat.publicMessage: .clear
+		case MLS.Slim.Draft01.WireFormat.privateMessage: .encrypted
+		default: throw MLS.WireError.unknownWireFormat(wireFormat)
+		}
+	}
+
 	public func encode(to writer: inout MLS.Writer) throws {
-		fatalError("unimplemented")
+		let envelope = try Self.envelope(for: wireFormat)
+		try writer.encode(wireFormat)
+		try writer.encode(content)
+		try auth.encode(
+			contentType: content.content.contentType, in: envelope, to: &writer)
 	}
 
 	public init(from reader: inout MLS.Reader) throws {
-		fatalError("unimplemented")
+		wireFormat = try MLS.WireFormat(from: &reader)
+		let envelope = try Self.envelope(for: wireFormat)
+		content = try reader.decode()
+		auth = try MLS.Slim.FramedContentAuthData.decode(
+			contentType: content.content.contentType, in: envelope, from: &reader)
 	}
 }
 
 extension MLS.Slim.PublicMessage: MLSCodable {
 	public func encode(to writer: inout MLS.Writer) throws {
-		fatalError("unimplemented")
+		try writer.encode(content)
+		try auth.encode(
+			contentType: content.content.contentType, in: .clear, to: &writer)
+		if content.sender.carriesMembershipTag {
+			guard let membershipTag else {
+				throw MLS.FramingError.membershipTagMissing
+			}
+			try writer.encode(membershipTag)
+		}
 	}
 
 	public init(from reader: inout MLS.Reader) throws {
-		fatalError("unimplemented")
+		content = try reader.decode()
+		auth = try MLS.Slim.FramedContentAuthData.decode(
+			contentType: content.content.contentType, in: .clear, from: &reader)
+		membershipTag =
+			content.sender.carriesMembershipTag
+			? try MLS.MembershipTag(from: &reader) : nil
 	}
 }

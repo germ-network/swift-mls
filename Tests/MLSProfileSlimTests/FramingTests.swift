@@ -109,15 +109,50 @@ struct FramingTests {
 		}
 	}
 
-	@Test(
-		"in a public message an inline signature is rejected on decode and encode",
-		.disabled("pending implementation"))
-	func publicEnvelopeRejectsInlineSignature() throws {}
+	@Test("in a public message an inline signature is rejected on decode and encode")
+	func publicEnvelopeRejectsInlineSignature() throws {
+		let content = Slim.FramedContent(
+			groupID: Data([0xAA]),
+			epoch: 1,
+			sender: .external(0),
+			authenticatedData: Data(),
+			content: .application(Data([0xBB])))
+		let inlineAuth = Slim.FramedContentAuthData(
+			signature: .signature(Slim.Signature(Data([0x11, 0x22]))),
+			confirmationTag: nil)
+		let msg = Slim.PublicMessage(
+			content: content, auth: inlineAuth, membershipTag: nil)
+		#expect(throws: Slim.WireRuleError.wrongSignatureType(required: .signatureRef)) {
+			_ = try msg.mlsEncoded()
+		}
 
-	@Test(
-		"in private content a signature_ref is rejected on decode and encode",
-		.disabled("pending implementation"))
-	func privateEnvelopeRejectsSignatureRef() throws {}
+		var writer = MLS.Writer()
+		try writer.encode(content)
+		try inlineAuth.encode(contentType: .application, in: .encrypted, to: &writer)
+		#expect(throws: Slim.WireRuleError.wrongSignatureType(required: .signatureRef)) {
+			_ = try Slim.PublicMessage(mlsEncoded: writer.data)
+		}
+	}
+
+	@Test("in private content a signature_ref is rejected on decode and encode")
+	func privateEnvelopeRejectsSignatureRef() throws {
+		let refAuth = Slim.FramedContentAuthData(
+			signature: .signatureRef(Slim.SignatureRef(Data([0x11, 0x22]))),
+			confirmationTag: nil)
+		let pmc = Slim.PrivateMessageContent(
+			content: .application(Data([0xBB])), auth: refAuth)
+		#expect(throws: Slim.WireRuleError.wrongSignatureType(required: .signature)) {
+			_ = try pmc.encode(paddingLength: 0)
+		}
+
+		var writer = MLS.Writer()
+		try writer.writeOpaque(Data([0xBB]))
+		try refAuth.encode(contentType: .application, in: .clear, to: &writer)
+		#expect(throws: Slim.WireRuleError.wrongSignatureType(required: .signature)) {
+			_ = try Slim.PrivateMessageContent.decode(
+				writer.data, contentType: .application)
+		}
+	}
 
 	@Test("application and proposal content without a signature is rejected")
 	func missingSignatureRejectedForApplicationAndProposal() throws {
@@ -362,56 +397,306 @@ struct FramingTests {
 		#expect(try Slim.UpdatePathNode(mlsEncoded: expected) == node)
 	}
 
-	@Test(
-		"SlimFramedContent bytes for application content",
-		.disabled("pending implementation"))
-	func framedContentKnownAnswer() throws {}
+	@Test("SlimFramedContent bytes for application content")
+	func framedContentKnownAnswer() throws {
+		let fc = Slim.FramedContent(
+			groupID: Data([0xAA, 0xBB]),
+			epoch: 3,
+			sender: .member(MLS.LeafIndex(value: 1)),
+			authenticatedData: Data([0xCC]),
+			content: .application(Data([0xDD, 0xEE])))
+		let expected = Data([
+			0x02, 0xAA, 0xBB,  // group_id
+			0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03,  // epoch 3
+			0x01, 0x00, 0x00, 0x00, 0x01,  // sender = member(1)
+			0x01, 0xCC,  // authenticated_data
+			0x01, 0x02, 0xDD, 0xEE,  // content_type = application, application_data
+		])
+		#expect(try fc.mlsEncoded() == expected)
+		#expect(try Slim.FramedContent(mlsEncoded: expected) == fc)
+	}
+
+	@Test("SlimFramedContent round-trips for application, proposal and commit")
+	func framedContentRoundTripsEachContentType() throws {
+		let items: [Slim.FramedContent] = [
+			Slim.FramedContent(
+				groupID: Data([0x01]), epoch: 0,
+				sender: .member(MLS.LeafIndex(value: 0)),
+				authenticatedData: Data([0x02]),
+				content: .application(Data([0x03, 0x04]))),
+			Slim.FramedContent(
+				groupID: Data([0x01]), epoch: 1, sender: .external(2),
+				authenticatedData: Data(),
+				content: .proposal(.remove(MLS.LeafIndex(value: 1)))),
+			Slim.FramedContent(
+				groupID: Data([0x01]), epoch: 2, sender: .newMemberCommit,
+				authenticatedData: Data([0x05]),
+				content: .commit(
+					Slim.Commit(
+						proposals: [
+							.reference(
+								MLS.HashReference(
+									Data(
+										repeating: 0xAA,
+										count: 32)))
+						],
+						path: nil))),
+		]
+		for item in items {
+			let bytes = try item.mlsEncoded()
+			let decoded = try Slim.FramedContent(mlsEncoded: bytes)
+			#expect(decoded == item)
+			#expect(try decoded.mlsEncoded() == bytes)
+		}
+	}
+
+	@Test("an unknown content type is rejected")
+	func unknownContentTypeRejected() throws {
+		for badType: UInt8 in [0, 4] {
+			let bytes = Data([
+				0x01, 0xAA, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
+				0x03, 0x00, badType, 0x00,
+			])
+			#expect(
+				throws: MLS.WireError.unknownContentType(
+					MLS.ContentType(id: badType))
+			) {
+				_ = try Slim.FramedContent(mlsEncoded: bytes)
+			}
+			#expect(
+				throws: MLS.WireError.unknownContentType(
+					MLS.ContentType(id: badType))
+			) {
+				_ = try Slim.PrivateMessageContent.decode(
+					Data([0x00, 0x01, 0x01, 0x01, 0xAA]),
+					contentType: MLS.ContentType(id: badType))
+			}
+		}
+	}
+
+	@Test("a member public message is content, auth data, then membership tag")
+	func publicMessageKnownAnswer() throws {
+		let fc = Slim.FramedContent(
+			groupID: Data([0xAA]),
+			epoch: 1,
+			sender: .member(MLS.LeafIndex(value: 2)),
+			authenticatedData: Data([0xBB]),
+			content: .proposal(.remove(MLS.LeafIndex(value: 1))))
+		let auth = Slim.FramedContentAuthData(
+			signature: .signatureRef(Slim.SignatureRef(Data([0x11, 0x22]))),
+			confirmationTag: nil)
+		let tag = MLS.MembershipTag(Data([0xEE, 0xFF]))
+		let msg = Slim.PublicMessage(content: fc, auth: auth, membershipTag: tag)
+
+		let expected = Data([
+			0x01, 0xAA, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
+			0x01, 0x00, 0x00, 0x00, 0x02, 0x01, 0xBB,
+			0x02, 0x00, 0x03, 0x00, 0x00, 0x00, 0x01,  // proposal(remove(1))
+			0x01, 0x02, 0x02, 0x11, 0x22,  // auth: present, signature_ref
+			0x02, 0xEE, 0xFF,  // membership_tag
+		])
+		#expect(try msg.mlsEncoded() == expected)
+		#expect(try Slim.PublicMessage(mlsEncoded: expected) == msg)
+	}
+
+	@Test("a public message carries a membership tag exactly for member senders")
+	func publicMessageMembershipTagFollowsSender() throws {
+		let auth = Slim.FramedContentAuthData(
+			signature: .signatureRef(Slim.SignatureRef(Data([0x11, 0x22]))),
+			confirmationTag: nil)
+		let memberContent = Slim.FramedContent(
+			groupID: Data([0xAA]), epoch: 1,
+			sender: .member(MLS.LeafIndex(value: 0)),
+			authenticatedData: Data(),
+			content: .proposal(.remove(MLS.LeafIndex(value: 1))))
+		#expect(throws: MLS.FramingError.membershipTagMissing) {
+			_ = try Slim.PublicMessage(
+				content: memberContent, auth: auth, membershipTag: nil
+			).mlsEncoded()
+		}
+
+		let extraTag = MLS.MembershipTag(Data([0xEE, 0xFF]))
+		let nonMemberSenders: [MLS.Sender] = [
+			.external(0), .newMemberProposal, .newMemberCommit,
+		]
+		for sender in nonMemberSenders {
+			let fc = Slim.FramedContent(
+				groupID: Data([0xAA]), epoch: 1, sender: sender,
+				authenticatedData: Data(),
+				content: .proposal(.remove(MLS.LeafIndex(value: 1))))
+			let withoutTag = Slim.PublicMessage(
+				content: fc, auth: auth, membershipTag: nil)
+			let withExtraTag = Slim.PublicMessage(
+				content: fc, auth: auth, membershipTag: extraTag)
+			let encoded = try withExtraTag.mlsEncoded()
+			#expect(encoded == (try withoutTag.mlsEncoded()))
+			#expect(try Slim.PublicMessage(mlsEncoded: encoded) == withoutTag)
+		}
+	}
+
+	@Test("private message content round-trips with padding")
+	func privateContentPaddingRoundTrips() throws {
+		let contents: [Slim.Content] = [
+			.application(Data([0x11, 0x22, 0x33])),
+			.proposal(.remove(MLS.LeafIndex(value: 2))),
+			.commit(Slim.Commit(proposals: [], path: nil)),
+		]
+		for content in contents {
+			let auth = Slim.FramedContentAuthData(
+				signature: .signature(Slim.Signature(Data([0x44, 0x55]))),
+				confirmationTag: content.contentType == .commit
+					? MLS.ConfirmationTag(Data([0x66, 0x77])) : nil)
+			let pmc = Slim.PrivateMessageContent(content: content, auth: auth)
+			let unpadded = try pmc.encode(paddingLength: 0)
+			for padLen in [0, 1, 17] {
+				let padded = try pmc.encode(paddingLength: padLen)
+				#expect(padded.count == unpadded.count + padLen)
+				let decoded = try Slim.PrivateMessageContent.decode(
+					padded, contentType: content.contentType)
+				#expect(decoded == pmc)
+				#expect(try decoded.encode(paddingLength: padLen) == padded)
+			}
+		}
+	}
+
+	@Test("private content is the body, then auth data, then zero padding")
+	func privateContentKnownAnswer() throws {
+		let pmc = Slim.PrivateMessageContent(
+			content: .application(Data([0xAA, 0xBB])),
+			auth: Slim.FramedContentAuthData(
+				signature: .signature(Slim.Signature(Data([0x11, 0x22]))),
+				confirmationTag: nil))
+		let expected = Data([
+			0x02, 0xAA, 0xBB,  // application_data (no ContentType prefix)
+			0x01, 0x01, 0x02, 0x11, 0x22,  // auth: present, inline signature
+			0x00, 0x00, 0x00,  // 3 bytes zero padding
+		])
+		#expect(try pmc.encode(paddingLength: 3) == expected)
+		#expect(
+			try Slim.PrivateMessageContent.decode(expected, contentType: .application)
+				== pmc)
+	}
+
+	@Test("non-zero padding is rejected")
+	func privateContentRejectsNonZeroPadding() throws {
+		let pmc = Slim.PrivateMessageContent(
+			content: .application(Data([0xAA])),
+			auth: Slim.FramedContentAuthData(
+				signature: .signature(Slim.Signature(Data([0x11]))),
+				confirmationTag: nil))
+		let unpadded = try pmc.encode(paddingLength: 0)
+		#expect(throws: MLS.FramingError.paddingNotZero) {
+			_ = try Slim.PrivateMessageContent.decode(
+				unpadded + Data([0x00, 0x01, 0x00]), contentType: .application)
+		}
+	}
+
+	@Test("authenticated content with a non-slim-framing wire format is rejected")
+	func authenticatedContentRejectsNonSlimWireFormat() throws {
+		let fc = Slim.FramedContent(
+			groupID: Data([0xAA]), epoch: 1, sender: .external(0),
+			authenticatedData: Data(), content: .application(Data([0xBB])))
+		let auth = Slim.FramedContentAuthData(
+			signature: .signatureRef(Slim.SignatureRef(Data([0x11]))),
+			confirmationTag: nil)
+		let badFormats: [MLS.WireFormat] = [
+			.publicMessage, .privateMessage, .welcome, .groupInfo, .keyPackage,
+			Slim.Draft01.WireFormat.welcome, Slim.Draft01.WireFormat.keyPackage,
+			Slim.Draft01.WireFormat.groupInfo, MLS.WireFormat(id: 0xFFFF),
+		]
+		for wf in badFormats {
+			let ac = Slim.AuthenticatedContent(
+				wireFormat: wf, content: fc, auth: auth)
+			#expect(throws: MLS.WireError.unknownWireFormat(wf)) {
+				_ = try ac.mlsEncoded()
+			}
+			var writer = MLS.Writer()
+			try writer.encode(wf)
+			try writer.encode(fc)
+			try auth.encode(contentType: .application, in: .clear, to: &writer)
+			#expect(throws: MLS.WireError.unknownWireFormat(wf)) {
+				_ = try Slim.AuthenticatedContent(mlsEncoded: writer.data)
+			}
+		}
+	}
+
+	@Test("authenticated content is wire format, framed content, then auth data")
+	func authenticatedContentKnownAnswer() throws {
+		let fc = Slim.FramedContent(
+			groupID: Data([0xAA]), epoch: 1, sender: .external(0),
+			authenticatedData: Data(), content: .application(Data([0xBB])))
+		let auth = Slim.FramedContentAuthData(
+			signature: .signatureRef(Slim.SignatureRef(Data([0x11, 0x22]))),
+			confirmationTag: nil)
+		let ac = Slim.AuthenticatedContent(
+			wireFormat: Slim.Draft01.WireFormat.publicMessage,
+			content: fc, auth: auth)
+		let expected = Data([
+			0x00, 0x0A,  // mls_slim_public_message
+			0x01, 0xAA, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
+			0x02, 0x00, 0x00, 0x00, 0x00, 0x00,  // sender external(0), empty aad
+			0x01, 0x01, 0xBB,  // application([0xBB])
+			0x01, 0x02, 0x02, 0x11, 0x22,  // auth: present, signature_ref
+		])
+		#expect(try ac.mlsEncoded() == expected)
+		#expect(try Slim.AuthenticatedContent(mlsEncoded: expected) == ac)
+	}
 
 	@Test(
-		"SlimFramedContent round-trips for application, proposal and commit",
-		.disabled("pending implementation"))
-	func framedContentRoundTripsEachContentType() throws {}
+		"slim public framing requires a signature_ref and slim private framing an inline signature"
+	)
+	func authenticatedContentEnvelopeFollowsWireFormat() throws {
+		let fc = Slim.FramedContent(
+			groupID: Data([0xAA]), epoch: 1,
+			sender: .member(MLS.LeafIndex(value: 0)),
+			authenticatedData: Data(), content: .application(Data([0xBB])))
+		let refAuth = Slim.FramedContentAuthData(
+			signature: .signatureRef(Slim.SignatureRef(Data([0x11, 0x22]))),
+			confirmationTag: nil)
+		let sigAuth = Slim.FramedContentAuthData(
+			signature: .signature(Slim.Signature(Data([0x33, 0x44]))),
+			confirmationTag: nil)
 
-	@Test("an unknown content type is rejected", .disabled("pending implementation"))
-	func unknownContentTypeRejected() throws {}
+		let pubOK = Slim.AuthenticatedContent(
+			wireFormat: Slim.Draft01.WireFormat.publicMessage,
+			content: fc, auth: refAuth)
+		let pubBytes = try pubOK.mlsEncoded()
+		#expect(try Slim.AuthenticatedContent(mlsEncoded: pubBytes) == pubOK)
 
-	@Test(
-		"a member public message is content, auth data, then membership tag",
-		.disabled("pending implementation"))
-	func publicMessageKnownAnswer() throws {}
+		let privOK = Slim.AuthenticatedContent(
+			wireFormat: Slim.Draft01.WireFormat.privateMessage,
+			content: fc, auth: sigAuth)
+		let privBytes = try privOK.mlsEncoded()
+		#expect(try Slim.AuthenticatedContent(mlsEncoded: privBytes) == privOK)
 
-	@Test(
-		"a public message carries a membership tag exactly for member senders",
-		.disabled("pending implementation"))
-	func publicMessageMembershipTagFollowsSender() throws {}
+		let pubBad = Slim.AuthenticatedContent(
+			wireFormat: Slim.Draft01.WireFormat.publicMessage,
+			content: fc, auth: sigAuth)
+		#expect(throws: Slim.WireRuleError.wrongSignatureType(required: .signatureRef)) {
+			_ = try pubBad.mlsEncoded()
+		}
+		var rawPubBad = MLS.Writer()
+		try rawPubBad.encode(Slim.Draft01.WireFormat.publicMessage)
+		try rawPubBad.encode(fc)
+		try sigAuth.encode(contentType: .application, in: .encrypted, to: &rawPubBad)
+		#expect(throws: Slim.WireRuleError.wrongSignatureType(required: .signatureRef)) {
+			_ = try Slim.AuthenticatedContent(mlsEncoded: rawPubBad.data)
+		}
 
-	@Test(
-		"private message content round-trips with padding",
-		.disabled("pending implementation"))
-	func privateContentPaddingRoundTrips() throws {}
-
-	@Test(
-		"private content is the body, then auth data, then zero padding",
-		.disabled("pending implementation"))
-	func privateContentKnownAnswer() throws {}
-
-	@Test("non-zero padding is rejected", .disabled("pending implementation"))
-	func privateContentRejectsNonZeroPadding() throws {}
-
-	@Test(
-		"authenticated content with a non-slim-framing wire format is rejected",
-		.disabled("pending implementation"))
-	func authenticatedContentRejectsNonSlimWireFormat() throws {}
-
-	@Test(
-		"authenticated content is wire format, framed content, then auth data",
-		.disabled("pending implementation"))
-	func authenticatedContentKnownAnswer() throws {}
-
-	@Test(
-		"slim public framing requires a signature_ref and slim private framing an inline signature",
-		.disabled("pending implementation"))
-	func authenticatedContentEnvelopeFollowsWireFormat() throws {}
+		let privBad = Slim.AuthenticatedContent(
+			wireFormat: Slim.Draft01.WireFormat.privateMessage,
+			content: fc, auth: refAuth)
+		#expect(throws: Slim.WireRuleError.wrongSignatureType(required: .signature)) {
+			_ = try privBad.mlsEncoded()
+		}
+		var rawPrivBad = MLS.Writer()
+		try rawPrivBad.encode(Slim.Draft01.WireFormat.privateMessage)
+		try rawPrivBad.encode(fc)
+		try refAuth.encode(contentType: .application, in: .clear, to: &rawPrivBad)
+		#expect(throws: Slim.WireRuleError.wrongSignatureType(required: .signature)) {
+			_ = try Slim.AuthenticatedContent(mlsEncoded: rawPrivBad.data)
+		}
+	}
 
 	@Test(
 		"the TBS includes the group context only for senders that bind it",
