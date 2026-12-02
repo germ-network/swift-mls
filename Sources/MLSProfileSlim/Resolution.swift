@@ -3,6 +3,7 @@ import MLSCodec
 import MLSCrypto
 import MLSExtensions
 import MLSGroupEngine
+import MLSTreeMath
 import MLSVocabulary
 
 extension MLS.Slim {
@@ -57,12 +58,31 @@ extension MLS.Slim {
 			using provider: any MLS.CipherSuiteProvider,
 			authentication: LeafAuthentication = .standard
 		) throws {
-			fatalError("unimplemented")
+			var references = ReferenceCollector(resolver: resolver, provider: provider)
+			let found = references.fields(of: leaf)
+			let fields = try references.finish(found)
+			self.init(leafNode: leaf, fields: fields, authentication: authentication)
+		}
+
+		fileprivate init(
+			leafNode: LeafNode, fields: ReferenceCollector.LeafFields,
+			authentication: LeafAuthentication
+		) {
+			self.leafNode = leafNode
+			signatureKey = fields.signatureKey
+			credential = fields.credential
+			signature = fields.signature
+			encryptionKey = fields.encryptionKey
+			self.authentication = authentication
 		}
 
 		/// The fields RFC 9420 §7.3 policy and the engine's roster read.
 		package var view: MLS.GroupEngine.LeafView<HPKEPublicKeyRef> {
-			fatalError("unimplemented")
+			MLS.GroupEngine.LeafView(
+				encryptionKey: leafNode.encryptionKeyRef,
+				signatureKey: signatureKey,
+				credential: credential, capabilities: leafNode.capabilities,
+				source: leafNode.source, extensions: leafNode.extensions)
 		}
 	}
 
@@ -90,7 +110,15 @@ extension MLS.Slim {
 			resolving keyPackage: KeyPackage, from resolver: LargeObjectResolver,
 			using provider: any MLS.CipherSuiteProvider
 		) throws {
-			fatalError("unimplemented")
+			var references = ReferenceCollector(resolver: resolver, provider: provider)
+			let leafFields = references.fields(of: keyPackage.leafNode)
+			let initKey = references.optional(keyPackage.outerKeyPackage.initKeyRef)
+			let fields = try references.finish(leafFields)
+			self.keyPackage = keyPackage
+			leaf = ResolvedLeafNode(
+				leafNode: keyPackage.leafNode, fields: fields,
+				authentication: .standard)
+			self.initKey = initKey
 		}
 	}
 
@@ -118,7 +146,25 @@ extension MLS.Slim {
 			using provider: any MLS.CipherSuiteProvider,
 			authentication: LeafAuthentication = .standard
 		) throws {
-			fatalError("unimplemented")
+			switch proposal {
+			case .add(let keyPackage):
+				self = .add(
+					try ResolvedKeyPackage(
+						resolving: keyPackage, from: resolver,
+						using: provider))
+			case .update(let leaf):
+				self = .update(
+					try ResolvedLeafNode(
+						resolving: leaf, from: resolver, using: provider,
+						authentication: authentication))
+			case .remove(let index): self = .remove(index)
+			case .preSharedKey(let id): self = .preSharedKey(id)
+			case .reInit(let reInit): self = .reInit(reInit)
+			case .externalInit(let externalInit): self = .externalInit(externalInit)
+			case .groupContextExtensions(let extensions):
+				self = .groupContextExtensions(extensions)
+			case .appDataUpdate(let update): self = .appDataUpdate(update)
+			}
 		}
 
 		/// Classifies a custom proposal of `type` with `classifier`, then
@@ -133,7 +179,25 @@ extension MLS.Slim {
 			classifier: CustomProposalClassifier,
 			authentication: LeafAuthentication = .standard
 		) throws {
-			fatalError("unimplemented")
+			guard !MLS.defaultProposalTypes.contains(type) else {
+				throw MLS.GroupError.customProposalUsesDefaultType(type)
+			}
+			switch try classifier.classify(type, body) {
+			case .add(let keyPackage):
+				self = .customAdd(
+					type,
+					try ResolvedKeyPackage(
+						resolving: keyPackage, from: resolver,
+						using: provider))
+			case .update(let leaf):
+				self = .customUpdate(
+					type,
+					try ResolvedLeafNode(
+						resolving: leaf, from: resolver, using: provider,
+						authentication: authentication))
+			case nil:
+				self = .custom(type, body: body)
+			}
 		}
 	}
 
@@ -184,5 +248,69 @@ extension MLS.Slim {
 
 		/// Leaves every custom type opaque.
 		package static let opaque = CustomProposalClassifier { _, _ in nil }
+	}
+}
+
+/// Looks up a structure's references, remembering what is missing so one
+/// pass reports every missing reference, and what is invalid so it outranks
+/// them: a reference no object can match is not worth fetching for.
+private struct ReferenceCollector {
+	struct LeafFields {
+		var signatureKey: MLS.SignaturePublicKey
+		var credential: MLS.Credential
+		var signature: MLS.Slim.Signature
+		var encryptionKey: MLS.HpkePublicKey?
+	}
+
+	let resolver: MLS.Slim.LargeObjectResolver
+	let provider: any MLS.CipherSuiteProvider
+	private var missing: Set<MLS.Slim.ReferenceID> = []
+	private var invalid: MLS.Slim.InvalidReference?
+
+	init(resolver: MLS.Slim.LargeObjectResolver, provider: any MLS.CipherSuiteProvider) {
+		self.resolver = resolver
+		self.provider = provider
+	}
+
+	mutating func required<Object>(_ ref: MLS.Slim.Ref<Object>) -> Object? {
+		switch resolver.resolve(ref, using: provider) {
+		case .resolved(let object): return object
+		case .unresolved: missing.insert(MLS.Slim.ReferenceID(ref))
+		case .invalid(let error): invalid = invalid ?? error
+		}
+		return nil
+	}
+
+	/// A reference whose object is not needed yet: unresolved is nil, but a
+	/// wrong-length reference is still invalid.
+	mutating func optional<Object>(_ ref: MLS.Slim.Ref<Object>) -> Object? {
+		switch resolver.resolve(ref, using: provider) {
+		case .resolved(let object): return object
+		case .unresolved: break
+		case .invalid(let error): invalid = invalid ?? error
+		}
+		return nil
+	}
+
+	mutating func fields(of leaf: MLS.Slim.LeafNode) -> LeafFields? {
+		let signatureKey = required(leaf.signatureKeyRef)
+		let credential = required(leaf.credentialRef)
+		let signature = required(leaf.signatureRef)
+		let encryptionKey = optional(leaf.encryptionKeyRef)
+		guard let signatureKey, let credential, let signature else { return nil }
+		return LeafFields(
+			signatureKey: signatureKey, credential: credential, signature: signature,
+			encryptionKey: encryptionKey)
+	}
+
+	/// `value` when every lookup resolved or was optional; else the invalid
+	/// reference, then the missing ones.
+	func finish<Value>(_ value: Value?) throws -> Value {
+		if let invalid { throw invalid }
+		if !missing.isEmpty { throw MLS.Slim.UnresolvedReferences(missing: missing) }
+		guard let value else {
+			preconditionFailure("a required lookup recorded no failure")
+		}
+		return value
 	}
 }
