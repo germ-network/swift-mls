@@ -7,6 +7,7 @@ import MLSFraming
 import MLSProfileSlim
 import MLSTreeMath
 import MLSVocabulary
+import Testing
 
 /// Real keys, signed leaves and hand-built KeyPackage batches. The batch
 /// builder assembles batches without `KeyPackage.makeBatch`, so the
@@ -279,5 +280,36 @@ extension MLS.Slim.LeafNode {
 			tbs: toBeSigned(placement: .keyPackage),
 			signatureRef: signatureRef ?? self.signatureRef,
 			proof: proof ?? self.proof)
+	}
+}
+
+/// A mutex around a value, so a `@Sendable` closure can record into it.
+final class Locked<Value: Sendable>: @unchecked Sendable {
+	private let lock = NSLock()
+	private var value: Value
+
+	init(_ value: Value) { self.value = value }
+
+	func withLock<Result>(_ body: (inout Value) -> Result) -> Result {
+		lock.lock()
+		defer { lock.unlock() }
+		return body(&value)
+	}
+}
+
+/// `#expect(throws:)` needs an `Equatable` error, which `MLS.CryptoError` is not.
+func expectSignatureFailure(
+	sourceLocation: SourceLocation = #_sourceLocation, _ body: () throws -> Void
+) {
+	do {
+		try body()
+		Issue.record(
+			"expected signatureVerificationFailed, nothing thrown",
+			sourceLocation: sourceLocation)
+	} catch MLS.CryptoError.signatureVerificationFailed {
+	} catch {
+		Issue.record(
+			"expected signatureVerificationFailed, got \(error)",
+			sourceLocation: sourceLocation)
 	}
 }

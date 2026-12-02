@@ -35,7 +35,12 @@ extension MLS.Slim.ResolvedLeafNode {
 		at placement: MLS.Slim.LeafNode.Placement,
 		using provider: any MLS.CipherSuiteProvider
 	) throws {
-		fatalError("unimplemented")
+		if case .keyPackage = leafNode.source { throw MLS.GroupError.wrongLeafNodeSource }
+		let valid = try MLS.verifyWithLabel(
+			provider, publicKey: signatureKey, label: "LeafNodeTBS",
+			content: try leafNode.toBeSigned(placement: placement).mlsEncoded(),
+			signature: signature.data)
+		guard valid else { throw MLS.CryptoError.signatureVerificationFailed }
 	}
 
 	/// -01 §5.1's check of a leaf placed at `leafIndex` of `groupID`: an
@@ -49,7 +54,14 @@ extension MLS.Slim.ResolvedLeafNode {
 		inGroup groupID: Data, at leafIndex: MLS.LeafIndex,
 		using provider: any MLS.CipherSuiteProvider
 	) throws {
-		fatalError("unimplemented")
+		switch leafNode.source {
+		case .keyPackage:
+			try verifyBatchSignature(
+				version: .mls10, cipherSuite: provider.cipherSuite, using: provider)
+		case .update, .commit:
+			try authentication.verify(
+				self, .inGroup(groupID: groupID, leafIndex: leafIndex), provider)
+		}
 	}
 
 	/// The batch signature over the Merkle root this leaf's proof
@@ -61,7 +73,28 @@ extension MLS.Slim.ResolvedLeafNode {
 		version: MLS.ProtocolVersion, cipherSuite: MLS.CipherSuite,
 		using provider: any MLS.CipherSuiteProvider
 	) throws {
-		fatalError("unimplemented")
+		guard case .keyPackage = leafNode.source, let proof = leafNode.proof else {
+			throw MLS.GroupError.wrongLeafNodeSource
+		}
+		let root: Data
+		do {
+			root = try MLS.Slim.KeyPackageMerkle.reconstructedRoot(
+				from: proof,
+				leafHash: leafNode.toBeSigned(placement: .keyPackage)
+					.merkleLeafHash(using: provider),
+				using: provider)
+		} catch is MLS.Slim.KeyPackageMerkleError {
+			throw MLS.Slim.KeyPackageError.invalidMerkleProof
+		}
+		let batch = MLS.Slim.KeyPackageBatchTBS(
+			version: version, cipherSuite: cipherSuite,
+			signatureKeyRef: leafNode.signatureKeyRef, treeSize: proof.treeSize,
+			merkleRoot: root)
+		let valid = try MLS.verifyWithLabel(
+			provider, publicKey: signatureKey,
+			label: MLS.Slim.Draft01.SignatureLabel.keyPackageBatch,
+			content: try batch.mlsEncoded(), signature: signature.data)
+		guard valid else { throw MLS.CryptoError.signatureVerificationFailed }
 	}
 }
 
