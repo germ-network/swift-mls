@@ -68,7 +68,7 @@ struct KeyPackageTests {
 		#expect(throws: duplicate) { try outer.mlsEncoded() }
 		var bytes = try Self.outer().mlsEncoded()
 		let entry = bytes.suffix(4)
-		bytes.replaceSubrange((bytes.count - 5)..., with: [8] + entry + entry)
+		bytes.replaceSubrange((bytes.count - 5)..., with: Data([8]) + entry + entry)
 		#expect(throws: duplicate) { try Slim.OuterKeyPackage(mlsEncoded: bytes) }
 	}
 

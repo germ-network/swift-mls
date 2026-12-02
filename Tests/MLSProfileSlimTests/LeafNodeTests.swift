@@ -164,9 +164,11 @@ struct LeafNodeTests {
 		let listStart = Self.sourceOffset + 1
 		let entry = Data(hex: "f00102aabb")
 		#expect(bytes[listStart] == UInt8(entry.count))
-		let doubled =
-			bytes[..<listStart] + [UInt8(2 * entry.count)] + entry + entry
-			+ bytes[(listStart + 1 + entry.count)...]
+		var doubled = Data(bytes[..<listStart])
+		doubled.append(UInt8(2 * entry.count))
+		doubled.append(entry)
+		doubled.append(entry)
+		doubled.append(bytes[(listStart + 1 + entry.count)...])
 		#expect(throws: duplicate) { try Slim.LeafNode(mlsEncoded: doubled) }
 	}
 
