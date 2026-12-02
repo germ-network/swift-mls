@@ -17,6 +17,10 @@ extension MLS.RFC9420.Group {
 	typealias ChainArchive = MLS.GroupEngine.ChainArchive
 	typealias SkippedKeyArchive = MLS.GroupEngine.SkippedKeyArchive
 	typealias RetentionArchive = MLS.GroupEngine.RetentionArchive
+	typealias CoreArchive = MLS.GroupEngine.CoreArchive
+	typealias MembershipArchive = MLS.GroupEngine.MembershipArchive
+	typealias FormatProbe = MLS.GroupEngine.FormatProbe
+	typealias SnapshotConfig = MLS.GroupEngine.SnapshotConfig
 }
 
 extension MLS.RFC9420.Group {
@@ -52,91 +56,6 @@ extension MLS.RFC9420.Group {
 			case format = 0
 			case core = 1
 			case memberships = 2
-		}
-	}
-
-	/// The client-agnostic half of the schema (D18 / `GroupCore`): every field
-	/// identical across a group's local memberships. Coding keys are its own,
-	/// independent of `SnapshotFormat1`'s flat numbering.
-	struct CoreArchive: Codable, Sendable, Equatable {
-		var groupContext: Data
-		var ratchetTree: Data
-		var interimTranscriptHash: Data
-		var epochSecrets: EpochSecretsArchive
-		var resumptionPsks: MLS.RFC9420.IntegerKeyedMap<SecretField<SecretBytes>>
-		var messageSecrets: MLS.RFC9420.IntegerKeyedMap<MessageSecretStoreArchive>
-		var retention: RetentionArchive
-		/// spec/snapshot.md §4.5 defines no config keys for format 1, and format 2
-		/// carries none either, so this is always absent. Modeled as an optional
-		/// purely so a *present* config section is decoded (and then rejected at
-		/// restore) rather than silently ignored.
-		var config: SnapshotConfig?
-		/// draft-ietf-mls-extensions-08 §4.4 Exporter Tree (`spec/snapshot.md`
-		/// §4.6): the current epoch's *consuming* tree persisted as its surviving
-		/// node-secret frontier — never the `application_export_secret` root, so a
-		/// component consumed before archiving stays unrecoverable (RFC 9420 §9.2
-		/// forward secrecy). Reuses `SecretTreeStateArchive`; its `leafCount` is
-		/// always 2^16. Absent only in a migration source predating the exporter
-		/// tree (see restore) — then the group has none and `safeExportSecret`
-		/// throws until it advances an epoch (FS-safe: nothing re-derivable).
-		var exporterTree: SecretTreeStateArchive?
-
-		enum CodingKeys: Int, CodingKey, ArchiveIntegerCodingKey {
-			case groupContext = 0
-			case ratchetTree = 1
-			case interimTranscriptHash = 2
-			case epochSecrets = 3
-			case resumptionPsks = 4
-			case messageSecrets = 5
-			case retention = 6
-			case config = 7
-			case exporterTree = 8
-		}
-	}
-
-	/// One local membership's per-client state (D18 / `Membership`): its HPKE
-	/// secret keys along its own direct path, and its pending self-Update. The
-	/// leaf index is the map key in `Snapshot.memberships`, so it is not repeated
-	/// here.
-	///
-	/// `pendingUpdate` is the set of proposed new leaf key pairs directly (a set —
-	/// the committer, not the proposer, picks which lands), keyed by dense index
-	/// `0..<count`. The epoch and own-leaf node the live tuple also carries are
-	/// NOT stored: both are derivable at restore — the epoch is the current epoch
-	/// (a pending Update is cleared on every advance, so it is only ever valid for
-	/// `group_context.epoch`), and the node is `2 · leaf`. Absent when none is
-	/// outstanding; never empty when present.
-	struct MembershipArchive: Codable, Sendable, Equatable {
-		var treeSecretKeys: MLS.RFC9420.IntegerKeyedMap<SecretField<SecretBytes>>
-		var pendingUpdate: MLS.RFC9420.IntegerKeyedMap<PendingUpdateEntryArchive>?
-		/// This membership's own send ratchets for the current epoch
-		/// (spec/snapshot.md §4.1.2 `own_send`). Absent when the membership
-		/// has not sent this epoch (restore re-seeds lazily from the secret tree);
-		/// present ⟹ both ratchets seeded. Like `pendingUpdate`, its epoch is not
-		/// stored — it is the group's current epoch by construction.
-		var ownSend: OwnSendArchive?
-
-		enum CodingKeys: Int, CodingKey, ArchiveIntegerCodingKey {
-			case treeSecretKeys = 0
-			case pendingUpdate = 1
-			case ownSend = 2
-		}
-	}
-
-	/// Reads just the `format` field so `restore(from archive:)` can dispatch to
-	/// the matching decode without first committing to a struct shape. `format`
-	/// is key 0, so under spec/snapshot.md §3's strictly-increasing-keys rule it
-	/// is always the FIRST entry of the top-level map: the §5 dispatch is "read
-	/// the first entry, select the schema, then decode the whole item strictly
-	/// under it." This probe is the "read the first entry" step. When §8's
-	/// hostile-decode strictness lands (which makes any unknown map key an
-	/// error), this becomes a below-struct peek of that first entry rather than a
-	/// struct decode — no exemption from the strictness, because it never decodes
-	/// the rest of the map.
-	struct FormatProbe: Decodable {
-		var format: UInt64
-		enum CodingKeys: Int, CodingKey, ArchiveIntegerCodingKey {
-			case format = 0
 		}
 	}
 
@@ -213,10 +132,6 @@ extension MLS.RFC9420.Group {
 			case application = 1
 		}
 	}
-
-	/// Empty by design (spec/snapshot.md §4.5). Its only job is to make a
-	/// *present* config section decodable so restore can reject it.
-	struct SnapshotConfig: Codable, Sendable, Equatable {}
 }
 
 // MARK: - Encode

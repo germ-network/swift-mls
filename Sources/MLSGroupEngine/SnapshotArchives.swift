@@ -3,6 +3,7 @@ import MLSCodec
 import MLSExtensions
 import MLSKeySchedule
 import MLSSecretTree
+import MLSTreeKEM
 import MLSVocabulary
 import SecretBytes
 
@@ -732,5 +733,164 @@ extension MLS.GroupEngine {
 				"message_secrets missing current epoch \(context.epoch)")
 		}
 		return stores
+	}
+}
+
+// MARK: - Core and membership sections
+
+extension MLS.GroupEngine {
+	/// The member-agnostic section of a group snapshot (spec/snapshot.md
+	/// §4.1.1): every field identical across a group's local memberships.
+	/// `ratchetTree` holds the profile's TLS tree encoding; everything else
+	/// is profile-independent.
+	package struct CoreArchive: Codable, Sendable, Equatable {
+		package var groupContext: Data
+		package var ratchetTree: Data
+		package var interimTranscriptHash: Data
+		package var epochSecrets: EpochSecretsArchive
+		package var resumptionPsks: IntegerKeyedMap<SecretField<SecretBytes>>
+		package var messageSecrets: IntegerKeyedMap<MessageSecretStoreArchive>
+		package var retention: RetentionArchive
+		/// spec/snapshot.md §4.5 defines no config keys, so this is always
+		/// absent. It is optional only so a *present* config section is decoded
+		/// and then rejected at restore rather than silently ignored.
+		package var config: SnapshotConfig?
+		/// draft-ietf-mls-extensions-08 §4.4 Exporter Tree (spec/snapshot.md
+		/// §4.6): the current epoch's consuming tree as its surviving
+		/// node-secret frontier, never the `application_export_secret` root, so
+		/// a component consumed before archiving stays unrecoverable (RFC 9420
+		/// §9.2 forward secrecy). Its `leafCount` is always 2^16. Absent only in
+		/// a migration source predating the exporter tree; then the group has
+		/// none until it advances an epoch.
+		package var exporterTree: SecretTreeStateArchive?
+
+		enum CodingKeys: Int, CodingKey, ArchiveIntegerCodingKey {
+			case groupContext = 0
+			case ratchetTree = 1
+			case interimTranscriptHash = 2
+			case epochSecrets = 3
+			case resumptionPsks = 4
+			case messageSecrets = 5
+			case retention = 6
+			case config = 7
+			case exporterTree = 8
+		}
+
+		package init(
+			groupContext: Data, ratchetTree: Data, interimTranscriptHash: Data,
+			epochSecrets: EpochSecretsArchive,
+			resumptionPsks: IntegerKeyedMap<SecretField<SecretBytes>>,
+			messageSecrets: IntegerKeyedMap<MessageSecretStoreArchive>,
+			retention: RetentionArchive, config: SnapshotConfig?,
+			exporterTree: SecretTreeStateArchive?
+		) {
+			self.groupContext = groupContext
+			self.ratchetTree = ratchetTree
+			self.interimTranscriptHash = interimTranscriptHash
+			self.epochSecrets = epochSecrets
+			self.resumptionPsks = resumptionPsks
+			self.messageSecrets = messageSecrets
+			self.retention = retention
+			self.config = config
+			self.exporterTree = exporterTree
+		}
+	}
+
+	/// One local membership's section (spec/snapshot.md §4.1.2): its HPKE
+	/// secret keys along its own direct path, its pending self-Update and its
+	/// own send ratchets. The leaf index is held by the enclosing snapshot.
+	///
+	/// `pendingUpdate` is the set of proposed new leaf key pairs (the
+	/// committer, not the proposer, picks which lands), keyed by dense index
+	/// `0..<count`. Its epoch and own-leaf node are not stored: a pending
+	/// Update is cleared on every advance, so its epoch is the current one,
+	/// and its node is `2 · leaf`. Absent when none is outstanding; never
+	/// empty when present.
+	package struct MembershipArchive: Codable, Sendable, Equatable {
+		package var treeSecretKeys: IntegerKeyedMap<SecretField<SecretBytes>>
+		package var pendingUpdate: IntegerKeyedMap<PendingUpdateEntryArchive>?
+		/// The membership's own send ratchets for the current epoch
+		/// (spec/snapshot.md §4.1.2 `own_send`). Absent when it has not sent
+		/// this epoch (restore re-seeds lazily from the secret tree); present
+		/// implies both ratchets seeded.
+		package var ownSend: OwnSendArchive?
+
+		enum CodingKeys: Int, CodingKey, ArchiveIntegerCodingKey {
+			case treeSecretKeys = 0
+			case pendingUpdate = 1
+			case ownSend = 2
+		}
+
+		package init(
+			treeSecretKeys: IntegerKeyedMap<SecretField<SecretBytes>>,
+			pendingUpdate: IntegerKeyedMap<PendingUpdateEntryArchive>?,
+			ownSend: OwnSendArchive?
+		) {
+			self.treeSecretKeys = treeSecretKeys
+			self.pendingUpdate = pendingUpdate
+			self.ownSend = ownSend
+		}
+	}
+
+	/// Reads only the top-level `format` (key 0), so restore can dispatch
+	/// before committing to a schema (spec/snapshot.md §5). Under §3's
+	/// strictly-increasing-keys rule it is always the first map entry.
+	package struct FormatProbe: Decodable {
+		package var format: UInt64
+
+		enum CodingKeys: Int, CodingKey, ArchiveIntegerCodingKey {
+			case format = 0
+		}
+	}
+
+	/// Empty by design (spec/snapshot.md §4.5). It only makes a present
+	/// config section decodable so restore can reject it.
+	package struct SnapshotConfig: Codable, Sendable, Equatable {
+		package init() {}
+	}
+}
+
+extension MLS.GroupEngine.CoreArchive {
+	/// The core section of `core`, with `ratchetTree` already in the
+	/// profile's TLS tree encoding. Only retention-window epochs are kept.
+	/// Throws ``MLS/GroupError/exporterTreeUnavailable`` when the current
+	/// epoch has no Exporter Tree.
+	package init<P>(_ core: MLS.GroupEngine.Core<P>, ratchetTree: Data) throws {
+		fatalError("unimplemented")
+	}
+
+	/// Validates this section (spec/snapshot.md §4.1.1, §4.3) and builds the
+	/// engine state. `tree` decodes `ratchetTree` into the profile's tree and
+	/// resolves its member roster; it runs after the epoch secrets and before
+	/// the retained epochs, the format-2 restore order. `provider` backs only
+	/// the length checks and the suite match, never a cryptographic operation.
+	package func restoredCore<P>(
+		using provider: any MLS.CipherSuiteProvider,
+		tree: (Data) throws -> (
+			tree: MLS.TreeKEM.RatchetTree<P.Slot>,
+			memberViews: [MLS.LeafIndex: MLS.GroupEngine.LeafView<P.Slot>]
+		)
+	) throws -> MLS.GroupEngine.Core<P> {
+		fatalError("unimplemented")
+	}
+}
+
+extension MLS.GroupEngine.MembershipArchive {
+	/// The section of `membership` for `currentEpoch`; its own send ratchets
+	/// are omitted when unseeded or tagged for another epoch.
+	package init(_ membership: MLS.Membership, currentEpoch: UInt64) {
+		fatalError("unimplemented")
+	}
+
+	/// Validates this section against `tree` (spec/snapshot.md §4.1.2): the
+	/// leaf at `leafKey` is a non-blank member, every secret key lies on its
+	/// direct path at a non-blank node, and every length matches `provider`.
+	/// `leafKey` is wider than a leaf index so a key at or above 2^32 is
+	/// rejected rather than narrowed.
+	package func restoredMembership<Slot>(
+		leafKey: UInt64, tree: MLS.TreeKEM.RatchetTree<Slot>, currentEpoch: UInt64,
+		using provider: any MLS.CipherSuiteProvider
+	) throws -> MLS.Membership {
+		fatalError("unimplemented")
 	}
 }
