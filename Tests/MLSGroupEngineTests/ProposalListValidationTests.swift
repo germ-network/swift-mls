@@ -41,10 +41,12 @@ import Testing
 		leaf: MLS.LeafIndex, old: MLS.GroupEngine.LeafView<TagSlot>,
 		new: MLS.GroupEngine.LeafView<TagSlot>
 	)] {
-		try Projection.validateProposalList(
+		let resolvedTree = try tree ?? four()
+		return try Projection.validateProposalList(
 			proposals.map { (proposal: $0.0, sender: $0.1) },
 			committer: index(committer),
-			tree: try tree ?? four(), groupContext: group(),
+			tree: resolvedTree, memberViews: try syntheticMembers(of: resolvedTree),
+			groupContext: group(),
 			groupRequirements: requirements, currentTime: currentTime,
 			provider: provider)
 	}
@@ -70,7 +72,7 @@ import Testing
 				"c", credential: .other(type: x509, data: Data()),
 				credentials: [MLS.CredentialType(.basic), x509]),
 		])
-		let roster = try Projection.memberRoster(of: tree)
+		let roster = Projection.memberRoster(of: try syntheticMembers(of: tree))
 		#expect(Set(roster.byLeaf.keys) == [index(0), index(2)])
 		#expect(roster.credentialTypes == [MLS.CredentialType(.basic), x509])
 		#expect(roster.byLeaf[index(2)]?.credentials == [MLS.CredentialType(.basic), x509])

@@ -243,4 +243,36 @@ struct UpdatePathTests {
 				groupContext: groupContext, provider)
 		}
 	}
+
+	/// Property: `CommitPathStage.nodePublicKeys` exposes the HPKE public key
+	/// for each unfiltered direct-path node in leaf-to-root order.
+	@Test("CommitPathStage exposes nodePublicKeys matching the derived node key pairs")
+	func commitPathStageExposesNodePublicKeys() throws {
+		let provider = try #require(
+			Self.provider.cipherSuiteProvider(for: .curve25519Aes128))
+		var nodes: [MLS.TreeKEM.TreeNode<MLS.HpkePublicKey>?] = []
+		for i in 0..<4 {
+			let (_, publicKey) = try provider.hpkeGenerateKeyPair()
+			nodes.append(
+				.leaf(
+					.init(
+						encryptionKey: publicKey, parentHash: nil,
+						encoded: Data([UInt8(i)]))))
+			if i < 3 { nodes.append(nil) }
+		}
+		var tree = try MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>(nodes: nodes)
+		let sender = MLS.LeafIndex(value: 0)
+		let firstPathSecret = try SecretBytes(
+			bytes: provider.randomBytes(provider.hashSize))
+		let stage = try tree.beginCommitPath(
+			sender: sender, firstPathSecret: firstPathSecret, provider)
+
+		#expect(stage.nodePublicKeys.count == 2)
+		#expect(stage.nodePublicKeys.count == stage.nodeSecretKeys.count)
+		#expect(tree.parent(at: 1)?.encryptionKey == stage.nodePublicKeys[0])
+		#expect(tree.parent(at: 3)?.encryptionKey == stage.nodePublicKeys[1])
+		let derived0 = try MLS.TreeKEM.nodeKeyPair(
+			provider, pathSecret: try #require(stage.pathSecret(atNode: 1)))
+		#expect(derived0.publicKey == stage.nodePublicKeys[0])
+	}
 }

@@ -55,6 +55,7 @@ import Testing
 			membershipKey: try makeSecret(0x04))
 		return MLS.GroupEngine.Core(
 			context: groupContext(epoch: epoch), tree: resolvedTree,
+			memberViews: try syntheticMembers(of: resolvedTree),
 			interimTranscriptHash: Data(), epoch: epochSecrets,
 			resumptionPsks: resumptionPsks, messageSecrets: messageSecrets)
 	}
@@ -86,7 +87,8 @@ import Testing
 		provider: any MLS.CipherSuiteProvider
 	) throws -> MLS.ConfirmationTag {
 		let applied = try SyntheticProjection.applyProposals(
-			proposals, committer: committer, to: core.tree)
+			proposals, committer: committer, to: core.tree,
+			memberViews: core.memberViews)
 		let commitSecret = try SecretBytes(
 			bytes: Data(repeating: 0, count: provider.hashSize))
 		let confirmedTranscriptHash = try MLS.Framing.confirmedTranscriptHash(
@@ -141,7 +143,7 @@ import Testing
 		#expect(throws: SyntheticError.badLeafSignature) {
 			try SyntheticProjection.validateProposalList(
 				[(.update(leaf), .member(index(1)))], committer: index(0),
-				tree: tree,
+				tree: tree, memberViews: try syntheticMembers(of: tree),
 				groupContext: groupContext(), groupRequirements: nil,
 				currentTime: nil,
 				provider: spy)
@@ -157,7 +159,7 @@ import Testing
 		Self.expectInvalidPublicKey {
 			_ = try SyntheticProjection.validateProposalList(
 				[(.update(leaf), .member(index(1)))], committer: index(0),
-				tree: tree,
+				tree: tree, memberViews: try syntheticMembers(of: tree),
 				groupContext: groupContext(), groupRequirements: nil,
 				currentTime: nil,
 				provider: spy)
@@ -175,7 +177,7 @@ import Testing
 		Self.expectInvalidPublicKey {
 			_ = try SyntheticProjection.validateProposalList(
 				[(.update(leaf), .member(index(1)))], committer: index(0),
-				tree: tree,
+				tree: tree, memberViews: try syntheticMembers(of: tree),
 				groupContext: groupContext(), groupRequirements: nil,
 				currentTime: nil,
 				provider: spy)
@@ -679,10 +681,15 @@ import Testing
 			path: (
 				leaf: pathLeaf,
 				nodes: [
-					MLS.TreeKEM.PathNode(
-						encryptionKey: MLS.HpkePublicKey(
-							Data("fresh-parent".utf8)),
-						encryptedPathSecrets: [])
+					(
+						node: MLS.TreeKEM.PathNode(
+							encryptionKey: TagSlot(
+								Data("fresh-parent".utf8)),
+							encryptedPathSecrets: []),
+						publicKey: Optional(
+							MLS.HpkePublicKey(Data("fresh-parent".utf8))
+						)
+					)
 				]
 			),
 			confirmedTranscriptHashInput: Data("freshness".utf8),
@@ -750,5 +757,146 @@ import Testing
 				provider: spy)
 		}
 		#expect(spy.validatedKeys == [badKey])
+	}
+
+	/// Post-merge signature-key sweep runs against the post-proposal roster:
+	/// removing a member frees its signature key for the committer's path leaf.
+	@Test func pathLeafMayReuseSignatureKeyOfRemovedMember() throws {
+		let provider = SpyKeyProvider()
+		let k0 = try provider.hpkeGenerateKeyPair()
+		let k1 = try provider.hpkeGenerateKeyPair()
+		let k2 = try provider.hpkeGenerateKeyPair()
+		var leaf0 = syntheticLeaf("a", at: 0)
+		leaf0.view.encryptionKey = TagSlot(k0.1.data)
+		var leaf1 = syntheticLeaf("b", at: 1)
+		leaf1.view.encryptionKey = TagSlot(k1.1.data)
+		var leaf2 = syntheticLeaf("c", at: 2)
+		leaf2.view.encryptionKey = TagSlot(k2.1.data)
+		let core = try makeCore(tree: try syntheticTree([leaf0, leaf1, leaf2]))
+		let m0 = makeMembership(0, secretKeys: [0: k0.0])
+		let m2 = makeMembership(2, secretKeys: [4: k2.0])
+
+		let newLeafKey = try provider.hpkeGenerateKeyPair()
+		var capturedLeaf: SyntheticLeaf?
+		var capturedNodes: [MLS.TreeKEM.PathNode<MLS.HpkePublicKey>] = []
+		let transcriptInput = Data("remove-and-reuse".utf8)
+		let constructed = try core.constructedCommit(
+			committer: index(0),
+			proposals: [(.remove(index(1)), .member(index(0)))],
+			pathRandomness: (
+				firstPathSecret: try SecretBytes(bytes: provider.randomBytes(32)),
+				leafKey: newLeafKey.1,
+				leafSecretKey: newLeafKey.0
+			),
+			requiresPath: false,
+			memberships: [m0, m2],
+			migratedUpdateSecrets: [:],
+			psk: { _ in nil },
+			currentTime: nil,
+			provider: provider,
+			keyFor: { _, slot in MLS.HpkePublicKey(slot.tag) },
+			signLeaf: { parentHash, _, _ in
+				var leaf = syntheticLeaf(
+					"a-next", sigKey: "b", at: 0,
+					source: .commit(parentHash: parentHash))
+				leaf.view.encryptionKey = TagSlot(newLeafKey.1.data)
+				return leaf
+			},
+			frame: { path in
+				capturedLeaf = path?.leaf
+				capturedNodes = path?.nodes ?? []
+				return transcriptInput
+			})
+		let pathNodes = capturedNodes.map {
+			(
+				node: MLS.TreeKEM.PathNode(
+					encryptionKey: TagSlot($0.encryptionKey.data),
+					encryptedPathSecrets: $0.encryptedPathSecrets),
+				publicKey: Optional($0.encryptionKey)
+			)
+		}
+		let input = MLS.GroupEngine.CommitInput<SyntheticProjection>(
+			committer: index(0),
+			proposals: [(.remove(index(1)), .member(index(0)))],
+			path: (leaf: try #require(capturedLeaf), nodes: pathNodes),
+			confirmedTranscriptHashInput: transcriptInput,
+			confirmationTag: constructed.confirmationTag)
+
+		let validated = try core.validatedCommit(
+			input, memberships: [m2], psk: { _ in nil }, currentTime: nil,
+			provider: provider)
+		#expect(validated.takeDelta().newContext.epoch == 2)
+	}
+
+	/// Post-merge signature-key sweep runs against the post-proposal roster:
+	/// a same-commit Add whose signature key collides with the path leaf is
+	/// rejected with `duplicateSignatureKey`.
+	@Test func pathLeafCollidingWithSameCommitAddIsRejected() throws {
+		let provider = SpyKeyProvider()
+		let k0 = try provider.hpkeGenerateKeyPair()
+		let k1 = try provider.hpkeGenerateKeyPair()
+		var leaf0 = syntheticLeaf("a", at: 0)
+		leaf0.view.encryptionKey = TagSlot(k0.1.data)
+		var leaf1 = syntheticLeaf("b", at: 1)
+		leaf1.view.encryptionKey = TagSlot(k1.1.data)
+		let core = try makeCore(tree: try syntheticTree([leaf0, leaf1]))
+		let m0 = makeMembership(0, secretKeys: [0: k0.0])
+		let m1 = makeMembership(1, secretKeys: [2: k1.0])
+
+		let addLeaf = syntheticLeaf("c", at: 2)
+		let proposals: [(proposal: SyntheticProposal, sender: MLS.Sender)] = [
+			(.add(syntheticKeyPackage(addLeaf)), .newMemberCommit)
+		]
+		let newLeafKey = try provider.hpkeGenerateKeyPair()
+		var capturedLeaf: SyntheticLeaf?
+		var capturedNodes: [MLS.TreeKEM.PathNode<MLS.HpkePublicKey>] = []
+		let transcriptInput = Data("add-collision".utf8)
+		let constructed = try core.constructedCommit(
+			committer: index(0),
+			proposals: proposals,
+			pathRandomness: (
+				firstPathSecret: try SecretBytes(bytes: provider.randomBytes(32)),
+				leafKey: newLeafKey.1,
+				leafSecretKey: newLeafKey.0
+			),
+			requiresPath: false,
+			memberships: [m0, m1],
+			migratedUpdateSecrets: [:],
+			psk: { _ in nil },
+			currentTime: nil,
+			provider: provider,
+			keyFor: { _, slot in MLS.HpkePublicKey(slot.tag) },
+			signLeaf: { parentHash, _, _ in
+				var leaf = syntheticLeaf(
+					"a-next", sigKey: "c", at: 0,
+					source: .commit(parentHash: parentHash))
+				leaf.view.encryptionKey = TagSlot(newLeafKey.1.data)
+				return leaf
+			},
+			frame: { path in
+				capturedLeaf = path?.leaf
+				capturedNodes = path?.nodes ?? []
+				return transcriptInput
+			})
+		let pathNodes = capturedNodes.map {
+			(
+				node: MLS.TreeKEM.PathNode(
+					encryptionKey: TagSlot($0.encryptionKey.data),
+					encryptedPathSecrets: $0.encryptedPathSecrets),
+				publicKey: Optional($0.encryptionKey)
+			)
+		}
+		let input = MLS.GroupEngine.CommitInput<SyntheticProjection>(
+			committer: index(0),
+			proposals: proposals,
+			path: (leaf: try #require(capturedLeaf), nodes: pathNodes),
+			confirmedTranscriptHashInput: transcriptInput,
+			confirmationTag: constructed.confirmationTag)
+
+		#expect(throws: MLS.GroupError.duplicateSignatureKey(leaf: index(2))) {
+			_ = try core.validatedCommit(
+				input, memberships: [m1], psk: { _ in nil }, currentTime: nil,
+				provider: provider)
+		}
 	}
 }

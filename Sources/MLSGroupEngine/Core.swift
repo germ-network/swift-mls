@@ -14,7 +14,9 @@ extension MLS.GroupEngine {
 	/// bounded by `retention` at all times: changing the policy prunes at once.
 	package struct Core<P: GroupProjection>: Sendable {
 		package var context: MLS.GroupContext
-		package var tree: MLS.TreeKEM.RatchetTree<P.Slot>
+		package private(set) var tree: MLS.TreeKEM.RatchetTree<P.Slot>
+		/// Roster of non-blank leaves, keyed by `tree.nonBlankLeaves()` indices.
+		package private(set) var memberViews: [MLS.LeafIndex: LeafView<P.Slot>]
 		package var interimTranscriptHash: Data
 		package var epoch: MLS.EpochSecrets
 
@@ -35,6 +37,7 @@ extension MLS.GroupEngine {
 
 		package init(
 			context: MLS.GroupContext, tree: MLS.TreeKEM.RatchetTree<P.Slot>,
+			memberViews: [MLS.LeafIndex: LeafView<P.Slot>],
 			interimTranscriptHash: Data, epoch: MLS.EpochSecrets,
 			retention: MLS.RetentionPolicy = MLS.RetentionPolicy(),
 			resumptionPsks: [UInt64: SecretBytes],
@@ -43,12 +46,21 @@ extension MLS.GroupEngine {
 		) {
 			self.context = context
 			self.tree = tree
+			self.memberViews = memberViews
 			self.interimTranscriptHash = interimTranscriptHash
 			self.epoch = epoch
 			self.retention = retention
 			self.resumptionPsks = resumptionPsks
 			self.messageSecrets = messageSecrets
 			self.exporterTrees = exporterTrees
+		}
+
+		package mutating func replaceTree(
+			_ tree: MLS.TreeKEM.RatchetTree<P.Slot>,
+			memberViews: [MLS.LeafIndex: LeafView<P.Slot>]
+		) {
+			self.tree = tree
+			self.memberViews = memberViews
 		}
 
 		/// Drops resumption PSKs older than `retention.resumptionPskDepth`
@@ -71,18 +83,18 @@ extension MLS.GroupEngine {
 
 		/// Builds, without installing, an epoch's message-secret store and
 		/// exporter tree from that epoch's inputs alone: it never reads a live
-		/// group's more-consumed message state. Throws if a non-blank leaf does
-		/// not decode.
+		/// group's more-consumed message state.
 		package static func makeEpochMessageState(
 			context: MLS.GroupContext,
 			senderDataSecret: some ContiguousBytes,
 			encryptionSecret: some ContiguousBytes,
 			applicationExportSecret: some ContiguousBytes,
-			tree: MLS.TreeKEM.RatchetTree<P.Slot>
+			memberViews: [MLS.LeafIndex: LeafView<P.Slot>],
+			leafCount: MLS.LeafCount
 		) throws -> (store: MessageSecrets, exporter: MLS.Extensions.ExporterTree) {
 			var signatureKeys: [MLS.LeafIndex: MLS.SignaturePublicKey] = [:]
-			for (leafIndex, record) in tree.nonBlankLeaves() {
-				signatureKeys[leafIndex] = try P.view(decoding: record).signatureKey
+			for (leafIndex, view) in memberViews {
+				signatureKeys[leafIndex] = view.signatureKey
 			}
 			let store = try MessageSecrets(
 				groupContext: context,
@@ -93,7 +105,7 @@ extension MLS.GroupEngine {
 				signatureKeys: signatureKeys,
 				tree: MLS.SecretTree.ConsumingSecretTree(
 					encryptionSecret: encryptionSecret,
-					leafCount: tree.leafCount))
+					leafCount: leafCount))
 			// draft-ietf-mls-extensions-08 §4.4: build this epoch's consuming
 			// Exporter Tree from `application_export_secret` rather than
 			// retaining the raw root (RFC 9420 §9.2 forward secrecy).
@@ -108,13 +120,13 @@ extension MLS.GroupEngine {
 			context: MLS.GroupContext,
 			senderDataSecret: some ContiguousBytes,
 			encryptionSecret: some ContiguousBytes,
-			applicationExportSecret: some ContiguousBytes,
-			tree: MLS.TreeKEM.RatchetTree<P.Slot>
+			applicationExportSecret: some ContiguousBytes
 		) throws {
 			let (store, exporter) = try Self.makeEpochMessageState(
 				context: context, senderDataSecret: senderDataSecret,
 				encryptionSecret: encryptionSecret,
-				applicationExportSecret: applicationExportSecret, tree: tree)
+				applicationExportSecret: applicationExportSecret,
+				memberViews: memberViews, leafCount: tree.leafCount)
 			messageSecrets[context.epoch] = store
 			pruneMessageSecrets(currentEpoch: context.epoch)
 			// Single-epoch (past epochs' seeds aren't retained), so this drops any

@@ -31,14 +31,13 @@ extension MLS.GroupEngine.GroupProjection {
 	/// just the flattened capabilities list) because those sweeps need it
 	/// keyed.
 	package static func memberRoster(
-		of tree: MLS.TreeKEM.RatchetTree<Slot>
-	) throws -> (
+		of memberViews: [MLS.LeafIndex: MLS.GroupEngine.LeafView<Slot>]
+	) -> (
 		byLeaf: [MLS.LeafIndex: MLS.Capabilities], credentialTypes: Set<MLS.CredentialType>
 	) {
 		var byLeaf: [MLS.LeafIndex: MLS.Capabilities] = [:]
 		var credentialTypes: Set<MLS.CredentialType> = []
-		for (leafIndex, record) in tree.nonBlankLeaves() {
-			let leaf = try view(decoding: record)
+		for (leafIndex, leaf) in memberViews {
 			byLeaf[leafIndex] = leaf.capabilities
 			credentialTypes.insert(MLS.GroupEngine.credentialType(of: leaf.credential))
 		}
@@ -60,6 +59,7 @@ extension MLS.GroupEngine.GroupProjection {
 		_ proposals: [(proposal: Proposal, sender: MLS.Sender)],
 		committer: MLS.LeafIndex,
 		tree: MLS.TreeKEM.RatchetTree<Slot>,
+		memberViews: [MLS.LeafIndex: MLS.GroupEngine.LeafView<Slot>],
 		groupContext: MLS.GroupContext,
 		groupRequirements: MLS.RequiredCapabilities?,
 		currentTime: UInt64?,
@@ -70,17 +70,17 @@ extension MLS.GroupEngine.GroupProjection {
 	)] {
 		// The old→new view for each Update, for the credential effects --
 		// computed here because this is where the replaced leaf is already
-		// decoded.
+		// looked up.
 		var updateChanges:
 			[(
 				leaf: MLS.LeafIndex, old: MLS.GroupEngine.LeafView<Slot>,
 				new: MLS.GroupEngine.LeafView<Slot>
 			)] = []
 
-		// One decode pass over the members, shared by every leaf check.
 		// Indexed, because §12.1.7's membership sweep below needs to
 		// exclude removed members and substitute updated leaves.
-		let (memberCapabilitiesByLeaf, memberCredentialTypes) = try memberRoster(of: tree)
+		let (memberCapabilitiesByLeaf, memberCredentialTypes) = memberRoster(
+			of: memberViews)
 		let roster = MLS.GroupEngine.LeafPolicyRoster(
 			groupRequirements: groupRequirements,
 			memberCredentialTypes: memberCredentialTypes,
@@ -133,11 +133,10 @@ extension MLS.GroupEngine.GroupProjection {
 				// `updateFromNonMember` guard (load-bearing -- see that
 				// case's doc comment) and the input to §7.3's
 				// changed-encryption-key rule.
-				guard let replacedRecord = tree.leaf(at: updateSender) else {
+				guard let replaced = memberViews[updateSender] else {
 					throw MLS.GroupError.updateFromNonMember(
 						leaf: updateSender)
 				}
-				let replaced = try view(decoding: replacedRecord)
 				guard updatedOrRemoved.insert(updateSender).inserted else {
 					throw MLS.GroupError.duplicateProposalForLeaf(
 						leaf: updateSender)
@@ -147,8 +146,10 @@ extension MLS.GroupEngine.GroupProjection {
 					leafIndex: updateSender,
 					provider: provider)
 				// Library policy: validate the Update's HPKE key after its
-				// signature and before §7.3 leaf policy.
-				try provider.validateHpkePublicKey(encryptionKey(of: leaf))
+				// signature and before §7.3 leaf policy, when resolved.
+				if let key = encryptionKey(of: leaf) {
+					try provider.validateHpkePublicKey(key)
+				}
 				let proposed = view(of: leaf)
 				try MLS.GroupEngine.validateLeafPolicy(
 					proposed,

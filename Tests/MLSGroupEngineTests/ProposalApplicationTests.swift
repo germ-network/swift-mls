@@ -20,7 +20,7 @@ import Testing
 	) throws -> MLS.GroupEngine.AppliedProposals<TagSlot> {
 		try Projection.applyProposals(
 			proposals.map { (proposal: $0.0, sender: $0.1) }, committer: committer,
-			to: tree)
+			to: tree, memberViews: try syntheticMembers(of: tree))
 	}
 
 	private func key(_ tree: MLS.TreeKEM.RatchetTree<TagSlot>, _ leaf: UInt32) -> String? {
@@ -103,7 +103,7 @@ import Testing
 			], to: try syntheticTree([syntheticLeaf("a"), syntheticLeaf("b")]))
 		#expect(applied.added.first?.view.credential == credential)
 		let stored = try #require(applied.tree.leaf(at: MLS.LeafIndex(value: 2)))
-		#expect(try Projection.view(decoding: stored).credential != credential)
+		#expect(try Projection.decodeView(stored).credential != credential)
 	}
 
 	@Test

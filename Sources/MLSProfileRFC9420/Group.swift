@@ -51,9 +51,12 @@ extension MLS.RFC9420 {
 			get { core.context }
 			set { core.context = newValue }
 		}
-		package internal(set) var tree: MLS.RFC9420.RatchetTree {
-			get { core.tree }
-			set { core.tree = newValue }
+		package var tree: MLS.RFC9420.RatchetTree {
+			core.tree
+		}
+
+		package mutating func replaceTree(_ newTree: MLS.RFC9420.RatchetTree) throws {
+			try core.replaceTree(newTree)
 		}
 		public internal(set) var interimTranscriptHash: Data {
 			get { core.interimTranscriptHash }
@@ -142,8 +145,8 @@ extension MLS.RFC9420 {
 				epoch: UInt64, node: UInt32,
 				updates: [(publicKey: MLS.HpkePublicKey, secret: MLS.HpkeSecretKey)]
 			)? = nil
-		) {
-			self.core = GroupCore(
+		) throws {
+			self.core = try GroupCore(
 				context: context, tree: tree,
 				interimTranscriptHash: interimTranscriptHash, epoch: epoch,
 				retention: retention, resumptionPsks: resumptionPsks,
@@ -390,6 +393,8 @@ extension MLS.RFC9420.Group {
 			.makeJoined(
 				MLS.GroupEngine.JoinInput(
 					context: groupInfo.groupContext, tree: tree,
+					memberViews: try MLS.RFC9420.EngineProjection.memberViews(
+						of: tree),
 					signer: groupInfo.signer,
 					myLeafIndex: myLeafIndex,
 					leafSecretKey: credentials.encryptionKey,

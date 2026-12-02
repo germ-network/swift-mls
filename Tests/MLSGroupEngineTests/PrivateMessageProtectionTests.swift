@@ -150,6 +150,7 @@ import Testing
 			leaves ?? [syntheticLeaf("a", at: 0), syntheticLeaf("b", at: 1)])
 		var core = Core(
 			context: context(epoch: epochs[0]), tree: tree,
+			memberViews: try syntheticMembers(of: tree),
 			interimTranscriptHash: Data([0xCC]),
 			epoch: MLS.EpochSecrets(
 				restoringInitSecret: try SecretBytes(
@@ -165,8 +166,7 @@ import Testing
 			try core.installMessageSecrets(
 				context: context(epoch: epoch), senderDataSecret: senderDataSecret,
 				encryptionSecret: Data(repeating: UInt8(epoch) &+ 0x40, count: 32),
-				applicationExportSecret: Data(repeating: 0x77, count: 32),
-				tree: tree)
+				applicationExportSecret: Data(repeating: 0x77, count: 32))
 		}
 		return core
 	}

@@ -542,7 +542,15 @@ extension MLS.RFC9420.Group {
 		}
 
 		let enginePath = commit.path.map { path in
-			(leaf: path.leafNode, nodes: path.nodes.map(\.pathNode))
+			(
+				leaf: path.leafNode,
+				nodes: path.nodes.map {
+					(
+						node: $0.pathNode,
+						publicKey: Optional($0.pathNode.encryptionKey)
+					)
+				}
+			)
 		}
 		let input = MLS.GroupEngine.CommitInput<MLS.RFC9420.EngineProjection>(
 			committer: senderIndex,
@@ -564,11 +572,11 @@ extension MLS.RFC9420.Group {
 	/// required capabilities from `context.extensions` where receive takes
 	/// them from `provisionalExtensions` (post any GroupContextExtensions
 	/// proposal in the SAME resolved list).
-	func currentMemberRoster() throws -> (
+	func currentMemberRoster() -> (
 		byLeaf: [MLS.LeafIndex: MLS.RFC9420.Capabilities],
 		credentialTypes: Set<MLS.RFC9420.CredentialType>
 	) {
-		try MLS.RFC9420.EngineProjection.memberRoster(of: tree)
+		MLS.RFC9420.EngineProjection.memberRoster(of: core.state.memberViews)
 	}
 
 	/// Resolved Updates that carry a migration-supplied leaf secret

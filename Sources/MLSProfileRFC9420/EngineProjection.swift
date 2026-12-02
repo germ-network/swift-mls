@@ -36,8 +36,11 @@ extension MLS.RFC9420 {
 			proposal.type
 		}
 
-		package static func record(for leaf: Leaf) throws -> MLS.RFC9420.LeafRecord {
-			try leaf.record
+		package static func storage(for leaf: Leaf) throws -> (
+			record: MLS.RFC9420.LeafRecord, view: MLS.GroupEngine.LeafView<Slot>
+		) {
+			let r = try leaf.record
+			return (r, try view(decoding: r))
 		}
 
 		package static func view(of leaf: Leaf) -> MLS.GroupEngine.LeafView<Slot> {
@@ -50,6 +53,16 @@ extension MLS.RFC9420 {
 			try Leaf(mlsEncoded: record.encoded).engineView
 		}
 
+		package static func memberViews(
+			of tree: MLS.RFC9420.RatchetTree
+		) throws -> [MLS.LeafIndex: MLS.GroupEngine.LeafView<Slot>] {
+			var members: [MLS.LeafIndex: MLS.GroupEngine.LeafView<Slot>] = [:]
+			for (leafIndex, record) in tree.nonBlankLeaves() {
+				members[leafIndex] = try view(decoding: record)
+			}
+			return members
+		}
+
 		package static func verifyLeaf(
 			_ leaf: Leaf, groupID: Data, leafIndex: MLS.LeafIndex,
 			provider: any MLS.CipherSuiteProvider
@@ -59,7 +72,7 @@ extension MLS.RFC9420 {
 				placement: .inGroup(groupID: groupID, leafIndex: leafIndex))
 		}
 
-		package static func encryptionKey(of leaf: Leaf) -> MLS.HpkePublicKey {
+		package static func encryptionKey(of leaf: Leaf) -> MLS.HpkePublicKey? {
 			leaf.encryptionKey
 		}
 

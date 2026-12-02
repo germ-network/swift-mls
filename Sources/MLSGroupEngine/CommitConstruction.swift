@@ -58,8 +58,9 @@ extension MLS.GroupEngine.Core {
 	///   installed, and the provisional extensions.
 	/// - `frame` frames and signs the commit for the path it is given (nil
 	///   when pathless) and returns the confirmed-transcript-hash input bytes.
-	///   The path's node keys are slots, as the tree holds them.
-	/// - `keyFor` resolves a copath recipient's slot to its HPKE key.
+	///   The path's node keys are resolved HPKE public keys.
+	/// - `keyFor` resolves a copath recipient's slot to its HPKE key; any key
+	///   resolved there is validated by the profile.
 	///
 	/// `pathRandomness` is the caller's randomness for the UpdatePath; nil
 	/// builds a pathless commit. `requiresPath` forces one for a reason only
@@ -84,7 +85,7 @@ extension MLS.GroupEngine.Core {
 			_ provisionalExtensions: [MLS.Extension]
 		) throws -> P.Leaf,
 		frame: (
-			_ path: (leaf: P.Leaf, nodes: [MLS.TreeKEM.PathNode<P.Slot>])?
+			_ path: (leaf: P.Leaf, nodes: [MLS.TreeKEM.PathNode<MLS.HpkePublicKey>])?
 		) throws -> Data
 	) throws -> MLS.GroupEngine.ConstructedCommit<P> {
 		guard
@@ -129,7 +130,8 @@ extension MLS.GroupEngine.Core {
 		try provisionalExtensions.checkUniqueTypes()
 		_ = try context.nextEpoch()
 		let updateChanges = try P.validateProposalList(
-			proposals, committer: committer, tree: tree, groupContext: context,
+			proposals, committer: committer, tree: tree, memberViews: memberViews,
+			groupContext: context,
 			groupRequirements: try MLS.GroupEngine.requiredCapabilities(
 				in: provisionalExtensions),
 			currentTime: currentTime, provider: provider)
@@ -149,8 +151,10 @@ extension MLS.GroupEngine.Core {
 			throw MLS.GroupError.pathRequired
 		}
 
-		let applied = try P.applyProposals(proposals, committer: committer, to: tree)
+		let applied = try P.applyProposals(
+			proposals, committer: committer, to: tree, memberViews: memberViews)
 		var newTree = applied.tree
+		var newMemberViews = applied.memberViews
 		let addedLeaves = Set(applied.added.map(\.leaf))
 		let removedLeaves = kinds.compactMap { kind -> MLS.LeafIndex? in
 			if case .remove(let leaf) = kind { return leaf }
@@ -159,10 +163,9 @@ extension MLS.GroupEngine.Core {
 		let localLeaves = Set(memberships.map(\.leafIndex))
 		let removedLocal = localLeaves.intersection(removedLeaves)
 
-		guard let senderRecord = tree.leaf(at: committer) else {
+		guard let senderLeaf = memberViews[committer] else {
 			throw MLS.GroupError.ownLeafNotFound
 		}
-		let senderLeaf = try P.view(decoding: senderRecord)
 
 		var committerChange:
 			(
@@ -172,6 +175,7 @@ extension MLS.GroupEngine.Core {
 		var stage: MLS.TreeKEM.CommitPathStage?
 		var unfilteredNodeIndices: [UInt32] = []
 		var pathOutput: (leaf: P.Leaf, nodes: [MLS.TreeKEM.PathNode<P.Slot>])?
+		var framedPath: (leaf: P.Leaf, nodes: [MLS.TreeKEM.PathNode<MLS.HpkePublicKey>])?
 		var provisionalContextEncoded = Data()
 		let commitSecret: SecretBytes
 
@@ -205,7 +209,9 @@ extension MLS.GroupEngine.Core {
 			try P.verifyLeaf(
 				newLeaf, groupID: context.groupID, leafIndex: committer,
 				provider: provider)
-			try newTree.setLeaf(committer, to: try P.record(for: newLeaf))
+			let (newLeafRecord, newLeafRecordView) = try P.storage(for: newLeaf)
+			try newTree.setLeaf(committer, to: newLeafRecord)
+			newMemberViews[committer] = newLeafRecordView
 			committerChange = (
 				leaf: committer, old: senderLeaf.presentation,
 				new: P.view(of: newLeaf).presentation
@@ -217,7 +223,21 @@ extension MLS.GroupEngine.Core {
 			let (pathNodes, derivedCommitSecret) = try newTree.finishCommitPath(
 				pathStage, groupContext: provisionalContextEncoded,
 				excluding: addedLeaves, keyFor: keyFor, provider)
+			guard pathStage.nodePublicKeys.count == pathNodes.count else {
+				throw MLS.TreeKEM.TreeError.publicKeyMismatch
+			}
+			let framedNodes = try zip(pathNodes, pathStage.nodePublicKeys).map {
+				node, key in
+				guard try P.Slot.commitment(to: key, provider) == node.encryptionKey
+				else {
+					throw MLS.TreeKEM.TreeError.publicKeyMismatch
+				}
+				return MLS.TreeKEM.PathNode(
+					encryptionKey: key,
+					encryptedPathSecrets: node.encryptedPathSecrets)
+			}
 			pathOutput = (newLeaf, pathNodes)
+			framedPath = (newLeaf, framedNodes)
 			commitSecret = derivedCommitSecret
 			stage = pathStage
 		} else {
@@ -225,7 +245,7 @@ extension MLS.GroupEngine.Core {
 				bytes: Data(repeating: 0, count: provider.hashSize))
 		}
 
-		let transcriptHashInput = try frame(pathOutput)
+		let transcriptHashInput = try frame(framedPath)
 		let advance = try advanced(
 			transcriptHashInput: transcriptHashInput, tree: newTree,
 			extensions: provisionalExtensions, commitSecret: commitSecret,
@@ -293,7 +313,8 @@ extension MLS.GroupEngine.Core {
 			},
 			committerChange: committerChange, removedLeaves: removedLeaves,
 			localLeaves: localLeaves, removedLocal: removedLocal, advance: advance,
-			tree: newTree, newSecretKeysByLeaf: newSecretKeysByLeaf, provider)
+			tree: newTree, memberViews: newMemberViews,
+			newSecretKeysByLeaf: newSecretKeysByLeaf, provider)
 		return MLS.GroupEngine.ConstructedCommit(
 			confirmationTag: advance.confirmationTag, addedLeaves: addedLeaves,
 			joinerSecret: advance.epoch.joinerSecret,

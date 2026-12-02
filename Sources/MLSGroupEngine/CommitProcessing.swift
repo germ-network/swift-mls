@@ -19,10 +19,16 @@ extension MLS.GroupEngine {
 		package let committer: MLS.LeafIndex
 		/// In list order, each with the sender that framed it.
 		package let proposals: [(proposal: P.Proposal, sender: MLS.Sender)]
-		/// The committer's new leaf and its path nodes, with each node key
-		/// resolved by the profile. The engine derives each node's slot from
-		/// that key, so a slot can only be the commitment to the key it came with.
-		package let path: (leaf: P.Leaf, nodes: [MLS.TreeKEM.PathNode<MLS.HpkePublicKey>])?
+		/// The committer's new leaf and its path nodes, each paired with its
+		/// resolved HPKE key when available.
+		package let path:
+			(
+				leaf: P.Leaf,
+				nodes: [(
+					node: MLS.TreeKEM.PathNode<P.Slot>,
+					publicKey: MLS.HpkePublicKey?
+				)]
+			)?
 		package let confirmedTranscriptHashInput: Data
 		package let confirmationTag: MLS.ConfirmationTag
 		/// Secrets for resolved Updates that a migration supplied, keyed by the
@@ -33,7 +39,13 @@ extension MLS.GroupEngine {
 		package init(
 			committer: MLS.LeafIndex,
 			proposals: [(proposal: P.Proposal, sender: MLS.Sender)],
-			path: (leaf: P.Leaf, nodes: [MLS.TreeKEM.PathNode<MLS.HpkePublicKey>])?,
+			path: (
+				leaf: P.Leaf,
+				nodes: [(
+					node: MLS.TreeKEM.PathNode<P.Slot>,
+					publicKey: MLS.HpkePublicKey?
+				)]
+			)?,
 			confirmedTranscriptHashInput: Data, confirmationTag: MLS.ConfirmationTag,
 			migratedUpdateSecrets: [MLS.HpkePublicKey: MLS.HpkeSecretKey] = [:]
 		) {
@@ -85,10 +97,9 @@ extension MLS.GroupEngine.Core {
 			(MLS.GroupContext, MLS.TreeKEM.RatchetTree<P.Slot>) throws -> Void
 		)? = nil
 	) throws -> MLS.GroupEngine.ValidatedCommit<P> {
-		guard let senderLeafRecord = tree.leaf(at: commit.committer) else {
+		guard let senderLeaf = memberViews[commit.committer] else {
 			throw MLS.GroupError.blankSenderLeaf
 		}
-		let senderLeaf = try P.view(decoding: senderLeafRecord)
 
 		// 1: provisional extensions per §12.3 ("The new extensions MUST be used
 		// when evaluating other proposals in this list"), then parse their
@@ -102,7 +113,8 @@ extension MLS.GroupEngine.Core {
 		// resolved list against provisional extensions.
 		let updateChanges = try P.validateProposalList(
 			commit.proposals, committer: commit.committer, tree: tree,
-			groupContext: context, groupRequirements: groupRequirements,
+			memberViews: memberViews, groupContext: context,
+			groupRequirements: groupRequirements,
 			currentTime: currentTime, provider: provider)
 
 		// 3: §12.4.2 makes PSK availability its own step before the tree is
@@ -139,8 +151,10 @@ extension MLS.GroupEngine.Core {
 
 		// 6: apply proposals in §12.3's order (update, remove, add).
 		let applied = try P.applyProposals(
-			commit.proposals, committer: commit.committer, to: tree)
+			commit.proposals, committer: commit.committer, to: tree,
+			memberViews: memberViews)
 		var provisionalTree = applied.tree
+		var provisionalMembers = applied.memberViews
 		let blankedNodes = applied.blankedNodes
 		let added = applied.added.map {
 			(leaf: $0.leaf, presentation: $0.view.presentation)
@@ -182,8 +196,8 @@ extension MLS.GroupEngine.Core {
 				appDataUpdates: [], customProposals: [])
 			let delta = MLS.GroupEngine.EpochDelta<P>(
 				base: context, baseMemberships: localLeaves,
-				newContext: context, newTree: tree, newEpoch: epoch,
-				newSecretKeysByLeaf: [:],
+				newContext: context, newTree: tree, newMemberViews: memberViews,
+				newEpoch: epoch, newSecretKeysByLeaf: [:],
 				newInterimTranscriptHash: interimTranscriptHash,
 				newMessageStore: store, newExporterTree: exporter,
 				newResumptionPsk: resumption, removedMemberships: removedLocal)
@@ -212,9 +226,8 @@ extension MLS.GroupEngine.Core {
 				provider: provider)
 			var pathMemberCapabilities: [MLS.Capabilities] = []
 			var pathMemberCredentialTypes: Set<MLS.CredentialType> = []
-			for (index, record) in provisionalTree.nonBlankLeaves()
+			for (index, leaf) in provisionalMembers
 			where index != commit.committer {
-				let leaf = try P.view(decoding: record)
 				pathMemberCapabilities.append(leaf.capabilities)
 				pathMemberCredentialTypes.insert(
 					MLS.GroupEngine.credentialType(of: leaf.credential))
@@ -234,19 +247,27 @@ extension MLS.GroupEngine.Core {
 
 			// §12.4.2: none of the public keys in the UpdatePath appear in any
 			// node of the post-proposal, pre-merge tree (or repeat within it).
-			let pathKeys =
-				[P.encryptionKey(of: path.leaf)] + path.nodes.map(\.encryptionKey)
-			let pathNodeSlots = try path.nodes.map {
-				MLS.TreeKEM.PathNode(
-					encryptionKey: try P.Slot.commitment(
-						to: $0.encryptionKey, provider),
-					encryptedPathSecrets: $0.encryptedPathSecrets)
-			}
+			let pathNodeSlots = path.nodes.map(\.node)
 			let pathSlots =
 				[pathLeafView.encryptionKey] + pathNodeSlots.map(\.encryptionKey)
 			try MLS.GroupEngine.checkUpdatePathKeysAreFresh(
 				pathSlots, in: provisionalTree)
-			// Library policy: validate UpdatePath HPKE keys before merge.
+			for entry in path.nodes {
+				if let key = entry.publicKey {
+					guard
+						try P.Slot.commitment(to: key, provider)
+							== entry.node.encryptionKey
+					else {
+						throw MLS.TreeKEM.TreeError.publicKeyMismatch
+					}
+				}
+			}
+			var pathKeys: [MLS.HpkePublicKey] = []
+			if let leafKey = P.encryptionKey(of: path.leaf) {
+				pathKeys.append(leafKey)
+			}
+			pathKeys.append(contentsOf: path.nodes.compactMap(\.publicKey))
+			// Library policy: validate present UpdatePath HPKE keys before merge.
 			for key in pathKeys {
 				try provider.validateHpkePublicKey(key)
 			}
@@ -256,16 +277,19 @@ extension MLS.GroupEngine.Core {
 				new: pathLeafView.presentation
 			)
 
+			let (pathRecord, pathRecordView) = try P.storage(for: path.leaf)
 			try provisionalTree.applyUpdatePath(
-				sender: commit.committer, leaf: try P.record(for: path.leaf),
+				sender: commit.committer, leaf: pathRecord,
 				pathNodes: pathNodeSlots, provider)
+			provisionalMembers[commit.committer] = pathRecordView
 
 			// §12.4.2/§7.6: whole-tree signature-key uniqueness for the path
 			// leaf (checked post-merge so removing a colliding member in the
 			// same commit is allowed).
-			for (leafIndex, record) in provisionalTree.nonBlankLeaves()
+			for (leafIndex, leaf) in provisionalMembers.sorted(by: {
+				$0.key.value < $1.key.value
+			})
 			where leafIndex != commit.committer {
-				let leaf = try P.view(decoding: record)
 				guard leaf.signatureKey != pathLeafView.signatureKey else {
 					throw MLS.GroupError.duplicateSignatureKey(leaf: leafIndex)
 				}
@@ -320,7 +344,7 @@ extension MLS.GroupEngine.Core {
 			updateChanges: updateChanges, added: added,
 			committerChange: committerChange, removedLeaves: removedLeaves,
 			localLeaves: localLeaves, removedLocal: removedLocal,
-			advance: advance, tree: provisionalTree,
+			advance: advance, tree: provisionalTree, memberViews: provisionalMembers,
 			newSecretKeysByLeaf: newSecretKeysByLeaf, provider)
 	}
 
@@ -475,6 +499,7 @@ extension MLS.GroupEngine.Core {
 			epoch: MLS.KeySchedule.Epoch, confirmationTag: MLS.ConfirmationTag
 		),
 		tree: MLS.TreeKEM.RatchetTree<P.Slot>,
+		memberViews: [MLS.LeafIndex: MLS.GroupEngine.LeafView<P.Slot>],
 		newSecretKeysByLeaf: [MLS.LeafIndex: [UInt32: MLS.HpkeSecretKey]],
 		_ provider: any MLS.CipherSuiteProvider
 	) throws -> MLS.GroupEngine.ValidatedCommit<P> {
@@ -485,7 +510,7 @@ extension MLS.GroupEngine.Core {
 			context: newContext, senderDataSecret: newEpoch.senderDataSecret,
 			encryptionSecret: newEpoch.encryptionSecret,
 			applicationExportSecret: newEpoch.applicationExportSecret,
-			tree: tree)
+			memberViews: memberViews, leafCount: tree.leafCount)
 		let newInterim = try MLS.Framing.interimTranscriptHash(
 			provider, confirmed: advance.confirmedTranscriptHash,
 			confirmationTag: advance.confirmationTag)
@@ -513,7 +538,7 @@ extension MLS.GroupEngine.Core {
 			customProposals: customProposals)
 		let delta = MLS.GroupEngine.EpochDelta<P>(
 			base: context, baseMemberships: localLeaves,
-			newContext: newContext, newTree: tree,
+			newContext: newContext, newTree: tree, newMemberViews: memberViews,
 			newEpoch: MLS.EpochSecrets(retaining: newEpoch),
 			newSecretKeysByLeaf: newSecretKeysByLeaf,
 			newInterimTranscriptHash: newInterim,
