@@ -55,13 +55,7 @@ extension MLS.Slim {
 		package static func storage(for leaf: Leaf) throws -> (
 			record: MLS.TreeKEM.LeafRecord<Slot>, view: MLS.GroupEngine.LeafView<Slot>
 		) {
-			var parentHash: Data?
-			if case .commit(let hash) = leaf.leafNode.source { parentHash = hash }
-			let record = MLS.TreeKEM.LeafRecord(
-				encryptionKey: leaf.leafNode.encryptionKeyRef,
-				parentHash: parentHash,
-				encoded: try leaf.leafNode.mlsEncoded())
-			return (record, leaf.view)
+			(try leaf.leafNode.record, leaf.view)
 		}
 
 		package static func view(of leaf: Leaf) -> MLS.GroupEngine.LeafView<Slot> {
@@ -89,6 +83,19 @@ extension MLS.Slim {
 				groupContext: groupContext, roster: roster,
 				currentTime: currentTime,
 				using: provider)
+		}
+	}
+}
+
+extension MLS.Slim.LeafNode {
+	/// This leaf as a tree record: its key slot, parent hash and encoding.
+	var record: MLS.TreeKEM.LeafRecord<MLS.Slim.HPKEPublicKeyRef> {
+		get throws {
+			var parentHash: Data?
+			if case .commit(let hash) = source { parentHash = hash }
+			return MLS.TreeKEM.LeafRecord(
+				encryptionKey: encryptionKeyRef, parentHash: parentHash,
+				encoded: try mlsEncoded())
 		}
 	}
 }

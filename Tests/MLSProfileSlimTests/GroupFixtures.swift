@@ -4,6 +4,7 @@ import MLSCrypto
 import MLSProfileSlim
 import MLSVocabulary
 import SecretBytes
+import Testing
 
 /// Members with real keys and one-package KeyPackage batches, and groups
 /// created from them.
@@ -71,6 +72,15 @@ extension Fixture {
 		/// The sender's group at the new epoch.
 		let after: MLS.Slim.Group
 		let effects: MLS.CommitEffects
+		/// What a member added by this commit joins from.
+		let welcome: Welcome
+	}
+
+	struct Welcome {
+		let context: MLS.GroupContext
+		let tree: [MLS.Slim.Node?]
+		let inputs: MLS.Slim.PendingCommit.WelcomeInputs
+		let confirmationTag: MLS.ConfirmationTag
 	}
 
 	static func commit(
@@ -92,10 +102,37 @@ extension Fixture {
 		let sent = transition.takeOutput()
 		let message = sent.message
 		let sentCarrier = sent.carrier
-		let applied = try sent.takePending().apply(onto: before)
+		let pending = sent.takePending()
+		let inputs = pending.welcomeInputs
+		let welcome = Welcome(
+			context: pending.newContext, tree: try pending.newTreeNodes(),
+			inputs: try #require(inputs),
+			confirmationTag: pending.confirmationTag)
+		let applied = try pending.apply(onto: before)
 		return Sent(
 			message: message, carrier: sentCarrier, before: before,
-			after: applied.group, effects: applied.output)
+			after: applied.group, effects: applied.output, welcome: welcome)
+	}
+
+	/// `joiner` joined into the group `sent` produced, given `carrier`
+	/// (default: everything `sent.after` holds about its tree).
+	static func join(
+		_ joiner: Member, _ sent: Sent, at leaf: UInt32,
+		carrier: MLS.Slim.LargeObjectCarrier? = nil, signer: UInt32 = 0,
+		context: MLS.GroupContext? = nil, tree: [MLS.Slim.Node?]? = nil
+	) throws -> MLS.Slim.Group {
+		let index = MLS.LeafIndex(value: leaf)
+		return try MLS.Slim.Group.makeJoined(
+			joiner.provider, context: context ?? sent.welcome.context,
+			tree: tree ?? sent.welcome.tree,
+			carrier: carrier ?? sent.after.treeObjects(),
+			signer: MLS.LeafIndex(value: signer), myLeafIndex: index,
+			leafSecretKey: joiner.leafSecretKey,
+			joinerSecret: sent.welcome.inputs.joinerSecret,
+			pskSecret: sent.welcome.inputs.pskSecret,
+			pathSecret: sent.welcome.inputs.pathSecrets[index],
+			confirmationTag: sent.welcome.confirmationTag,
+			leafAuthentication: .standard, classifier: .opaque)
 	}
 
 	static func add(_ joiner: Member) -> MLS.Slim.ProposalOrRef {

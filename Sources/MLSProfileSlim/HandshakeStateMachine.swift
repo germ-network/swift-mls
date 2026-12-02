@@ -120,7 +120,15 @@ extension MLS.Slim {
 		/// `newTree` as `slim_ratchet_tree` nodes (-01 §13), decoding each
 		/// stored leaf record.
 		package func newTreeNodes() throws -> [Node?] {
-			fatalError("unimplemented")
+			try (0..<newTree.serializedNodeCount).map { index in
+				if MLS.TreeMath.isLeaf(index) {
+					return try newTree.leaf(at: MLS.LeafIndex(value: index / 2))
+						.map {
+							.leaf(try LeafNode(mlsEncoded: $0.encoded))
+						}
+				}
+				return newTree.parent(at: index).map { .parent($0) }
+			}
 		}
 
 		init(

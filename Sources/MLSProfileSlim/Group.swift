@@ -79,7 +79,17 @@ extension MLS.Slim {
 		/// ``UnresolvedReferences``; supply the keys with ``supply(_:using:)``.
 		/// Computed from the tree (O(tree)).
 		public var unresolvedEncryptionKeys: Set<ReferenceID> {
-			fatalError("unimplemented")
+			var missing: Set<ReferenceID> = []
+			for step in MLS.TreeMath.directPath(
+				from: 2 * myLeafIndex.value, leafCount: core.tree.leafCount)
+			{
+				for node in core.tree.resolution(of: step.sibling) {
+					if let slot = slot(atNode: node), keys[slot] == nil {
+						missing.insert(ReferenceID(slot))
+					}
+				}
+			}
+			return missing
 		}
 
 		/// RFC 9420 §11: creates a one-member group. `keyPackage` is the
@@ -187,17 +197,21 @@ extension MLS.Slim {
 		/// joiner, PSK and path secrets, and the joiner's own leaf secret.
 		/// `pskSecret` is all-zero (`Nh` bytes) when the Welcome names no PSKs.
 		///
-		/// Precondition: the caller has verified the GroupInfo signature against
-		/// the `signer` leaf. Objects the tree references resolve from
-		/// `carrier`; HPKE keys it cannot resolve stay unresolved (-01 §10.1),
-		/// while a leaf's credential, signature key or signature that cannot be
-		/// resolved throws ``UnresolvedReferences``. A `context` without the
-		/// `slim_mls` extension, or a joiner leaf that does not support it, is
-		/// rejected (-01 §12).
+		/// Preconditions: the caller has verified the GroupInfo signature
+		/// against the `signer` leaf, that the cipher suite and version match
+		/// the joiner's KeyPackage, and that `myLeafIndex` is the leaf equal to
+		/// that KeyPackage's leaf. Objects the tree references resolve from
+		/// `carrier`; HPKE keys it cannot resolve stay unresolved (-01 §10.1).
+		/// A leaf's credential, signature key or signature that cannot be
+		/// resolved throws ``UnresolvedReferences``: RFC 9420 §12.4.3.1 has the
+		/// joiner verify every leaf, and this package's reading is that the
+		/// carrier must therefore hold them all. A `context` without the
+		/// `slim_mls` extension is rejected (-01 §12); so is a joiner leaf that
+		/// does not list it, which is this package's reading, not the draft's.
 		package static func makeJoined(
 			_ provider: any MLS.CipherSuiteProvider,
 			context: MLS.GroupContext,
-			tree: [Node?],
+			tree nodes: [Node?],
 			carrier: LargeObjectCarrier,
 			signer: MLS.LeafIndex,
 			myLeafIndex: MLS.LeafIndex,
@@ -211,14 +225,107 @@ extension MLS.Slim {
 			postJoinCheck: StateCheck? = nil,
 			postCommitCheck: StateCheck? = nil
 		) throws -> Group {
-			fatalError("unimplemented")
+			let slim = Draft01.ExtensionType.slimMLS
+			guard context.extensions.contains(where: { $0.type == slim }) else {
+				throw WireRuleError.slimMLSExtensionRequired
+			}
+			guard let last = nodes.last else { throw MLS.TreeKEM.TreeError.emptyTree }
+			guard last != nil else { throw MLS.TreeKEM.TreeError.trailingBlankLeaves }
+			var resolver = LargeObjectResolver()
+			try resolver.add(carrier, using: provider)
+
+			var treeNodes: [MLS.TreeKEM.TreeNode<HPKEPublicKeyRef>?] = []
+			var leaves: [(index: MLS.LeafIndex, leaf: ResolvedLeafNode)] = []
+			var keys: [HPKEPublicKeyRef: MLS.HpkePublicKey] = [:]
+			var signatures: [SignatureRef: Signature] = [:]
+			var missing: Set<ReferenceID> = []
+			for (position, node) in nodes.enumerated() {
+				switch node {
+				case nil: treeNodes.append(nil)
+				case .leaf(let leafNode):
+					let index = MLS.LeafIndex(value: UInt32(position / 2))
+					if index == myLeafIndex {
+						guard
+							leafNode.capabilities.extensions.contains(
+								slim)
+						else {
+							throw WireRuleError.slimMLSExtensionRequired
+						}
+					}
+					treeNodes.append(.leaf(try leafNode.record))
+					do {
+						let leaf = try ResolvedLeafNode(
+							resolving: leafNode, from: resolver,
+							using: provider,
+							authentication: leafAuthentication)
+						leaves.append((index, leaf))
+						signatures[leafNode.signatureRef] = leaf.signature
+						if let key = leaf.encryptionKey {
+							keys[leafNode.encryptionKeyRef] = key
+						}
+					} catch let error as UnresolvedReferences {
+						missing.formUnion(error.missing)
+					}
+				case .parent(let parent):
+					treeNodes.append(.parent(parent))
+					switch resolver.resolve(
+						parent.encryptionKey, using: provider)
+					{
+					case .resolved(let key): keys[parent.encryptionKey] = key
+					case .unresolved: break
+					case .invalid(let error): throw error
+					}
+				}
+			}
+			if !missing.isEmpty { throw UnresolvedReferences(missing: missing) }
+			let tree = try MLS.TreeKEM.RatchetTree(nodes: treeNodes)
+
+			try MLS.GroupEngine.validateJoinedTree(
+				tree, nodeKeys: Array(keys.values), treeHash: context.treeHash,
+				provider: provider)
+			_ = try EngineProjection.validatedRoster(
+				leaves, groupID: context.groupID,
+				groupRequirements: try MLS.GroupEngine.requiredCapabilities(
+					in: context.extensions),
+				provider: provider)
+			guard tree.leaf(at: signer) != nil else {
+				throw MLS.GroupError.blankSignerLeaf
+			}
+			guard tree.leaf(at: myLeafIndex) != nil else {
+				throw MLS.GroupError.ownLeafNotFound
+			}
+
+			let epoch = try MLS.KeySchedule.fromJoinerSecret(
+				provider, joinerSecret: joinerSecret, pskSecret: pskSecret,
+				groupContext: try context.mlsEncoded())
+			let (core, membership) = try MLS.GroupEngine.Core<EngineProjection>
+				.makeJoined(
+					MLS.GroupEngine.JoinInput(
+						context: context, tree: tree,
+						memberViews: Dictionary(
+							uniqueKeysWithValues: leaves.map {
+								($0.index, $0.leaf.view)
+							}),
+						signer: signer, myLeafIndex: myLeafIndex,
+						leafSecretKey: leafSecretKey,
+						pathSecret: pathSecret, epoch: epoch,
+						confirmationTag: confirmationTag),
+					provider: provider, postJoinCheck: postJoinCheck)
+			return Group(
+				core: core, membership: membership, keys: keys,
+				leafAuthentication: leafAuthentication, signatures: signatures,
+				classifier: classifier, postCommitCheck: postCommitCheck)
 		}
 
 		/// Every object the current tree references that this member holds:
 		/// credentials, signature keys, leaf and batch signatures, and HPKE
 		/// keys. A Welcome's carrier is built from it.
 		package func treeObjects() -> LargeObjectCarrier {
-			fatalError("unimplemented")
+			LargeObjectCarrier(
+				hpkePublicKeys: Array(keys.values),
+				signaturePublicKeys: core.memberViews.values.map(\.signatureKey),
+				credentials: core.memberViews.values.map(\.credential),
+				signatures: Array(signatures.values))
 		}
 
 		/// Adds the HPKE public keys in `carrier` that the current tree

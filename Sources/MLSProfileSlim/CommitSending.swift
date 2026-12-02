@@ -446,23 +446,22 @@ extension MLS.Slim.Group {
 		return try MLS.KeySchedule.pskSecret(provider, psks: resolved)
 	}
 
+	/// The key slot of the tree's node at `index`, if it is not blank.
+	func slot(atNode index: UInt32) -> MLS.Slim.HPKEPublicKeyRef? {
+		if MLS.TreeMath.isLeaf(index) {
+			return core.tree.leaf(at: MLS.LeafIndex(value: index / 2))?.encryptionKey
+		}
+		return core.tree.parent(at: index)?.encryptionKey
+	}
+
 	/// Drops keys and signatures the current tree no longer references.
 	mutating func pruneStores() throws {
 		let tree = core.tree
-		var slots: Set<MLS.Slim.HPKEPublicKeyRef> = []
-		var signatureRefs: Set<MLS.Slim.SignatureRef> = []
-		for index in 0..<tree.nodeCount {
-			if MLS.TreeMath.isLeaf(index) {
-				guard let record = tree.leaf(at: MLS.LeafIndex(value: index / 2))
-				else { continue }
-				slots.insert(record.encryptionKey)
-				signatureRefs.insert(
-					try MLS.Slim.LeafNode(mlsEncoded: record.encoded)
-						.signatureRef)
-			} else if let parent = tree.parent(at: index) {
-				slots.insert(parent.encryptionKey)
-			}
-		}
+		let slots = Set((0..<tree.nodeCount).compactMap { slot(atNode: $0) })
+		let signatureRefs = Set(
+			try tree.nonBlankLeaves().map {
+				try MLS.Slim.LeafNode(mlsEncoded: $0.record.encoded).signatureRef
+			})
 		keys = keys.filter { slots.contains($0.key) }
 		signatures = signatures.filter { signatureRefs.contains($0.key) }
 	}
