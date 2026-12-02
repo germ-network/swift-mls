@@ -1,0 +1,51 @@
+import MLSCodec
+import MLSFraming
+import MLSVocabulary
+
+extension MLS.Slim {
+	/// Whether a structure carrying a `SignatureOrRef` travels inside an
+	/// encrypted envelope, which fixes the variant it may use. -01 §5: "When
+	/// either signature is carried inside an encrypted envelope, it MUST use
+	/// the signature variant". §5.3, §8.3 and §9.2 require `signature_ref`
+	/// for every presentation in the clear.
+	public enum Envelope: Sendable, Hashable {
+		/// A `PublicMessage`, a standalone `GroupInfo`, or a `GroupInfo` in a
+		/// plaintext `WelcomeGroupInfo`.
+		case clear
+		/// A `PrivateMessageContent`, or the `GroupInfo` inside an encrypted
+		/// `WelcomeGroupInfo`.
+		case encrypted
+
+		/// The only `SignatureOrRef` variant this envelope admits.
+		public var signatureType: SignatureOrRefType {
+			switch self {
+			case .clear: .signatureRef
+			case .encrypted: .signature
+			}
+		}
+	}
+
+	/// A slim structure that decodes as TLS but breaks a rule -01 places on
+	/// it. Malformed TLS stays `MLS.CodecError`.
+	public enum WireRuleError: Error, Sendable, Equatable {
+		/// A `SignatureOrRef` whose variant its envelope forbids (-01 §5.3,
+		/// §8.3, §9.2).
+		case wrongSignatureType(required: SignatureOrRefType)
+		/// An application or proposal message without a framing signature
+		/// (-01 §9.2: "MUST be present whenever content_type is application
+		/// or proposal").
+		case signatureMissing(MLS.ContentType)
+		/// A commit without a framing signature: -01 §9.4's single-signature
+		/// construction. This package does not implement §9.4 and always
+		/// signs commits, a declared deviation from -01 §9.2.
+		case singleSignatureCommit
+		/// A `leaf_node_index` recipient in a Welcome whose `GroupInfo` is
+		/// encrypted (-01 §8.2).
+		case leafIndexRecipientWithEncryptedGroupInfo
+		/// A recipient identifier type with no defined layout (-01 §8.2).
+		case unknownRecipientIdentifierType(RecipientIdentifierType)
+		/// An RFC 9420 GroupInfo extension that -01 §13/§14 replace
+		/// (`ratchet_tree`, `external_pub`).
+		case rfc9420Extension(MLS.ExtensionType)
+	}
+}

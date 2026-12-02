@@ -1,0 +1,161 @@
+import Foundation
+import MLSCodec
+import MLSCrypto
+import MLSFraming
+import MLSProfileSlim
+import MLSVocabulary
+import Testing
+
+@Suite("Slim framing (draft-robert-mls-slim-01 §9-§9.2)")
+struct FramingTests {
+	typealias Slim = MLS.Slim
+
+	@Test(
+		"auth data is a presence octet, the SignatureOrRef, then the tag for commits",
+		.disabled("pending implementation"))
+	func authDataKnownAnswer() throws {}
+
+	@Test(
+		"auth data carries a confirmation tag exactly for commits; a commit without one does not encode",
+		.disabled("pending implementation"))
+	func authDataConfirmationTagOnlyForCommit() throws {}
+
+	@Test(
+		"in a public message an inline signature is rejected on decode and encode",
+		.disabled("pending implementation"))
+	func publicEnvelopeRejectsInlineSignature() throws {}
+
+	@Test(
+		"in private content a signature_ref is rejected on decode and encode",
+		.disabled("pending implementation"))
+	func privateEnvelopeRejectsSignatureRef() throws {}
+
+	@Test(
+		"application and proposal content without a signature is rejected",
+		.disabled("pending implementation"))
+	func missingSignatureRejectedForApplicationAndProposal() throws {}
+
+	@Test(
+		"a commit without a framing signature is rejected as a single-signature commit",
+		.disabled("pending implementation"))
+	func commitWithoutSignatureIsSingleSignatureCommit() throws {}
+
+	@Test(
+		"remove, PSK, reinit, external init, group context extensions and app data update round-trip",
+		.disabled("pending implementation"))
+	func leaflessProposalsRoundTrip() throws {}
+
+	@Test(
+		"each leafless proposal is its uint16 type then its RFC 9420 body",
+		.disabled("pending implementation"))
+	func leaflessProposalsKnownAnswer() throws {}
+
+	@Test(
+		"add and update proposals round-trip with slim key packages and leaves",
+		.disabled("pending implementation"), arguments: Fixture.suites)
+	func addAndUpdateProposalsRoundTrip(suite: MLS.CipherSuite) throws {}
+
+	@Test("an unknown or custom proposal type is rejected", .disabled("pending implementation"))
+	func unknownProposalTypeRejected() throws {}
+
+	@Test(
+		"a ProposalOrRef round-trips as a proposal and as a reference; an unknown tag is rejected",
+		.disabled("pending implementation"))
+	func proposalOrRefRoundTrips() throws {}
+
+	@Test(
+		"ProposalOrRef tags a proposal 1 and a reference 2",
+		.disabled("pending implementation"))
+	func proposalOrRefKnownAnswer() throws {}
+
+	@Test(
+		"a SlimCommit without a path round-trips with its presence octet",
+		.disabled("pending implementation"))
+	func commitWithoutPathRoundTrips() throws {}
+
+	@Test(
+		"a pathless SlimCommit is the proposals vector then presence octet 0",
+		.disabled("pending implementation"))
+	func commitWithoutPathKnownAnswer() throws {}
+
+	@Test(
+		"a SlimCommit with an update path round-trips", .disabled("pending implementation"),
+		arguments: Fixture.suites)
+	func commitWithPathRoundTrips(suite: MLS.CipherSuite) throws {}
+
+	@Test(
+		"SlimUpdatePathNode is a key ref then a vector of ciphertext refs",
+		.disabled("pending implementation"), arguments: Fixture.suites)
+	func updatePathNodeKnownAnswer(suite: MLS.CipherSuite) throws {}
+
+	@Test(
+		"SlimFramedContent bytes for application content",
+		.disabled("pending implementation"))
+	func framedContentKnownAnswer() throws {}
+
+	@Test(
+		"SlimFramedContent round-trips for application, proposal and commit",
+		.disabled("pending implementation"))
+	func framedContentRoundTripsEachContentType() throws {}
+
+	@Test("an unknown content type is rejected", .disabled("pending implementation"))
+	func unknownContentTypeRejected() throws {}
+
+	@Test(
+		"a member public message is content, auth data, then membership tag",
+		.disabled("pending implementation"))
+	func publicMessageKnownAnswer() throws {}
+
+	@Test(
+		"a public message carries a membership tag exactly for member senders",
+		.disabled("pending implementation"))
+	func publicMessageMembershipTagFollowsSender() throws {}
+
+	@Test(
+		"private message content round-trips with padding",
+		.disabled("pending implementation"))
+	func privateContentPaddingRoundTrips() throws {}
+
+	@Test(
+		"private content is the body, then auth data, then zero padding",
+		.disabled("pending implementation"))
+	func privateContentKnownAnswer() throws {}
+
+	@Test("non-zero padding is rejected", .disabled("pending implementation"))
+	func privateContentRejectsNonZeroPadding() throws {}
+
+	@Test(
+		"authenticated content with a non-slim-framing wire format is rejected",
+		.disabled("pending implementation"))
+	func authenticatedContentRejectsNonSlimWireFormat() throws {}
+
+	@Test(
+		"authenticated content is wire format, framed content, then auth data",
+		.disabled("pending implementation"))
+	func authenticatedContentKnownAnswer() throws {}
+
+	@Test(
+		"slim public framing requires a signature_ref and slim private framing an inline signature",
+		.disabled("pending implementation"))
+	func authenticatedContentEnvelopeFollowsWireFormat() throws {}
+
+	@Test(
+		"the TBS includes the group context only for senders that bind it",
+		.disabled("pending implementation"))
+	func toBeSignedBindsContextOnlyForMemberSenders() throws {}
+
+	@Test(
+		"the TBM is the TBS followed by the slim auth data bytes",
+		.disabled("pending implementation"))
+	func toBeMACedIsTBSThenSlimAuthData() throws {}
+
+	@Test(
+		"the confirmed transcript hash input is wire format and content only",
+		.disabled("pending implementation"))
+	func confirmedTranscriptHashInputOmitsSignature() throws {}
+
+	@Test(
+		"a proposal ref is RefHash over the encoded authenticated content",
+		.disabled("pending implementation"), arguments: Fixture.suites)
+	func proposalRefKnownAnswer(suite: MLS.CipherSuite) throws {}
+}

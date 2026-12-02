@@ -1,0 +1,342 @@
+import Foundation
+import MLSCodec
+import MLSCrypto
+import MLSExtensions
+import MLSFraming
+import MLSTreeMath
+import MLSVocabulary
+
+extension MLS.Slim {
+	/// -01 §9.2's `SlimProposal`: RFC 9420's `Proposal` with Add carrying a
+	/// ``KeyPackage`` and Update a ``LeafNode``; "Other proposal variants are
+	/// unchanged". An unrecognized proposal type is a decode error.
+	public enum Proposal: Sendable, Equatable {
+		case add(KeyPackage)
+		case update(LeafNode)
+		case remove(MLS.LeafIndex)
+		case preSharedKey(MLS.PreSharedKeyIdentifier)
+		case reInit(MLS.ReInitProposal)
+		case externalInit(MLS.ExternalInitProposal)
+		case groupContextExtensions([MLS.Extension])
+		/// draft-ietf-mls-extensions-09 §4.7's `AppDataUpdate` (0x0008).
+		case appDataUpdate(MLS.Extensions.AppDataUpdate)
+
+		public var proposalType: MLS.ProposalType {
+			fatalError("unimplemented")
+		}
+	}
+
+	/// RFC 9420 §12.4's `ProposalOrRef` over ``Proposal`` (-01 §9). The
+	/// reference is RFC 9420's `ProposalRef`; see
+	/// ``AuthenticatedContent/proposalRef(_:)`` for what it hashes.
+	public enum ProposalOrRef: Sendable, Equatable {
+		case proposal(Proposal)
+		case reference(MLS.HashReference)
+	}
+
+	/// -01 §9:
+	/// ```
+	/// struct {
+	///   HPKEPublicKeyRef  encryption_key_ref;
+	///   HPKECiphertextRef encrypted_path_secret_refs<V>;
+	/// } SlimUpdatePathNode;
+	/// ```
+	public struct UpdatePathNode: Hashable, Sendable {
+		public var encryptionKeyRef: HPKEPublicKeyRef
+		public var encryptedPathSecretRefs: [HPKECiphertextRef]
+
+		public init(
+			encryptionKeyRef: HPKEPublicKeyRef,
+			encryptedPathSecretRefs: [HPKECiphertextRef]
+		) {
+			self.encryptionKeyRef = encryptionKeyRef
+			self.encryptedPathSecretRefs = encryptedPathSecretRefs
+		}
+	}
+
+	/// -01 §9: `struct { SlimLeafNode leaf_node; SlimUpdatePathNode
+	/// nodes<V>; } SlimUpdatePath;`
+	public struct UpdatePath: Equatable, Sendable {
+		public var leafNode: LeafNode
+		public var nodes: [UpdatePathNode]
+
+		public init(leafNode: LeafNode, nodes: [UpdatePathNode]) {
+			self.leafNode = leafNode
+			self.nodes = nodes
+		}
+	}
+
+	/// -01 §9: `struct { ProposalOrRef proposals<V>; optional<SlimUpdatePath>
+	/// path; } SlimCommit;`
+	public struct Commit: Equatable, Sendable {
+		public var proposals: [ProposalOrRef]
+		public var path: UpdatePath?
+
+		public init(proposals: [ProposalOrRef], path: UpdatePath?) {
+			self.proposals = proposals
+			self.path = path
+		}
+	}
+
+	/// The `select (content_type)` body of -01 §9.2's `SlimFramedContent`
+	/// and `SlimPrivateMessageContent`.
+	public enum Content: Sendable, Equatable {
+		case application(Data)
+		case proposal(Proposal)
+		case commit(Commit)
+
+		public var contentType: MLS.ContentType {
+			switch self {
+			case .application: .application
+			case .proposal: .proposal
+			case .commit: .commit
+			}
+		}
+	}
+
+	/// -01 §9.2's `SlimFramedContent`.
+	public struct FramedContent: Sendable, Equatable {
+		public var groupID: Data
+		public var epoch: UInt64
+		public var sender: MLS.Sender
+		public var authenticatedData: Data
+		public var content: Content
+
+		public init(
+			groupID: Data, epoch: UInt64, sender: MLS.Sender, authenticatedData: Data,
+			content: Content
+		) {
+			self.groupID = groupID
+			self.epoch = epoch
+			self.sender = sender
+			self.authenticatedData = authenticatedData
+			self.content = content
+		}
+	}
+
+	/// -01 §9.2:
+	/// ```
+	/// struct {
+	///   optional<SignatureOrRef> signature;
+	///   select (SlimFramedContent.content_type) {
+	///     case commit: MAC confirmation_tag;
+	///     case application:
+	///     case proposal: struct{};
+	///   };
+	/// } SlimFramedContentAuthData;
+	/// ```
+	/// Not `MLSCodable`: the codec needs the content type and the
+	/// ``Envelope``. It enforces -01 §9.2's rules: a signature is present
+	/// (an absent one on a commit is
+	/// ``WireRuleError/singleSignatureCommit``) and uses the envelope's
+	/// variant.
+	public struct FramedContentAuthData: Sendable, Equatable {
+		public var signature: SignatureOrRef
+		/// Present exactly when the content type is `commit`. Encoding a
+		/// commit without one throws `MLS.FramingError.confirmationTagMissing`;
+		/// on other content it is not written, as in the RFC 9420 profile.
+		public var confirmationTag: MLS.ConfirmationTag?
+
+		public init(signature: SignatureOrRef, confirmationTag: MLS.ConfirmationTag?) {
+			self.signature = signature
+			self.confirmationTag = confirmationTag
+		}
+
+		public func encode(
+			contentType: MLS.ContentType, in envelope: Envelope,
+			to writer: inout MLS.Writer
+		) throws {
+			fatalError("unimplemented")
+		}
+
+		public static func decode(
+			contentType: MLS.ContentType, in envelope: Envelope,
+			from reader: inout MLS.Reader
+		) throws -> Self {
+			fatalError("unimplemented")
+		}
+	}
+
+	/// -01 §9.2: `struct { WireFormat wire_format; SlimFramedContent
+	/// content; SlimFramedContentAuthData auth; } SlimAuthenticatedContent;`
+	/// `wireFormat` is ``Draft01/WireFormat/publicMessage`` (the
+	/// ``Envelope/clear`` envelope) or ``Draft01/WireFormat/privateMessage``
+	/// (``Envelope/encrypted``); any other value is rejected.
+	public struct AuthenticatedContent: Sendable, Equatable {
+		public var wireFormat: MLS.WireFormat
+		public var content: FramedContent
+		public var auth: FramedContentAuthData
+
+		public init(
+			wireFormat: MLS.WireFormat, content: FramedContent,
+			auth: FramedContentAuthData
+		) {
+			self.wireFormat = wireFormat
+			self.content = content
+			self.auth = auth
+		}
+	}
+
+	/// -01 §9.2's `SlimPublicMessage`: the ``Envelope/clear`` envelope, so
+	/// its signature is a `signature_ref`.
+	public struct PublicMessage: Sendable, Equatable {
+		public var content: FramedContent
+		public var auth: FramedContentAuthData
+		/// Present exactly when `content.sender` is a member.
+		public var membershipTag: MLS.MembershipTag?
+
+		public init(
+			content: FramedContent, auth: FramedContentAuthData,
+			membershipTag: MLS.MembershipTag?
+		) {
+			self.content = content
+			self.auth = auth
+			self.membershipTag = membershipTag
+		}
+	}
+
+	/// -01 §9.2's `SlimPrivateMessageContent`: the ``Envelope/encrypted``
+	/// envelope, so its signature is an inline `signature`. Not
+	/// `MLSCodable`: decoding needs the outer `content_type`, and the padding
+	/// runs to the end of the plaintext. The outer `SlimPrivateMessage` is
+	/// field-for-field RFC 9420's, so it is `MLS.PrivateMessage`.
+	public struct PrivateMessageContent: Sendable, Equatable {
+		public var content: Content
+		public var auth: FramedContentAuthData
+
+		public init(content: Content, auth: FramedContentAuthData) {
+			self.content = content
+			self.auth = auth
+		}
+
+		public func encode(paddingLength: Int) throws -> Data {
+			fatalError("unimplemented")
+		}
+
+		/// Rejects non-zero padding with `MLS.FramingError.paddingNotZero`.
+		public static func decode(_ plaintext: Data, contentType: MLS.ContentType) throws
+			-> Self
+		{
+			fatalError("unimplemented")
+		}
+	}
+}
+
+extension MLS.Slim.FramedContent {
+	/// The parts of -01 §9.2's `SlimFramedContentTBS`, for signing,
+	/// `SlimAuthenticatedContentTBM` (`toBeMACed(encodedAuthData:)` with
+	/// ``MLS/Slim/FramedContentAuthData/encode(contentType:in:to:)``'s
+	/// bytes) and the transcript hash. `groupContext` is included only when
+	/// `sender` binds it.
+	public func signedContent(
+		wireFormat: MLS.WireFormat, groupContext: MLS.GroupContext
+	) throws -> MLS.Framing.SignedContent {
+		fatalError("unimplemented")
+	}
+}
+
+extension MLS.Slim.AuthenticatedContent {
+	/// -01 §9.2's `SlimConfirmedTranscriptHashInput`: `wire_format` and
+	/// `content` only. Unlike RFC 9420's, it carries no signature.
+	public func confirmedTranscriptHashInput() throws -> Data {
+		fatalError("unimplemented")
+	}
+
+	/// `RefHash(Draft01.proposalRefLabel, Encode(self))`. This package's
+	/// reading, not the draft's (see ``MLS/Slim/Draft01/proposalRefLabel``).
+	public func proposalRef(_ provider: any MLS.CipherSuiteProvider) throws
+		-> MLS.HashReference
+	{
+		fatalError("unimplemented")
+	}
+}
+
+extension MLS.Slim.Proposal: MLSCodable {
+	public func encode(to writer: inout MLS.Writer) throws {
+		fatalError("unimplemented")
+	}
+
+	public init(from reader: inout MLS.Reader) throws {
+		fatalError("unimplemented")
+	}
+}
+
+extension MLS.Slim.ProposalOrRef: MLSCodable {
+	public func encode(to writer: inout MLS.Writer) throws {
+		fatalError("unimplemented")
+	}
+
+	public init(from reader: inout MLS.Reader) throws {
+		fatalError("unimplemented")
+	}
+}
+
+extension MLS.Slim.UpdatePathNode: MLSCodable {
+	public func encode(to writer: inout MLS.Writer) throws {
+		fatalError("unimplemented")
+	}
+
+	public init(from reader: inout MLS.Reader) throws {
+		fatalError("unimplemented")
+	}
+}
+
+extension MLS.Slim.UpdatePath: MLSCodable {
+	public func encode(to writer: inout MLS.Writer) throws {
+		fatalError("unimplemented")
+	}
+
+	public init(from reader: inout MLS.Reader) throws {
+		fatalError("unimplemented")
+	}
+}
+
+extension MLS.Slim.Commit: MLSCodable {
+	public func encode(to writer: inout MLS.Writer) throws {
+		fatalError("unimplemented")
+	}
+
+	public init(from reader: inout MLS.Reader) throws {
+		fatalError("unimplemented")
+	}
+}
+
+extension MLS.Slim.Content: MLSCodable {
+	public func encode(to writer: inout MLS.Writer) throws {
+		fatalError("unimplemented")
+	}
+
+	public init(from reader: inout MLS.Reader) throws {
+		fatalError("unimplemented")
+	}
+}
+
+extension MLS.Slim.FramedContent: MLSCodable {
+	public func encode(to writer: inout MLS.Writer) throws {
+		fatalError("unimplemented")
+	}
+
+	public init(from reader: inout MLS.Reader) throws {
+		fatalError("unimplemented")
+	}
+}
+
+extension MLS.Slim.AuthenticatedContent: MLSCodable {
+	public func encode(to writer: inout MLS.Writer) throws {
+		fatalError("unimplemented")
+	}
+
+	public init(from reader: inout MLS.Reader) throws {
+		fatalError("unimplemented")
+	}
+}
+
+extension MLS.Slim.PublicMessage: MLSCodable {
+	public func encode(to writer: inout MLS.Writer) throws {
+		fatalError("unimplemented")
+	}
+
+	public init(from reader: inout MLS.Reader) throws {
+		fatalError("unimplemented")
+	}
+}

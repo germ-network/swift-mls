@@ -2,6 +2,8 @@ import Foundation
 import MLSCodec
 import MLSCrypto
 import MLSExtensions
+import MLSFraming
+import MLSVocabulary
 
 extension MLS.Slim {
 	/// The home for every draft-robert-mls-slim-01 label and code point this
@@ -47,6 +49,34 @@ extension MLS.Slim {
 		public enum ComponentID {
 			public static let outerKeyPackageHash = MLS.Extensions.ComponentID(0x8001)
 		}
+
+		/// -01 §16.2 Table 4's suggested `WireFormat` allocations (§11).
+		public enum WireFormat {
+			public static let welcome = MLS.WireFormat(id: 0x0007)
+			public static let keyPackage = MLS.WireFormat(id: 0x0008)
+			public static let groupInfo = MLS.WireFormat(id: 0x0009)
+			public static let publicMessage = MLS.WireFormat(id: 0x000A)
+			public static let privateMessage = MLS.WireFormat(id: 0x000B)
+		}
+
+		/// -01 §16.1 Table 3's suggested extension type allocations (§12-§14).
+		public enum ExtensionType {
+			public static let slimMLS = MLS.ExtensionType(rawValue: 0x000C)
+			public static let slimRatchetTree = MLS.ExtensionType(rawValue: 0x000D)
+			public static let slimExternalPub = MLS.ExtensionType(rawValue: 0x000E)
+		}
+
+		/// -01 §8.2's `RecipientIdentifierType` code points.
+		public enum RecipientIdentifierType {
+			public static let keyPackageRef = MLS.Slim.RecipientIdentifierType(id: 1)
+			public static let leafNodeIndex = MLS.Slim.RecipientIdentifierType(id: 2)
+		}
+
+		/// -01 never says what a slim `ProposalRef` hashes (§9 keeps RFC 9420's
+		/// `ProposalOrRef`). This package reads it as RFC 9420 §5.2's
+		/// `MakeProposalRef` with this label over the encoded slim
+		/// `AuthenticatedContent`. This package's reading, not the draft's.
+		public static let proposalRefLabel = "MLS 1.0 Proposal Reference"
 
 		/// -01 §7.1 uses `HashWithLabel` without defining it. This package
 		/// reads it as RFC 9420 §5.2's RefHash shape with the
