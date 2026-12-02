@@ -83,10 +83,59 @@ struct ExtensionsTests {
 		#expect(try Slim.decodeRatchetTree(expected) == nodes)
 	}
 
-	@Test(
-		"a slim ratchet tree with leaves round-trips", .disabled("pending implementation"),
-		arguments: Fixture.suites)
-	func ratchetTreeWithLeavesRoundTrip(suite: MLS.CipherSuite) throws {}
+	@Test("a slim ratchet tree with leaves round-trips", arguments: Fixture.suites)
+	func ratchetTreeWithLeavesRoundTrip(suite: MLS.CipherSuite) throws {
+		let provider = try Fixture.provider(suite)
+		let nh = try provider.hash(Data()).count
+		let caps = MLS.Capabilities(
+			versions: [.mls10], cipherSuites: [suite],
+			extensions: [], proposals: [], credentials: [.init(.basic)])
+		let lifetime = MLS.Lifetime(notBefore: 10, notAfter: 20)
+		let kpTBS = try Slim.LeafNodeTBS(
+			encryptionKeyRef: Slim.HPKEPublicKeyRef(Data(repeating: 0x11, count: nh)),
+			signatureKeyRef: Slim.SignaturePublicKeyRef(
+				Data(repeating: 0x22, count: nh)),
+			credentialRef: Slim.CredentialRef(Data(repeating: 0x33, count: nh)),
+			capabilities: caps,
+			source: .keyPackage(lifetime),
+			extensions: [],
+			placement: .keyPackage)
+		let proof = Slim.KeyPackageMerkleProof(
+			leafIndex: 0, treeSize: 1, path: [])
+		let kpLeaf = try Slim.LeafNode(
+			tbs: kpTBS,
+			signatureRef: Slim.SignatureRef(Data(repeating: 0x44, count: nh)),
+			proof: proof)
+
+		let updateTBS = try Slim.LeafNodeTBS(
+			encryptionKeyRef: Slim.HPKEPublicKeyRef(Data(repeating: 0x55, count: nh)),
+			signatureKeyRef: Slim.SignaturePublicKeyRef(
+				Data(repeating: 0x66, count: nh)),
+			credentialRef: Slim.CredentialRef(Data(repeating: 0x77, count: nh)),
+			capabilities: caps,
+			source: .update,
+			extensions: [],
+			placement: .inGroup(
+				groupID: Data([0xAA]), leafIndex: MLS.LeafIndex(value: 1)))
+		let updateLeaf = try Slim.LeafNode(
+			tbs: updateTBS,
+			signatureRef: Slim.SignatureRef(Data(repeating: 0x88, count: nh)),
+			proof: nil)
+
+		let parent = MLS.TreeKEM.ParentNode<Slim.HPKEPublicKeyRef>(
+			encryptionKey: Slim.HPKEPublicKeyRef(Data(repeating: 0x99, count: nh)),
+			parentHash: Data(repeating: 0xAA, count: nh),
+			unmergedLeaves: [MLS.LeafIndex(value: 1)])
+
+		let nodes: [Slim.Node?] = [.leaf(kpLeaf), .parent(parent), .leaf(updateLeaf)]
+		let encoded = try Slim.encodeRatchetTree(nodes)
+		var reader = MLS.Reader(encoded)
+		let body = Data(try reader.readOpaque())
+		#expect(body.starts(with: Data([0x01, 0x01]) + (try kpLeaf.mlsEncoded())))
+		let decoded = try Slim.decodeRatchetTree(encoded)
+		#expect(decoded == nodes)
+		#expect(try Slim.encodeRatchetTree(decoded) == encoded)
+	}
 
 	@Test("bytes after the node vector are rejected")
 	func ratchetTreeRejectsTrailingBytes() throws {

@@ -112,10 +112,54 @@ struct MessageTests {
 		}
 	}
 
-	@Test(
-		"a slim key package message round-trips", .disabled("pending implementation"),
-		arguments: Fixture.suites)
-	func keyPackageWireFormatRoundTrips(suite: MLS.CipherSuite) throws {}
+	@Test("a slim key package message round-trips", arguments: Fixture.suites)
+	func keyPackageWireFormatRoundTrips(suite: MLS.CipherSuite) throws {
+		let provider = try Fixture.provider(suite)
+		let nh = try provider.hash(Data()).count
+		let caps = MLS.Capabilities(
+			versions: [.mls10], cipherSuites: [suite],
+			extensions: [], proposals: [], credentials: [.init(.basic)])
+		let tbs = try Slim.LeafNodeTBS(
+			encryptionKeyRef: Slim.HPKEPublicKeyRef(Data(repeating: 0x11, count: nh)),
+			signatureKeyRef: Slim.SignaturePublicKeyRef(
+				Data(repeating: 0x22, count: nh)),
+			credentialRef: Slim.CredentialRef(Data(repeating: 0x33, count: nh)),
+			capabilities: caps,
+			source: .keyPackage(MLS.Lifetime(notBefore: 10, notAfter: 20)),
+			extensions: [],
+			placement: .keyPackage)
+		let leaf = try Slim.LeafNode(
+			tbs: tbs,
+			signatureRef: Slim.SignatureRef(Data(repeating: 0x44, count: nh)),
+			proof: Slim.KeyPackageMerkleProof(leafIndex: 0, treeSize: 1, path: []))
+		let kp = Slim.KeyPackage(
+			outerKeyPackage: Slim.OuterKeyPackage(
+				version: .mls10,
+				cipherSuite: suite,
+				initKeyRef: Slim.HPKEPublicKeyRef(Data(repeating: 0xAA, count: nh)),
+				extensions: []),
+			leafNode: leaf)
+		let msg = Slim.Message.keyPackage(kp)
+		#expect(msg.wireFormat == Slim.Draft01.WireFormat.keyPackage)
+		let bytes = try msg.mlsEncoded()
+		let decoded = try Slim.Message(mlsEncoded: bytes)
+		#expect(decoded == msg)
+		#expect(try decoded.mlsEncoded() == bytes)
+
+		let badVersion = MLS.ProtocolVersion(id: 2)
+		var badKP = kp
+		badKP.outerKeyPackage.version = badVersion
+		#expect(throws: MLS.WireError.unsupportedProtocolVersion(badVersion)) {
+			_ = try Slim.Message.keyPackage(badKP).mlsEncoded()
+		}
+		var rawWriter = MLS.Writer()
+		try rawWriter.encode(MLS.ProtocolVersion.mls10)
+		try rawWriter.encode(Slim.Draft01.WireFormat.keyPackage)
+		try rawWriter.encode(badKP)
+		#expect(throws: MLS.WireError.unsupportedProtocolVersion(badVersion)) {
+			_ = try Slim.Message(mlsEncoded: rawWriter.data)
+		}
+	}
 
 	@Test("every RFC 9420 wire format is rejected", arguments: [UInt16(1), 2, 3, 4, 5])
 	func rfc9420WireFormatsRejected(wireFormat: UInt16) throws {
