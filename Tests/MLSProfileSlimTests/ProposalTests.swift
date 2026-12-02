@@ -267,28 +267,124 @@ import Testing
 		}
 	}
 
-	@Test(
-		"a custom proposal type round-trips as type and opaque body",
-		.disabled("Pending implementation"))
-	func customProposalRoundTrips() throws {}
+	private static let customType = MLS.ProposalType(rawValue: 0xF001)
+	private static let body = Data([0xDE, 0xAD, 0xBE, 0xEF])
 
-	@Test("proposal type 0 is rejected on decode", .disabled("Pending implementation"))
-	func reservedProposalTypeRejected() throws {}
+	private func customMembers(
+		_ names: String...
+	) throws -> [Fixture.Member] {
+		try names.map {
+			try Fixture.member(
+				identity: $0,
+				capabilities: Fixture.capabilities(
+					.init(id: 0x0001),
+					extensions: [
+						Fixture.appDataDictionaryType,
+						MLS.Slim.Draft01.ExtensionType.slimMLS,
+					], proposals: [Self.customType]))
+		}
+	}
 
-	@Test(
-		"a custom proposal whose type has a typed arm, or is 0, fails to encode",
-		.disabled("Pending implementation"))
-	func customProposalWithTypedTypeFailsToEncode() throws {}
+	@Test("a custom proposal type round-trips as type and opaque body")
+	func customProposalRoundTrips() throws {
+		let proposal = Slim.Proposal.custom(type: Self.customType, body: Self.body)
+		let bytes = try proposal.mlsEncoded()
+		#expect(bytes == Data([0xF0, 0x01, 0x04]) + Self.body)
+		let decoded = try Slim.Proposal(mlsEncoded: bytes)
+		#expect(decoded == proposal)
+		#expect(try decoded.mlsEncoded() == bytes)
+		#expect(decoded.proposalType == Self.customType)
+	}
 
-	@Test(
-		"a classifier-recognized custom add adds its KeyPackage's leaf",
-		.disabled("Pending implementation"))
-	func customProposalClassifiedAsAdd() throws {}
+	@Test("proposal type 0 is rejected on decode")
+	func reservedProposalTypeRejected() throws {
+		#expect(throws: MLS.WireError.unknownProposalType(0)) {
+			_ = try Slim.Proposal(mlsEncoded: Data([0x00, 0x00, 0x00]))
+		}
+	}
 
-	@Test(
-		"an unclassified custom proposal is reported in the commit effects",
-		.disabled("Pending implementation"))
-	func opaqueCustomProposalSurfacesInEffects() throws {}
+	@Test("a custom proposal whose type has a typed arm, or is 0, fails to encode")
+	func customProposalWithTypedTypeFailsToEncode() throws {
+		for raw: UInt16 in [0x0000, 0x0001, 0x0007, 0x0008] {
+			for type in [MLS.ProposalType(rawValue: raw), .unknown(raw)] {
+				let proposal = Slim.Proposal.custom(type: type, body: Self.body)
+				#expect(throws: MLS.WireError.unknownProposalType(raw)) {
+					_ = try proposal.mlsEncoded()
+				}
+			}
+		}
+	}
+
+	@Test("custom types round-trip byte-exact; a truncated or non-minimal body is rejected")
+	func customProposalEdgeBodies() throws {
+		for raw: UInt16 in [0x0009, 0x0A0A, 0xF001, 0xFFFF] {
+			let proposal = Slim.Proposal.custom(
+				type: MLS.ProposalType(rawValue: raw), body: Self.body)
+			let bytes = try proposal.mlsEncoded()
+			#expect(try Slim.Proposal(mlsEncoded: bytes) == proposal)
+		}
+		for bytes: [UInt8] in [
+			[0xF0, 0x01, 0x05, 0xDE, 0xAD, 0xBE, 0xEF], [0xF0, 0x01, 0x40, 0x01, 0xAA],
+			[0xF0, 0x01, 0x04, 0xDE, 0xAD, 0xBE, 0xEF, 0x00],
+		] {
+			#expect(throws: (any Error).self) {
+				_ = try Slim.Proposal(mlsEncoded: Data(bytes))
+			}
+		}
+	}
+
+	@Test("a classifier-recognized custom add adds its KeyPackage's leaf")
+	func customProposalClassifiedAsAdd() throws {
+		let classifier = Slim.CustomProposalClassifier { type, body in
+			type == Self.customType ? .add(try Slim.KeyPackage(mlsEncoded: body)) : nil
+		}
+		let members = try customMembers("alice", "bob", "carol")
+		let (alice, bob, carol) = (members[0], members[1], members[2])
+		func custom(_ member: Fixture.Member) throws -> Slim.ProposalOrRef {
+			.proposal(
+				.custom(
+					type: Self.customType,
+					body: try member.keyPackage.mlsEncoded()))
+		}
+		let first = try Fixture.commit(
+			try alice.create(classifier: classifier), alice,
+			proposals: [try custom(bob)], carrier: bob.carrier, path: false)
+		#expect(first.after.roster.count == 2)
+		let bobAt1 = try Fixture.join(bob, first, at: 1, classifier: classifier)
+		let second = try Fixture.commit(
+			first.after, alice, proposals: [try custom(carol)], carrier: carol.carrier)
+		#expect(
+			second.effects.events.contains {
+				if case .added(leaf: MLS.LeafIndex(value: 2), _) = $0 {
+					return true
+				}
+				return false
+			})
+		let bobAt2 = try Fixture.receive(bobAt1, bob, second).applied
+		#expect(bobAt2.roster.count == 3)
+	}
+
+	@Test("an unclassified custom proposal is reported in the commit effects")
+	func opaqueCustomProposalSurfacesInEffects() throws {
+		let members = try customMembers("alice", "bob")
+		let (alice, bob) = (members[0], members[1])
+		let first = try Fixture.commit(
+			try alice.create(), alice, proposals: [Fixture.add(bob)],
+			carrier: bob.carrier, path: false)
+		let bobAt1 = try Fixture.join(bob, first, at: 1)
+		let second = try Fixture.commit(
+			first.after, alice,
+			proposals: [.proposal(.custom(type: Self.customType, body: Self.body))])
+		let expected = MLS.CommitEffect.customProposal(
+			type: Self.customType, body: Self.body)
+		#expect(second.effects.events.contains(expected))
+		let received = try Fixture.receive(bobAt1, bob, second)
+		guard case .applied(let effects) = received.result else {
+			throw Fixture.Failure("custom proposal commit was not applied")
+		}
+		#expect(effects.events.contains(expected))
+		#expect(received.group.roster.count == 2)
+	}
 
 	@Test(
 		"committing or validating with a verified proposal from an earlier epoch or another group throws referencedProposalWrongEpoch or wrongGroup"

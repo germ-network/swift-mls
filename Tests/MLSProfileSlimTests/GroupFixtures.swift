@@ -29,6 +29,7 @@ extension Fixture {
 		func create(
 			groupID: Data = Data("group".utf8), extensions: [MLS.Extension] = [],
 			epochSecret: SecretBytes? = nil,
+			classifier: MLS.Slim.CustomProposalClassifier = .opaque,
 			postCommitCheck: MLS.Slim.Group.StateCheck? = nil
 		) throws -> MLS.Slim.Group {
 			try MLS.Slim.Group.create(
@@ -38,7 +39,7 @@ extension Fixture {
 				epochSecret: epochSecret
 					?? SecretBytes(randomByteCount: provider.hashSize),
 				lifetimeCheck: .unchecked, leafAuthentication: .standard,
-				classifier: .opaque, postCommitCheck: postCommitCheck)
+				classifier: classifier, postCommitCheck: postCommitCheck)
 		}
 	}
 
@@ -122,6 +123,7 @@ extension Fixture {
 		_ joiner: Member, _ sent: Sent, at leaf: UInt32,
 		carrier: MLS.Slim.LargeObjectCarrier? = nil, signer: UInt32 = 0,
 		context: MLS.GroupContext? = nil, tree: [MLS.Slim.Node?]? = nil,
+		classifier: MLS.Slim.CustomProposalClassifier = .opaque,
 		postCommitCheck: MLS.Slim.Group.StateCheck? = nil
 	) throws -> MLS.Slim.Group {
 		let index = MLS.LeafIndex(value: leaf)
@@ -135,7 +137,7 @@ extension Fixture {
 			pskSecret: sent.welcome.inputs.pskSecret,
 			pathSecret: sent.welcome.inputs.pathSecrets[index],
 			confirmationTag: sent.welcome.confirmationTag,
-			leafAuthentication: .standard, classifier: .opaque,
+			leafAuthentication: .standard, classifier: classifier,
 			postCommitCheck: postCommitCheck)
 	}
 

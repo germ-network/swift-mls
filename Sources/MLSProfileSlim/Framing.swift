@@ -331,6 +331,12 @@ extension MLS.Slim.AuthenticatedContent {
 
 extension MLS.Slim.Proposal: MLSCodable {
 	public func encode(to writer: inout MLS.Writer) throws {
+		if case .custom(let type, _) = self {
+			let raw = type.rawValue
+			guard raw != 0, MLS.KnownProposalType(rawValue: raw) == nil else {
+				throw MLS.WireError.unknownProposalType(raw)
+			}
+		}
 		try writer.encode(proposalType)
 		switch self {
 		case .add(let keyPackage): try writer.encode(keyPackage)
@@ -357,7 +363,8 @@ extension MLS.Slim.Proposal: MLSCodable {
 		case .known(.groupContextExtensions):
 			self = .groupContextExtensions(try reader.decodeExtensionList())
 		case .known(.appDataUpdate): self = .appDataUpdate(try reader.decode())
-		case .unknown(let raw): throw MLS.WireError.unknownProposalType(raw)
+		case .unknown(0): throw MLS.WireError.unknownProposalType(0)
+		case let type: self = .custom(type: type, body: Data(try reader.readOpaque()))
 		}
 	}
 }
