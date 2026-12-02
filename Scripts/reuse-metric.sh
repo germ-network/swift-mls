@@ -11,7 +11,8 @@
 #      plus MLSVocabulary and R is MLSProfileRFC9420. The RFC profile's change against
 #      the pre-engine baseline is printed alongside.
 #   3  clones: 50-token windows (comments and string contents ignored) of MLSProfileSlim
-#      that also occur in another library target.
+#      that also occur in another library target. The tokenizer does not model nested block
+#      comments, raw strings or string interpolation, so it can only under-report clones.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 rev="${1:-HEAD}"
@@ -38,8 +39,9 @@ package = json.loads(
         capture_output=True, text=True).stdout)
 libraries = {t["name"]: t for t in package["targets"] if t["type"] == "regular"}
 deps = {
-    name: [d["byName"][0] for d in t["dependencies"]
-           if "byName" in d and d["byName"][0] in libraries]
+    name: [dep for d in t["dependencies"]
+           for dep in [(d.get("byName") or d.get("target") or [None])[0]]
+           if dep in libraries]
     for name, t in libraries.items()}
 
 
@@ -69,6 +71,8 @@ def closure(root):
 
 
 def pct(part, whole):
+    if whole == 0:
+        return "n/a"
     return f"{100 * part / whole:.1f}%"
 
 
