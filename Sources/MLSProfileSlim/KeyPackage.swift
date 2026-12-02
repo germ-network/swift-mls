@@ -1,6 +1,7 @@
 import Foundation
 import MLSCodec
 import MLSCrypto
+import MLSExtensions
 import MLSFraming
 import MLSVocabulary
 
@@ -140,3 +141,6 @@ extension MLS.Slim.OuterKeyPackageHash: MLSCodable {
 		value = Data(try reader.readOpaque())
 	}
 }
+
+let appDataDictionaryType = MLS.ExtensionType(
+	rawValue: MLS.Extensions.AppDataDictionary.extensionType)
