@@ -16,8 +16,7 @@ extension MLS.Slim {
 		/// The `app_data_dictionary` or the component does not decode,
 		/// including a dictionary that repeats some other component.
 		case malformedOuterKeyPackageHash
-		/// The component appears more than once, in one
-		/// `app_data_dictionary` or across two of them.
+		/// The `app_data_dictionary` holds the component more than once.
 		case duplicateOuterKeyPackageHash
 		/// The component is not the hash of the KeyPackage's outer fields.
 		case outerKeyPackageHashMismatch
@@ -76,16 +75,7 @@ extension MLS.Slim.ResolvedLeafNode {
 		guard case .keyPackage = leafNode.source, let proof = leafNode.proof else {
 			throw MLS.GroupError.wrongLeafNodeSource
 		}
-		let root: Data
-		do {
-			root = try MLS.Slim.KeyPackageMerkle.reconstructedRoot(
-				from: proof,
-				leafHash: leafNode.toBeSigned(placement: .keyPackage)
-					.merkleLeafHash(using: provider),
-				using: provider)
-		} catch is MLS.Slim.KeyPackageMerkleError {
-			throw MLS.Slim.KeyPackageError.invalidMerkleProof
-		}
+		let root = try leafNode.reconstructedBatchRoot(using: provider)
 		let batch = MLS.Slim.KeyPackageBatchTBS(
 			version: version, cipherSuite: cipherSuite,
 			signatureKeyRef: leafNode.signatureKeyRef, treeSize: proof.treeSize,
@@ -101,7 +91,7 @@ extension MLS.Slim.ResolvedLeafNode {
 extension MLS.Slim.ResolvedKeyPackage {
 	/// RFC 9420 §10.1 with -01 §7.3's exceptions, beyond the checks
 	/// resolution already made: version and cipher suite against
-	/// `groupContext`, §7.3 leaf policy, the batch signature over the root
+	/// `groupContext`, RFC 9420 §7.3 leaf policy, the batch signature over the root
 	/// the proof reconstructs (no outer or per-package signature exists),
 	/// then every resolved HPKE key. Structure first, signatures next, keys last, as
 	/// the RFC 9420 profile orders §10.1.
@@ -109,6 +99,90 @@ extension MLS.Slim.ResolvedKeyPackage {
 		groupContext: MLS.GroupContext, roster: MLS.GroupEngine.LeafPolicyRoster,
 		currentTime: UInt64?, using provider: any MLS.CipherSuiteProvider
 	) throws {
-		fatalError("unimplemented")
+		let outer = keyPackage.outerKeyPackage
+		guard outer.version == groupContext.version else {
+			throw MLS.GroupError.protocolVersionMismatch
+		}
+		guard outer.cipherSuite == groupContext.cipherSuite else {
+			throw MLS.GroupError.cipherSuiteMismatch
+		}
+		try MLS.GroupEngine.validateLeafPolicy(
+			leaf.view, in: .keyPackage, roster: roster, currentTime: currentTime,
+			maxTotalLifetime: nil)
+		try leaf.verifyBatchSignature(
+			version: outer.version, cipherSuite: outer.cipherSuite, using: provider)
+		if let initKey { try provider.validateHpkePublicKey(initKey) }
+		if let encryptionKey = leaf.encryptionKey {
+			try provider.validateHpkePublicKey(encryptionKey)
+		}
+	}
+}
+
+extension MLS.Slim.LeafNode {
+	/// The Merkle root this `key_package` leaf's inclusion proof
+	/// reconstructs (-01 §7.1). A proof that reconstructs none throws
+	/// ``MLS/Slim/KeyPackageError/invalidMerkleProof``.
+	func reconstructedBatchRoot(using provider: any MLS.CipherSuiteProvider) throws -> Data {
+		guard let proof else { throw MLS.GroupError.wrongLeafNodeSource }
+		do {
+			return try MLS.Slim.KeyPackageMerkle.reconstructedRoot(
+				from: proof,
+				leafHash: toBeSigned(placement: .keyPackage).merkleLeafHash(
+					using: provider),
+				using: provider)
+		} catch is MLS.Slim.KeyPackageMerkleError {
+			throw MLS.Slim.KeyPackageError.invalidMerkleProof
+		}
+	}
+}
+
+extension MLS.Slim.KeyPackage {
+	/// Every -01 §7/§7.1/§7.2 rule that needs no resolved object, so a
+	/// package invalid on its face is rejected before anything is fetched.
+	func validateStructure(using provider: any MLS.CipherSuiteProvider) throws {
+		guard outerKeyPackage.version == .mls10 else {
+			throw MLS.GroupError.protocolVersionMismatch
+		}
+		guard outerKeyPackage.cipherSuite == provider.cipherSuite else {
+			throw MLS.GroupError.cipherSuiteMismatch
+		}
+		guard case .keyPackage = leafNode.source else {
+			throw MLS.GroupError.wrongLeafNodeSource
+		}
+		guard outerKeyPackage.initKeyRef != leafNode.encryptionKeyRef else {
+			throw MLS.GroupError.keyPackageInitKeyReused
+		}
+		let outerHash = try leafNode.outerKeyPackageHash()
+		guard outerHash == (try .compute(for: outerKeyPackage, using: provider)) else {
+			throw MLS.Slim.KeyPackageError.outerKeyPackageHashMismatch
+		}
+		_ = try leafNode.reconstructedBatchRoot(using: provider)
+	}
+}
+
+extension MLS.Slim.LeafNode {
+	/// The one ``MLS/Slim/OuterKeyPackageHash`` component of this leaf's
+	/// `app_data_dictionary` (-01 §7.2).
+	fileprivate func outerKeyPackageHash() throws -> MLS.Slim.OuterKeyPackageHash {
+		let id = MLS.Slim.Draft01.ComponentID.outerKeyPackageHash
+		guard let ext = extensions.first(where: { $0.type == appDataDictionaryType }) else {
+			throw MLS.Slim.KeyPackageError.missingOuterKeyPackageHash
+		}
+		let dictionary: MLS.Extensions.AppDataDictionary
+		do {
+			dictionary = try MLS.Extensions.AppDataDictionary(mlsEncoded: ext.data)
+		} catch MLS.Extensions.AppDataDictionary.WireError.duplicate(id) {
+			throw MLS.Slim.KeyPackageError.duplicateOuterKeyPackageHash
+		} catch {
+			throw MLS.Slim.KeyPackageError.malformedOuterKeyPackageHash
+		}
+		guard let value = dictionary.components[id] else {
+			throw MLS.Slim.KeyPackageError.missingOuterKeyPackageHash
+		}
+		do {
+			return try MLS.Slim.OuterKeyPackageHash(mlsEncoded: value)
+		} catch {
+			throw MLS.Slim.KeyPackageError.malformedOuterKeyPackageHash
+		}
 	}
 }

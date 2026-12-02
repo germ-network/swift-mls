@@ -115,9 +115,6 @@ extension MLS.Slim.KeyPackage {
 	}
 }
 
-private let appDataDictionaryType = MLS.ExtensionType(
-	rawValue: MLS.Extensions.AppDataDictionary.extensionType)
-
 extension [MLS.Extension] {
 	/// These extensions with `outer`'s ``MLS/Slim/OuterKeyPackageHash``
 	/// component in the first `app_data_dictionary`, which is appended when

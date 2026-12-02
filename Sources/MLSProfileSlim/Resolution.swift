@@ -110,6 +110,7 @@ extension MLS.Slim {
 			resolving keyPackage: KeyPackage, from resolver: LargeObjectResolver,
 			using provider: any MLS.CipherSuiteProvider
 		) throws {
+			try keyPackage.validateStructure(using: provider)
 			var references = ReferenceCollector(resolver: resolver, provider: provider)
 			let leafFields = references.fields(of: keyPackage.leafNode)
 			let initKey = references.optional(keyPackage.outerKeyPackage.initKeyRef)

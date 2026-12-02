@@ -70,6 +70,17 @@ import Testing
 		for (index, keyPackage) in keyPackages.enumerated() {
 			let resolved = try Slim.ResolvedKeyPackage(
 				resolving: keyPackage, from: resolver, using: signer.provider)
+			try resolved.validate(
+				groupContext: MLS.GroupContext(
+					version: .mls10, cipherSuite: suite, groupID: Data([1]),
+					epoch: 0,
+					treeHash: Data(), confirmedTranscriptHash: Data(),
+					extensions: []),
+				roster: MLS.GroupEngine.LeafPolicyRoster(
+					groupRequirements: nil,
+					memberCredentialTypes: [.init(.basic)],
+					memberCapabilities: [Fixture.capabilities(suite)]),
+				currentTime: 500, using: signer.provider)
 			#expect(resolved.initKey == entries[index].initKey)
 			#expect(resolved.leaf.encryptionKey == entries[index].encryptionKey)
 			#expect(resolved.leaf.signatureKey == signer.publicKey)

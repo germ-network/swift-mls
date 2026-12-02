@@ -144,8 +144,26 @@ import Testing
 		}
 		#expect(invalidKey == .lengthMismatch(expected: provider.hashSize, actual: 5))
 
+		// The package is otherwise valid on its face: its outer hash covers the
+		// short init key reference.
 		var batch = try Fixture.handBatch(signer)
-		batch.keyPackages[0].outerKeyPackage.initKeyRef = Slim.HPKEPublicKeyRef(Data([9]))
+		var package = batch.keyPackages[0]
+		package.outerKeyPackage.initKeyRef = Slim.HPKEPublicKeyRef(Data([9]))
+		let packageLeaf = package.leafNode
+		let hashEntry = try Fixture.outerHashEntry(
+			for: package.outerKeyPackage, using: provider)
+		let packageTBS = try Slim.LeafNodeTBS(
+			encryptionKeyRef: packageLeaf.encryptionKeyRef,
+			signatureKeyRef: packageLeaf.signatureKeyRef,
+			credentialRef: packageLeaf.credentialRef,
+			capabilities: packageLeaf.capabilities,
+			source: packageLeaf.source,
+			extensions: [try Fixture.appDataExtension([hashEntry])],
+			placement: .keyPackage)
+		package.leafNode = try Slim.LeafNode(
+			tbs: packageTBS, signatureRef: packageLeaf.signatureRef,
+			proof: packageLeaf.proof)
+		batch.keyPackages[0] = package
 		let invalidInitKey = #expect(throws: Slim.InvalidReference.self) {
 			try batch.resolved()
 		}
