@@ -509,7 +509,7 @@ import Testing
 	}
 
 	@Test(
-		"proposing an Add whose leaf does not list slim_mls throws, and an invalid private proposal throws without a group to adopt"
+		"proposing an Add whose leaf does not list slim_mls throws, and an invalid private proposal is rejected with its generation spent"
 	)
 	func proposalRulesAndInvalidPrivateProposal() throws {
 		let suite = MLS.CipherSuite(id: 0x0001)
@@ -552,10 +552,39 @@ import Testing
 		).encode(paddingLength: 0)
 		let message = try Fixture.seal(&sender, alice, body, .proposal)
 		let hashSize = alice.provider.hashSize
-		#expect(throws: Slim.InvalidReference.lengthMismatch(expected: hashSize, actual: 3))
-		{
-			try b.verifying(
+		let transition = try b.verifying(
+			bob.provider, proposal: .privateMessage(message), carrier: .init())
+		guard case .rejected(let rejection) = transition.output else {
+			throw Fixture.Failure("an invalid private proposal was not rejected")
+		}
+		#expect(
+			rejection.reason as? Slim.InvalidReference
+				== .lengthMismatch(expected: hashSize, actual: 3))
+		#expect(rejection.sender == a.myLeafIndex)
+		#expect(rejection.epoch == 1)
+		#expect(throws: MLS.GroupError.generationAlreadyConsumed(generation: 0)) {
+			try transition.group.verifying(
 				bob.provider, proposal: .privateMessage(message), carrier: .init())
+		}
+	}
+
+	@Test(
+		"proposing a custom proposal the classifier maps to an update throws migratedUpdateHasNoPendingSecret"
+	)
+	func customUpdateNotProposable() throws {
+		let members = try customMembers("alice", "bob")
+		let (alice, bob) = (members[0], members[1])
+		let classifier = Slim.CustomProposalClassifier { type, body in
+			type == Self.customType ? .update(try Slim.LeafNode(mlsEncoded: body)) : nil
+		}
+		let group = try alice.create(classifier: classifier)
+		#expect(throws: MLS.GroupError.migratedUpdateHasNoPendingSecret) {
+			try group.proposing(
+				alice.provider,
+				.custom(
+					type: Self.customType,
+					body: try bob.keyPackage.leafNode.mlsEncoded()),
+				carrier: bob.carrier, sign: alice.sign)
 		}
 	}
 }

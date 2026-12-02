@@ -46,7 +46,9 @@ extension MLS.Slim {
 		/// key_package batch signatures), kept so this member can hand a joiner
 		/// every object the tree references (-01 §6 local cache).
 		var signatures: [SignatureRef: Signature]
-		/// Which custom proposal types edit the tree. One value per group.
+		/// Which custom proposal types edit the tree. One value per group, and
+		/// every member must use the same classifier: members that disagree
+		/// derive different trees, and the commit fails its confirmation tag.
 		let classifier: CustomProposalClassifier
 		/// A consumer check on every commit this group receives, run after the
 		/// confirmation tag verifies; throwing rejects the commit. One value

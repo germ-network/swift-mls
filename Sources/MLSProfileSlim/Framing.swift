@@ -24,7 +24,7 @@ extension MLS.Slim {
 		/// A proposal type this package has no typed arm for, encoded as
 		/// `type || opaque body<V>`. -01 and RFC 9420 §12.1 prescribe no body
 		/// framing for such types; the `opaque<V>` wrapper is this package's
-		/// reading, not the draft's, matching the convention peers use. A type
+		/// reading, not the draft's. A type
 		/// with a typed arm or type 0 is not a custom type and fails to encode.
 		/// The group's classifier decides whether a custom type edits the tree.
 		case custom(type: MLS.ProposalType, body: Data)

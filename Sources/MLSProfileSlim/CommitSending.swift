@@ -116,31 +116,17 @@ extension MLS.Slim.Group {
 							newIdentity, tbs: tbs, proposals: resolved,
 							extensions: provisionalExtensions)
 					}
-					let signature = Slim.Signature(
-						try MLS.sign(
-							sign, role: .leafNode, label: "LeafNodeTBS",
-							content: try tbs.mlsEncoded()))
-					let signatureRef = try Slim.SignatureRef.compute(
-						for: signature, using: provider)
-					let leaf = try Slim.LeafNode(
-						tbs: tbs, signatureRef: signatureRef, proof: nil)
-					let objects = Slim.LargeObjectCarrier(
-						hpkePublicKeys: [
-							randomness.leafEncryptionPublicKey
-						],
-						signaturePublicKeys: [signatureKey],
-						credentials: [credential],
-						signatures: [signature])
+					let (leaf, objects) = try signedLeaf(
+						tbs,
+						encryptionKey: randomness.leafEncryptionPublicKey,
+						signatureKey: signatureKey, credential: credential,
+						sign: sign, provider)
 					outgoing.merge(objects)
-					learnedKeys[leaf.encryptionKeyRef] =
+					learnedKeys[leaf.leafNode.encryptionKeyRef] =
 						randomness.leafEncryptionPublicKey
-					learnedSignatures[signatureRef] = signature
-					var pathResolver = Slim.LargeObjectResolver()
-					try pathResolver.add(objects, using: provider)
-					return try Slim.ResolvedLeafNode(
-						resolving: leaf, from: pathResolver,
-						using: provider,
-						authentication: leafAuthentication)
+					learnedSignatures[leaf.leafNode.signatureRef] =
+						leaf.signature
+					return leaf
 				},
 				frame: { path in
 					let updatePath = try path.map {
@@ -172,7 +158,7 @@ extension MLS.Slim.Group {
 			throw Slim.UnresolvedReferences(missing: missing)
 		}
 		guard let (framed, signedContent, signature) = sealing else {
-			throw MLS.CryptoError.signatureVerificationFailed
+			preconditionFailure("the engine frames every commit it constructs")
 		}
 
 		let confirmationTag = constructed.confirmationTag
@@ -199,8 +185,9 @@ extension MLS.Slim.Group {
 	/// Frames `proposal` from this member. A private proposal spends a
 	/// handshake generation, so the returned group must be adopted. An
 	/// Update goes through ``proposingUpdate(_:encryptionKey:sign:framing:reuseGuard:paddingLength:newIdentity:)``,
-	/// which keeps its secret key; `.update` here throws
-	/// `migratedUpdateHasNoPendingSecret` (no retained secret for the leaf), `.reInit` throws `unsupportedReInit`
+	/// which keeps its secret key; `.update`, and a custom proposal the group's
+	/// classifier maps to an update, throw `migratedUpdateHasNoPendingSecret`
+	/// (no retained secret for the leaf), `.reInit` throws `unsupportedReInit`
 	/// and `.externalInit` throws `externalInitInRegularCommit`.
 	public func proposing(
 		_ provider: any MLS.CipherSuiteProvider,
@@ -220,6 +207,9 @@ extension MLS.Slim.Group {
 		let resolved = try MLS.Slim.ResolvedProposal(
 			resolving: proposal, from: try resolver(carrier: carrier, using: provider),
 			using: provider, classifier: classifier, authentication: leafAuthentication)
+		if case .customUpdate = resolved {
+			throw MLS.GroupError.migratedUpdateHasNoPendingSecret
+		}
 		try Self.requireSlimMLS([resolved])
 		return try sendingProposal(
 			provider, proposal, resolved: resolved, carrier: carrier, sign: sign,
@@ -260,27 +250,15 @@ extension MLS.Slim.Group {
 				extensions: context.extensions,
 				in: .updateProposal(replacedKey: current.encryptionKey))
 		}
-		let leafSignature = Slim.Signature(
-			try MLS.sign(
-				sign, role: .leafNode, label: "LeafNodeTBS",
-				content: try tbs.mlsEncoded()))
-		let leaf = try Slim.LeafNode(
-			tbs: tbs, signatureRef: try .compute(for: leafSignature, using: provider),
-			proof: nil)
-		let objects = Slim.LargeObjectCarrier(
-			hpkePublicKeys: [encryptionKey.publicKey],
-			signaturePublicKeys: [signatureKey],
-			credentials: [credential], signatures: [leafSignature])
-		var resolver = Slim.LargeObjectResolver()
-		try resolver.add(objects, using: provider)
-		let resolved = try Slim.ResolvedLeafNode(
-			resolving: leaf, from: resolver, using: provider,
-			authentication: leafAuthentication)
+		let (resolved, objects) = try signedLeaf(
+			tbs, encryptionKey: encryptionKey.publicKey, signatureKey: signatureKey,
+			credential: credential, sign: sign, provider)
 		try leafAuthentication.verify(
 			resolved, .inGroup(groupID: context.groupID, leafIndex: myLeafIndex),
 			provider)
 		return try sendingProposal(
-			provider, .update(leaf), resolved: .update(resolved), carrier: objects,
+			provider, .update(resolved.leafNode), resolved: .update(resolved),
+			carrier: objects,
 			sign: sign, framing: framing, reuseGuard: reuseGuard,
 			paddingLength: paddingLength, pendingUpdate: encryptionKey)
 	}
@@ -552,6 +530,33 @@ extension MLS.Slim.Group {
 			default: break
 			}
 		}
+	}
+
+	/// Signs `tbs` with `sign` as this member's leaf and resolves it against
+	/// the objects it names, returned as the carrier a receiver needs.
+	func signedLeaf(
+		_ tbs: MLS.Slim.LeafNodeTBS, encryptionKey: MLS.HpkePublicKey,
+		signatureKey: MLS.SignaturePublicKey, credential: MLS.Credential,
+		sign: MLS.SigningClosure, _ provider: any MLS.CipherSuiteProvider
+	) throws -> (resolved: MLS.Slim.ResolvedLeafNode, objects: MLS.Slim.LargeObjectCarrier) {
+		typealias Slim = MLS.Slim
+		let signature = Slim.Signature(
+			try MLS.sign(
+				sign, role: .leafNode, label: "LeafNodeTBS",
+				content: try tbs.mlsEncoded()))
+		let leaf = try Slim.LeafNode(
+			tbs: tbs, signatureRef: try .compute(for: signature, using: provider),
+			proof: nil)
+		let objects = Slim.LargeObjectCarrier(
+			hpkePublicKeys: [encryptionKey], signaturePublicKeys: [signatureKey],
+			credentials: [credential], signatures: [signature])
+		var resolver = Slim.LargeObjectResolver()
+		try resolver.add(objects, using: provider)
+		return (
+			try Slim.ResolvedLeafNode(
+				resolving: leaf, from: resolver, using: provider,
+				authentication: leafAuthentication), objects
+		)
 	}
 
 	/// What a rotating commit's path leaf must satisfy against the members

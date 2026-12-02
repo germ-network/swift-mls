@@ -83,24 +83,22 @@ extension MLS.Slim.Group {
 		lifetimeCheck: MLS.LifetimeCheck
 	) throws -> MLS.Slim.CommitValidation {
 		try requireCurrent(message)
-		guard case .commit = message.content.content.content else {
+		guard case .commit = message.frame.content.content.content else {
 			throw MLS.GroupError.notACommit
 		}
 		return privateCommitOutcome(
-			provider,
-			Frame(
-				content: message.content, sender: message.sender,
-				signatureKey: message.senderSignatureKey),
-			carrier: carrier, verifiedProposals: verifiedProposals, psk: psk,
+			provider, message.frame, carrier: carrier,
+			verifiedProposals: verifiedProposals, psk: psk,
 			lifetimeCheck: lifetimeCheck)
 	}
 
 	/// Verifies a proposal message and resolves what it references, for a
-	/// later commit by reference. A private proposal spends a generation when
-	/// it verifies or returns `.unresolved`; any other failure, such as an
-	/// invalid reference, throws and spends nothing, because no group is
-	/// returned to hold the spent generation. A public proposal throws
-	/// ``MLS/Slim/UnresolvedReferences`` for unresolved references. A message
+	/// later commit by reference. A private proposal spends a generation once
+	/// it opens, whether it verifies, returns `.unresolved` or is `.rejected`
+	/// (an invalid reference, for example), so adopt the returned group. A
+	/// public proposal spends nothing: it throws
+	/// ``MLS/Slim/UnresolvedReferences`` for unresolved references and the
+	/// resolution or verification error otherwise. A message
 	/// that is not a proposal throws `notAProposal`. Whether the proposal is
 	/// valid to commit is decided when a commit names it.
 	public func verifying(
@@ -120,7 +118,7 @@ extension MLS.Slim.Group {
 				provider, message, expecting: .proposal)
 			return MLS.Slim.Transition(
 				group: group,
-				output: try group.privateProposalOutcome(
+				output: group.privateProposalOutcome(
 					provider, frame, carrier: carrier))
 		default:
 			throw MLS.GroupError.notAProposal
@@ -130,17 +128,17 @@ extension MLS.Slim.Group {
 	/// Retries a private proposal that returned `.unresolved`. Throws
 	/// `wrongGroup` or `wrongEpoch` for a message opened in another group or
 	/// epoch, and `notAProposal` for a held commit, before resolving anything.
+	/// A proposal that resolves but fails verification returns `.rejected`.
 	public func verifying(
 		_ provider: any MLS.CipherSuiteProvider,
 		held message: MLS.Slim.UnresolvedMessage,
 		carrier: MLS.Slim.LargeObjectCarrier
 	) throws -> MLS.Slim.ProposalVerification {
 		try requireCurrent(message)
-		return try privateProposalOutcome(
-			provider,
-			Frame(
-				content: message.content, sender: message.sender,
-				signatureKey: message.senderSignatureKey), carrier: carrier)
+		guard case .proposal = message.frame.content.content.content else {
+			throw MLS.GroupError.notAProposal
+		}
+		return privateProposalOutcome(provider, message.frame, carrier: carrier)
 	}
 
 	/// Decrypts and verifies an application message. Throws
@@ -193,7 +191,7 @@ extension MLS.Slim.Group {
 		guard held.epoch == context.epoch else {
 			throw MLS.GroupError.wrongEpoch(expected: context.epoch, actual: held.epoch)
 		}
-		guard held.content.content.groupID == context.groupID else {
+		guard held.frame.content.content.groupID == context.groupID else {
 			throw MLS.GroupError.wrongGroup
 		}
 	}
@@ -310,9 +308,7 @@ extension MLS.Slim.Group {
 		} catch let error as MLS.Slim.UnresolvedReferences {
 			return .unresolved(
 				MLS.Slim.UnresolvedMessage(
-					missing: error.missing, sender: frame.sender,
-					epoch: frame.content.content.epoch, content: frame.content,
-					senderSignatureKey: frame.signatureKey))
+					missing: error.missing, frame: frame))
 		} catch {
 			return .rejected(
 				MLS.CommitRejection(
@@ -484,20 +480,24 @@ extension MLS.Slim.Group {
 	}
 
 	/// A private proposal's outcome, after its key is spent: unresolved
-	/// references are held for a retry; anything else throws.
+	/// references are held for a retry and any other failure is a rejection,
+	/// so the spent generation is never lost.
 	func privateProposalOutcome(
 		_ provider: any MLS.CipherSuiteProvider, _ frame: Frame,
 		carrier: MLS.Slim.LargeObjectCarrier
-	) throws -> MLS.Slim.ProposalVerification {
+	) -> MLS.Slim.ProposalVerification {
 		do {
 			return try proposalOutcome(
 				provider, frame, carrier: carrier, verifying: nil)
 		} catch let error as MLS.Slim.UnresolvedReferences {
 			return .unresolved(
 				MLS.Slim.UnresolvedMessage(
-					missing: error.missing, sender: frame.sender,
-					epoch: frame.content.content.epoch, content: frame.content,
-					senderSignatureKey: frame.signatureKey))
+					missing: error.missing, frame: frame))
+		} catch {
+			return .rejected(
+				MLS.CommitRejection(
+					sender: frame.sender, epoch: frame.content.content.epoch,
+					reason: error))
 		}
 	}
 

@@ -62,6 +62,9 @@ extension MLS.Slim {
 	/// The outcome of receiving an authentic proposal.
 	public enum ProposalVerification: Sendable {
 		case verified(VerifiedProposal)
+		/// A private proposal that opened but failed verification. Nothing to
+		/// hold; the spent generation stays spent in the transition's `group`.
+		case rejected(CommitRejection)
 		/// As ``CommitValidation/unresolved(_:)``, for a private proposal.
 		case unresolved(UnresolvedMessage)
 	}
@@ -74,10 +77,9 @@ extension MLS.Slim {
 	public struct UnresolvedMessage: Sendable {
 		/// What to fetch before retrying.
 		public let missing: Set<ReferenceID>
-		public let sender: MLS.LeafIndex
-		public let epoch: UInt64
-		let content: AuthenticatedContent
-		let senderSignatureKey: MLS.SignaturePublicKey
+		public var sender: MLS.LeafIndex { frame.sender }
+		public var epoch: UInt64 { frame.content.content.epoch }
+		let frame: Group.Frame
 	}
 
 	/// A validated epoch advance, applied onto the live group with
