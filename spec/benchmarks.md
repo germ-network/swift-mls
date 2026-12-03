@@ -38,7 +38,7 @@ classical/PQ halves). The same identity rotation therefore costs, today:
 | construction | leaf sigs | framing sigs | total | wire bytes |
 |---|---:|---:|---:|---:|
 | RFC 9420 baseline, 4 groups (arithmetic over the measured single-group rotation; no four-group harness yet) | 4 | 4 | **8** | 1,964 |
-| single-signature (phase 8 target) | 4 | 0 | 4 | — |
+| single-signature (phase 8 target) | 4 | 0 | 4 | blocked: draft defect |
 | shared leaf (phase 9 target) | 1 | 4 | 5 | — |
 | both (the draft candidate) | 1 | 0 | **1** | — |
 
@@ -50,3 +50,39 @@ sizes in phase 10, where the byte column is what changes dramatically
 Suite-1 sizes are exact and asserted; other suites differ only by their
 fixed primitive sizes (P-521 signatures are variable-length DER on this
 stack, which is why the pinned suite is 1).
+
+## `MLS.Slim` (draft-robert-mls-slim-01, this implementation)
+
+`SlimBenchmarkTests` asserts every figure in this table exactly, in the
+baseline's scenario with one difference: every leaf's capabilities list
+`slim_mls` (required to create a Slim group) and `app_data_dictionary`
+(required of a leaf that carries one, as every SlimKeyPackage leaf does),
+4 bytes the baseline's leaves do not have. Commits use public-message
+framing. The Welcome encrypts its GroupInfo.
+
+A Slim message names its keys, credentials, HPKE ciphertexts and signatures
+by reference. The objects themselves travel in a `LargeObjectCarrier` beside
+it, which the delivery service may trim per recipient, "e.g., to omit objects
+the recipient already has cached" (-01 §6.1). So the carrier is measured
+separately, as its §6.1 struct encoding with no wrapper (-01 defines none),
+and the column below is what this implementation emits: every object the
+message references.
+
+| message | message bytes | carrier bytes (as emitted) |
+|---|---:|---:|
+| KeyPackage | 256 | 178 |
+| Add commit (1 → 2 members, full path) | 641 | 418 |
+| Welcome (one new member) | 858 | 5 (empty) |
+| **Rotation commit (empty, full path, 2 members)** | **419** | 329 |
+
+A joiner also needs the objects the group's tree references, which the
+delivery service supplies from its cache. They are not in the Welcome's
+carrier and not in the table.
+
+One rotation carries **2 signatures**, both 64-byte Ed25519 and both in the
+carrier: the framing signature and the UpdatePath leaf's signature. -01 §9.2
+would omit the framing signature for a path commit that keeps its signature
+key. This implementation sends it on every commit, a declared deviation (see
+[`README.md`](README.md)), because the §9.4 single-signature construction is
+blocked on a draft defect. The single-signature row above therefore stays
+unmeasured.
