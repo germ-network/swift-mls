@@ -231,56 +231,18 @@ extension MLS.Slim {
 			guard context.extensions.contains(where: { $0.type == slim }) else {
 				throw WireRuleError.slimMLSExtensionRequired
 			}
-			guard let last = nodes.last else { throw MLS.TreeKEM.TreeError.emptyTree }
-			guard last != nil else { throw MLS.TreeKEM.TreeError.trailingBlankLeaves }
+			let ownNode = Int(myLeafIndex.value).multipliedReportingOverflow(by: 2)
+			if !ownNode.overflow, ownNode.partialValue < nodes.count,
+				case .leaf(let own)? = nodes[ownNode.partialValue],
+				!own.capabilities.extensions.contains(slim)
+			{
+				throw WireRuleError.slimMLSExtensionRequired
+			}
 			var resolver = LargeObjectResolver()
 			try resolver.add(carrier, using: provider)
-
-			var treeNodes: [MLS.TreeKEM.TreeNode<HPKEPublicKeyRef>?] = []
-			var leaves: [(index: MLS.LeafIndex, leaf: ResolvedLeafNode)] = []
-			var keys: [HPKEPublicKeyRef: MLS.HpkePublicKey] = [:]
-			var signatures: [SignatureRef: Signature] = [:]
-			var missing: Set<ReferenceID> = []
-			for (position, node) in nodes.enumerated() {
-				switch node {
-				case nil: treeNodes.append(nil)
-				case .leaf(let leafNode):
-					let index = MLS.LeafIndex(value: UInt32(position / 2))
-					if index == myLeafIndex {
-						guard
-							leafNode.capabilities.extensions.contains(
-								slim)
-						else {
-							throw WireRuleError.slimMLSExtensionRequired
-						}
-					}
-					treeNodes.append(.leaf(try leafNode.record))
-					do {
-						let leaf = try ResolvedLeafNode(
-							resolving: leafNode, from: resolver,
-							using: provider,
-							authentication: leafAuthentication)
-						leaves.append((index, leaf))
-						signatures[leafNode.signatureRef] = leaf.signature
-						if let key = leaf.encryptionKey {
-							keys[leafNode.encryptionKeyRef] = key
-						}
-					} catch let error as UnresolvedReferences {
-						missing.formUnion(error.missing)
-					}
-				case .parent(let parent):
-					treeNodes.append(.parent(parent))
-					switch resolver.resolve(
-						parent.encryptionKey, using: provider)
-					{
-					case .resolved(let key): keys[parent.encryptionKey] = key
-					case .unresolved: break
-					case .invalid(let error): throw error
-					}
-				}
-			}
-			if !missing.isEmpty { throw UnresolvedReferences(missing: missing) }
-			let tree = try MLS.TreeKEM.RatchetTree(nodes: treeNodes)
+			let (tree, leaves, keys, signatures) = try resolvedTree(
+				nodes, from: resolver, using: provider,
+				authentication: leafAuthentication)
 
 			try MLS.GroupEngine.validateJoinedTree(
 				tree, nodeKeys: Array(keys.values), treeHash: context.treeHash,

@@ -80,6 +80,8 @@ import Testing
 		let carol = try Fixture.member(identity: "carol")
 		let three = try Fixture.commit(
 			sent.after, alice, proposals: [Fixture.add(carol)], carrier: carol.carrier)
+		#expect(
+			try Fixture.join(carol, three, at: 2).unresolvedEncryptionKeys.isEmpty)
 		var threeWithoutKeys = three.after.treeObjects()
 		threeWithoutKeys.hpkePublicKeys = []
 		let joinedCarol = try Fixture.join(carol, three, at: 2, carrier: threeWithoutKeys)

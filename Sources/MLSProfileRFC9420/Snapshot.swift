@@ -17,6 +17,10 @@ extension MLS.RFC9420.Group {
 	typealias ChainArchive = MLS.GroupEngine.ChainArchive
 	typealias SkippedKeyArchive = MLS.GroupEngine.SkippedKeyArchive
 	typealias RetentionArchive = MLS.GroupEngine.RetentionArchive
+	typealias CoreArchive = MLS.GroupEngine.CoreArchive
+	typealias MembershipArchive = MLS.GroupEngine.MembershipArchive
+	typealias FormatProbe = MLS.GroupEngine.FormatProbe
+	typealias SnapshotConfig = MLS.GroupEngine.SnapshotConfig
 }
 
 extension MLS.RFC9420.Group {
@@ -52,91 +56,6 @@ extension MLS.RFC9420.Group {
 			case format = 0
 			case core = 1
 			case memberships = 2
-		}
-	}
-
-	/// The client-agnostic half of the schema (D18 / `GroupCore`): every field
-	/// identical across a group's local memberships. Coding keys are its own,
-	/// independent of `SnapshotFormat1`'s flat numbering.
-	struct CoreArchive: Codable, Sendable, Equatable {
-		var groupContext: Data
-		var ratchetTree: Data
-		var interimTranscriptHash: Data
-		var epochSecrets: EpochSecretsArchive
-		var resumptionPsks: MLS.RFC9420.IntegerKeyedMap<SecretField<SecretBytes>>
-		var messageSecrets: MLS.RFC9420.IntegerKeyedMap<MessageSecretStoreArchive>
-		var retention: RetentionArchive
-		/// spec/snapshot.md §4.5 defines no config keys for format 1, and format 2
-		/// carries none either, so this is always absent. Modeled as an optional
-		/// purely so a *present* config section is decoded (and then rejected at
-		/// restore) rather than silently ignored.
-		var config: SnapshotConfig?
-		/// draft-ietf-mls-extensions-08 §4.4 Exporter Tree (`spec/snapshot.md`
-		/// §4.6): the current epoch's *consuming* tree persisted as its surviving
-		/// node-secret frontier — never the `application_export_secret` root, so a
-		/// component consumed before archiving stays unrecoverable (RFC 9420 §9.2
-		/// forward secrecy). Reuses `SecretTreeStateArchive`; its `leafCount` is
-		/// always 2^16. Absent only in a migration source predating the exporter
-		/// tree (see restore) — then the group has none and `safeExportSecret`
-		/// throws until it advances an epoch (FS-safe: nothing re-derivable).
-		var exporterTree: SecretTreeStateArchive?
-
-		enum CodingKeys: Int, CodingKey, ArchiveIntegerCodingKey {
-			case groupContext = 0
-			case ratchetTree = 1
-			case interimTranscriptHash = 2
-			case epochSecrets = 3
-			case resumptionPsks = 4
-			case messageSecrets = 5
-			case retention = 6
-			case config = 7
-			case exporterTree = 8
-		}
-	}
-
-	/// One local membership's per-client state (D18 / `Membership`): its HPKE
-	/// secret keys along its own direct path, and its pending self-Update. The
-	/// leaf index is the map key in `Snapshot.memberships`, so it is not repeated
-	/// here.
-	///
-	/// `pendingUpdate` is the set of proposed new leaf key pairs directly (a set —
-	/// the committer, not the proposer, picks which lands), keyed by dense index
-	/// `0..<count`. The epoch and own-leaf node the live tuple also carries are
-	/// NOT stored: both are derivable at restore — the epoch is the current epoch
-	/// (a pending Update is cleared on every advance, so it is only ever valid for
-	/// `group_context.epoch`), and the node is `2 · leaf`. Absent when none is
-	/// outstanding; never empty when present.
-	struct MembershipArchive: Codable, Sendable, Equatable {
-		var treeSecretKeys: MLS.RFC9420.IntegerKeyedMap<SecretField<SecretBytes>>
-		var pendingUpdate: MLS.RFC9420.IntegerKeyedMap<PendingUpdateEntryArchive>?
-		/// This membership's own send ratchets for the current epoch
-		/// (spec/snapshot.md §4.1.2 `own_send`). Absent when the membership
-		/// has not sent this epoch (restore re-seeds lazily from the secret tree);
-		/// present ⟹ both ratchets seeded. Like `pendingUpdate`, its epoch is not
-		/// stored — it is the group's current epoch by construction.
-		var ownSend: OwnSendArchive?
-
-		enum CodingKeys: Int, CodingKey, ArchiveIntegerCodingKey {
-			case treeSecretKeys = 0
-			case pendingUpdate = 1
-			case ownSend = 2
-		}
-	}
-
-	/// Reads just the `format` field so `restore(from archive:)` can dispatch to
-	/// the matching decode without first committing to a struct shape. `format`
-	/// is key 0, so under spec/snapshot.md §3's strictly-increasing-keys rule it
-	/// is always the FIRST entry of the top-level map: the §5 dispatch is "read
-	/// the first entry, select the schema, then decode the whole item strictly
-	/// under it." This probe is the "read the first entry" step. When §8's
-	/// hostile-decode strictness lands (which makes any unknown map key an
-	/// error), this becomes a below-struct peek of that first entry rather than a
-	/// struct decode — no exemption from the strictness, because it never decodes
-	/// the rest of the map.
-	struct FormatProbe: Decodable {
-		var format: UInt64
-		enum CodingKeys: Int, CodingKey, ArchiveIntegerCodingKey {
-			case format = 0
 		}
 	}
 
@@ -213,10 +132,6 @@ extension MLS.RFC9420.Group {
 			case application = 1
 		}
 	}
-
-	/// Empty by design (spec/snapshot.md §4.5). Its only job is to make a
-	/// *present* config section decodable so restore can reject it.
-	struct SnapshotConfig: Codable, Sendable, Equatable {}
 }
 
 // MARK: - Encode
@@ -231,30 +146,7 @@ extension MLS.RFC9420.Group {
 	public func makeSnapshot() throws -> Snapshot {
 		var treeWriter = MLS.Writer()
 		try treeWriter.encodeVector(try tree.nodes)
-
-		// Only the retention-window-conformant epochs are archived.
-		let resumptionPsksMap = MLS.GroupEngine.resumptionPskArchive(
-			resumptionPsks, epoch: context.epoch, policy: retention)
-		let messageSecretsMap = try MLS.GroupEngine.messageSecretsArchive(
-			messageSecrets, epoch: context.epoch, policy: retention)
-
-		// The current epoch's Exporter Tree, persisted as its surviving frontier
-		// (never the root) — installed on every epoch-entry path, so present here.
-		guard let currentExporterTree = exporterTrees[context.epoch] else {
-			throw MLS.RFC9420.GroupError.exporterTreeUnavailable
-		}
-		let exporterTreeArchive = SecretTreeStateArchive(exporterTree: currentExporterTree)
-
-		let core = CoreArchive(
-			groupContext: try context.mlsEncoded(),
-			ratchetTree: treeWriter.data,
-			interimTranscriptHash: interimTranscriptHash,
-			epochSecrets: EpochSecretsArchive(epoch),
-			resumptionPsks: resumptionPsksMap,
-			messageSecrets: messageSecretsMap,
-			retention: try RetentionArchive(narrowing: retention),
-			config: nil,
-			exporterTree: exporterTreeArchive)
+		let coreArchive = try CoreArchive(core.state, ratchetTree: treeWriter.data)
 
 		// One entry per local membership, keyed by leaf index (membership
 		// identity). `uniqueKeysWithValues` would trap on a duplicate leaf, which
@@ -265,33 +157,11 @@ extension MLS.RFC9420.Group {
 				uniqueKeysWithValues: memberships.map {
 					(
 						UInt64($0.leafIndex.value),
-						Self.makeMembershipArchive(
-							$0, currentEpoch: context.epoch)
+						MembershipArchive($0, currentEpoch: context.epoch)
 					)
 				}))
 
-		return Snapshot(format: 2, core: core, memberships: membershipsMap)
-	}
-
-	/// One membership's per-client archive: its tree-path secret keys, its
-	/// pending self-Update (index-keyed entries, absent when none is outstanding),
-	/// and its own send ratchets for `currentEpoch` (absent when unseeded, or when
-	/// tagged for another epoch — a live group's `ownSend` is reset to the current
-	/// epoch on every advance, so that only guards a stale in-memory tag).
-	private static func makeMembershipArchive(
-		_ membership: MLS.RFC9420.Membership, currentEpoch: UInt64
-	) -> MembershipArchive {
-		let treeSecretKeysMap = MLS.RFC9420.IntegerKeyedMap(
-			Dictionary(
-				uniqueKeysWithValues: membership.secretKeys.map {
-					(UInt64($0.key), SecretField(wrappedValue: $0.value.data))
-				}))
-		return MembershipArchive(
-			treeSecretKeys: treeSecretKeysMap,
-			pendingUpdate: PendingUpdateEntryArchive.entries(
-				for: membership.pendingUpdate),
-			ownSend: OwnSendArchive(
-				seeded: membership.ownSend, currentEpoch: currentEpoch))
+		return Snapshot(format: 2, core: coreArchive, memberships: membershipsMap)
 	}
 
 	/// The standalone artifact convenience of D10: the `Snapshot` encoded into a
@@ -342,7 +212,8 @@ extension MLS.RFC9420.Group {
 		guard snapshot.format == 2 else {
 			throw MLS.RFC9420.SnapshotError.unsupportedFormat(snapshot.format)
 		}
-		let (core, tree, context) = try restoreCore(snapshot.core, provider)
+		let (core, tree) = try Self.restoredCore(snapshot.core, provider)
+		let context = core.context
 
 		// D18: at least one membership (spec/snapshot.md §4.1: `memberships` is
 		// never empty). The composite
@@ -358,10 +229,9 @@ extension MLS.RFC9420.Group {
 		var memberships: [MLS.RFC9420.Membership] = []
 		for leafKey in snapshot.memberships.entries.keys.sorted() {
 			memberships.append(
-				try restoreMembership(
-					leafKey: leafKey,
-					archive: snapshot.memberships.entries[leafKey]!,
-					tree: tree, currentEpoch: context.epoch, provider))
+				try snapshot.memberships.entries[leafKey]!.restoredMembership(
+					leafKey: leafKey, tree: tree, currentEpoch: context.epoch,
+					using: provider))
 		}
 		return MLS.RFC9420.Group(core: core, memberships: memberships)
 	}
@@ -392,7 +262,7 @@ extension MLS.RFC9420.Group {
 			stores[epoch] = stripped
 			if epoch == currentEpoch { ownSend = reconstructed }
 		}
-		let (core, tree, context) = try restoreCore(
+		let (core, tree) = try Self.restoredCore(
 			CoreArchive(
 				groupContext: snapshot.groupContext,
 				ratchetTree: snapshot.ratchetTree,
@@ -403,12 +273,12 @@ extension MLS.RFC9420.Group {
 				retention: snapshot.retention,
 				config: snapshot.config, exporterTree: snapshot.exporterTree),
 			provider)
-		let membership = try restoreMembership(
-			leafKey: UInt64(snapshot.myLeafIndex),
-			archive: MembershipArchive(
-				treeSecretKeys: snapshot.treeSecretKeys, pendingUpdate: nil,
-				ownSend: ownSend),
-			tree: tree, currentEpoch: context.epoch, provider)
+		let membership = try MembershipArchive(
+			treeSecretKeys: snapshot.treeSecretKeys, pendingUpdate: nil,
+			ownSend: ownSend
+		).restoredMembership(
+			leafKey: UInt64(snapshot.myLeafIndex), tree: tree,
+			currentEpoch: core.context.epoch, using: provider)
 		return MLS.RFC9420.Group(core: core, memberships: [membership])
 	}
 
@@ -483,149 +353,21 @@ extension MLS.RFC9420.Group {
 		}
 	}
 
-	/// The client-agnostic restore shared by both formats: validates the core
-	/// section (spec/snapshot.md §4.1.1/§4.3) and builds the `GroupCore`, returning
-	/// the ratchet tree and context the per-membership restore needs (to validate
-	/// leaves, and to check a pending Update names the current epoch).
-	private static func restoreCore(
-		_ core: CoreArchive, _ provider: any MLS.CipherSuiteProvider
-	) throws -> (
-		core: MLS.RFC9420.GroupCore, tree: MLS.RFC9420.RatchetTree,
-		context: MLS.RFC9420.GroupContext
-	) {
-		guard core.config == nil else {
-			throw MLS.RFC9420.SnapshotError.unexpectedConfig
-		}
-
-		let context = try MLS.RFC9420.GroupContext(mlsEncoded: core.groupContext)
-		try context.requireEpoch(below: MLS.GroupContext.restoreEpochLimit)
-		guard provider.cipherSuite == context.cipherSuite else {
-			throw MLS.RFC9420.SnapshotError.cipherSuiteMismatch
-		}
-		let nh = provider.hashSize
-		let nk = provider.aeadKeySize
-		let nn = provider.aeadNonceSize
-
-		try MLS.GroupEngine.requireLength(
-			core.interimTranscriptHash.count, expected: nh,
-			field: "interim_transcript_hash")
-		let epoch = try core.epochSecrets.restoredSecrets(hashSize: nh)
-
-		let nodes = try MLS.RFC9420.decodeRatchetTree(core.ratchetTree)
-		try MLS.RFC9420.validateNoTrailingBlank(nodes)
-		let tree = try MLS.RFC9420.RatchetTree(nodes)
-		try tree.validateNodeKinds()
-
-		let resumptionPsks = try MLS.GroupEngine.restoredResumptionPsks(
-			from: core.resumptionPsks, epoch: context.epoch, retention: core.retention,
-			hashSize: nh)
-		let messageSecrets = try MLS.GroupEngine.restoredMessageSecrets(
-			from: core.messageSecrets, context: context,
-			contextBytes: core.groupContext,
-			retention: core.retention, hashSize: nh, aeadKeySize: nk, aeadNonceSize: nn)
-
-		let retention = core.retention.policy
-
-		var groupCore = try MLS.RFC9420.GroupCore(
-			context: context, tree: tree,
-			interimTranscriptHash: core.interimTranscriptHash,
-			epoch: epoch, retention: retention,
-			resumptionPsks: resumptionPsks, messageSecrets: messageSecrets)
-
-		// spec/snapshot.md §4.6: rebuild the current epoch's Exporter Tree from its
-		// persisted frontier (never a root), so consumed-component deletions
-		// survive the round-trip — FS holds across restore, unlike a root rebuild.
-		// Absent only in a migration source that predates the exporter tree; then
-		// the group has none and `safeExportSecret` throws until it advances an
-		// epoch and installs one (FS-safe — nothing is re-derivable meanwhile).
-		if let exporterTreeArchive = core.exporterTree {
-			groupCore.exporterTrees = [
-				context.epoch: try exporterTreeArchive.restoredExporterTree(
-					hashSize: nh)
-			]
-		}
-		return (groupCore, tree, context)
-	}
-
-	/// Restores one membership from its archive (spec/snapshot.md §4.1.2: its
-	/// leaf-index map key and tree_secret_keys, plus the per-membership pending
-	/// self-Update): validates the leaf is a non-blank member, restores its
-	/// direct-path secret keys, and rebuilds any
-	/// pending self-Update. `leafKey` is the map key (format 2) or `my_leaf_index`
-	/// (format 1).
-	private static func restoreMembership(
-		leafKey: UInt64, archive: MembershipArchive, tree: MLS.RFC9420.RatchetTree,
-		currentEpoch: UInt64, _ provider: any MLS.CipherSuiteProvider
-	) throws -> MLS.RFC9420.Membership {
-		// A leaf index ≥ leaf_count (or ≥ 2^32) names no leaf. Guard BEFORE
-		// `leaf(at:)`, whose `2 * index` is a trapping UInt32 multiply
-		// (spec/snapshot.md §3/§8: decode never traps).
-		guard leafKey < UInt64(tree.leafCount.value) else {
-			throw MLS.RFC9420.SnapshotError.myLeafIndexBlank(UInt32(clamping: leafKey))
-		}
-		let leafIndex = MLS.LeafIndex(value: UInt32(leafKey))
-		guard tree.leaf(at: leafIndex) != nil else {
-			throw MLS.RFC9420.SnapshotError.myLeafIndexBlank(leafIndex.value)
-		}
-		// spec/snapshot.md §4.1.2 annotates both secret fields (Nsk); when the
-		// provider reports Nsk, restore length-checks against it (§3.1).
-		let nsk = provider.hpkeSecretKeySize
-		let secretKeys = try restoreTreeSecretKeys(
-			archive.treeSecretKeys, myLeafIndex: leafIndex, tree: tree, nsk: nsk)
-		let pendingUpdate = try archive.pendingUpdate.map {
-			try PendingUpdateEntryArchive.restoredUpdate(
-				from: $0, leafIndex: leafIndex, currentEpoch: currentEpoch,
-				secretKeySize: nsk)
-		}
-		let ownSend = try OwnSendArchive.restoredState(
-			from: archive.ownSend, currentEpoch: currentEpoch,
-			hashSize: provider.hashSize,
-			aeadKeySize: provider.aeadKeySize, aeadNonceSize: provider.aeadNonceSize)
-		return MLS.RFC9420.Membership(
-			leafIndex: leafIndex, secretKeys: secretKeys, pendingUpdate: pendingUpdate,
-			ownSend: ownSend)
-	}
-
-	/// spec/snapshot.md §4.1.2 key 0: node indices lie on the member's own direct
-	/// path (own leaf included), never empty. When `nsk` is given (the provider
-	/// reports `Nsk`), each secret is length-checked against it
-	/// (spec/snapshot.md §3.1: a wrong-length value is a decode error; §4.1.2
-	/// annotates the field `(Nsk)`).
-	private static func restoreTreeSecretKeys(
-		_ map: MLS.RFC9420.IntegerKeyedMap<SecretField<SecretBytes>>,
-		myLeafIndex: MLS.LeafIndex, tree: MLS.RFC9420.RatchetTree, nsk: Int?
-	) throws -> [UInt32: MLS.HpkeSecretKey] {
-		guard !map.entries.isEmpty else {
-			throw MLS.RFC9420.SnapshotError.unexpectedlyEmpty(field: "tree_secret_keys")
-		}
-		let ownLeafNode = 2 * myLeafIndex.value
-		var onDirectPath: Set<UInt32> = [ownLeafNode]
-		for step in MLS.TreeMath.directPath(from: ownLeafNode, leafCount: tree.leafCount) {
-			onDirectPath.insert(step.path)
-		}
-		var secretKeys: [UInt32: MLS.HpkeSecretKey] = [:]
-		for (nodeKey, secret) in map.entries {
-			guard let node = UInt32(exactly: nodeKey), onDirectPath.contains(node)
-			else {
-				throw MLS.RFC9420.SnapshotError.treeSecretKeyOffDirectPath(
-					node: UInt32(clamping: nodeKey))
+	/// The client-agnostic restore shared by both formats: the engine's core
+	/// section restore, with this profile's tree decode and roster.
+	private static func restoredCore(
+		_ archive: CoreArchive, _ provider: any MLS.CipherSuiteProvider
+	) throws -> (core: MLS.RFC9420.GroupCore, tree: MLS.RFC9420.RatchetTree) {
+		let state: MLS.GroupEngine.Core<MLS.RFC9420.EngineProjection> =
+			try archive.restoredCore(using: provider) { bytes in
+				let nodes = try MLS.RFC9420.decodeRatchetTree(bytes)
+				try MLS.RFC9420.validateNoTrailingBlank(nodes)
+				let tree = try MLS.RFC9420.RatchetTree(nodes)
+				try tree.validateNodeKinds()
+				return (
+					tree, try MLS.RFC9420.EngineProjection.memberViews(of: tree)
+				)
 			}
-			// §4.1.2 key 0: keys MUST reference non-blank nodes.
-			let occupied =
-				MLS.TreeMath.isLeaf(node)
-				? tree.leaf(at: MLS.LeafIndex(value: node / 2)) != nil
-				: tree.parent(at: node) != nil
-			guard occupied else {
-				throw MLS.RFC9420.SnapshotError.treeSecretKeyOffDirectPath(
-					node: node)
-			}
-			if let nsk {
-				try MLS.GroupEngine.requireLength(
-					secret.wrappedValue.byteCount, expected: nsk,
-					field: "tree_secret_keys")
-			}
-			secretKeys[node] = try MLS.HpkeSecretKey(secret.wrappedValue)
-		}
-		return secretKeys
+		return (MLS.RFC9420.GroupCore(state: state), state.tree)
 	}
 }
