@@ -88,7 +88,8 @@ may settle any of them differently.
 - **`leaf_node_index` Welcome recipients** (-01 §8.2 names no key): the entry
   is encrypted to the recipient leaf's HPKE encryption key.
 - **The `slim_mls` extension body** (-01 §12 gives none): empty
-  `extension_data`. Every leaf must list `slim_mls` in its capabilities, and a
+  `extension_data`. The creator's leaf, a joiner's own leaf and every added
+  KeyPackage's leaf must list `slim_mls` in their capabilities, and a
   GroupContextExtensions proposal may not drop it; -01 §12 states neither rule.
 - **A `key_package` leaf in a group's tree**: -01 §7.1 takes the batch
   signature's version and cipher suite from the enclosing KeyPackage, which a

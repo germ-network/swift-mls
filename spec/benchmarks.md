@@ -66,7 +66,8 @@ it, which the delivery service may trim per recipient, "e.g., to omit objects
 the recipient already has cached" (-01 §6.1). So the carrier is measured
 separately, as its §6.1 struct encoding with no wrapper (-01 defines none),
 and the column below is what this implementation emits: every object the
-message references.
+message's own fields reference. A ratchet tree inside the Welcome's encrypted
+GroupInfo is not counted (see below).
 
 | message | message bytes | carrier bytes (as emitted) |
 |---|---:|---:|

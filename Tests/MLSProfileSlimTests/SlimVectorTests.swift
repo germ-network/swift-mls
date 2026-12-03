@@ -163,8 +163,16 @@ struct SlimVectorTests {
 			treeHashes: try VectorFile.load("tree-hashes", subdirectory: directory),
 			passiveClient: try VectorFile.load(
 				"passive-client", subdirectory: directory))
-		#expect(vectors.refs.map(\.cipherSuite) == Self.suites.map(\.id))
-		#expect(vectors.passiveClient.map(\.cipherSuite) == Self.suites.map(\.id))
+		let suites = Self.suites.map(\.id)
+		#expect(vectors.refs.map(\.cipherSuite) == suites)
+		#expect(vectors.keyPackageBatch.map(\.cipherSuite) == suites)
+		#expect(vectors.treeHashes.map(\.cipherSuite) == suites.flatMap { [$0, $0] })
+		#expect(vectors.passiveClient.map(\.cipherSuite) == suites)
+		#expect(vectors.keyPackageBatch.allSatisfy { $0.keyPackages.count == 3 })
+		#expect(
+			vectors.passiveClient.allSatisfy {
+				$0.epochs.count == 2 && $0.epochs[1].applicationMessages.count == 1
+			})
 		try Self.check(vectors)
 	}
 
@@ -401,7 +409,8 @@ struct SlimVectorTests {
 						== leaf.signatureRef
 				})
 			let tbs = Slim.KeyPackageBatchTBS(
-				version: package.outerKeyPackage.version, cipherSuite: suite,
+				version: package.outerKeyPackage.version,
+				cipherSuite: package.outerKeyPackage.cipherSuite,
 				signatureKeyRef: leaf.signatureKeyRef, treeSize: proof.treeSize,
 				merkleRoot: record.merkleRoot.bytes)
 			#expect(
