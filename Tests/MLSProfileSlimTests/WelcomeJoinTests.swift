@@ -1,10 +1,11 @@
 import Foundation
 import MLSCodec
 import MLSCrypto
-import MLSProfileSlim
 import MLSVocabulary
 import SecretBytes
 import Testing
+
+@testable import MLSProfileSlim
 
 /// Joining from a SlimWelcome (-01 §8; RFC 9420 §12.4.3.1).
 @Suite struct WelcomeJoinTests {
@@ -106,7 +107,7 @@ import Testing
 	}
 
 	@Test(
-		"a basic-processing join succeeds with HPKE keys missing outside the copath, and late keys enable a path commit"
+		"a basic-processing join with no HPKE public keys succeeds, and late keys enable a path commit"
 	)
 	func basicProcessingJoin() throws {
 		let (alice, bob, sent) = try added()
@@ -212,5 +213,30 @@ import Testing
 		#expect(throws: MLS.CryptoError.self) {
 			try Fixture.joinWelcome(bob, sent, psk: { _ in wrong })
 		}
+	}
+
+	@Test("a lone application-usage resumption PSK is resolved through psk")
+	func applicationResumptionPSKJoin() throws {
+		let suite = MLS.CipherSuite(id: 0x0001)
+		let alice = try Fixture.member(suite)
+		let bob = try Fixture.member(suite, identity: "bob")
+		let group = try alice.create()
+		let identifier = MLS.PreSharedKeyIdentifier.resumption(
+			.init(usage: .application, groupID: group.context.groupID, epoch: 0),
+			nonce: Data(repeating: 5, count: alice.provider.hashSize))
+		let secret = try #require(group.core.resumptionPsks[0])
+		let sent = try Fixture.commit(
+			group, alice,
+			proposals: [Fixture.add(bob), .proposal(.preSharedKey(identifier))],
+			carrier: bob.carrier)
+		let requested = Locked<[MLS.PreSharedKeyIdentifier]>([])
+		let joined = try Fixture.joinWelcome(
+			bob, sent,
+			psk: { id in
+				requested.withLock { $0.append(id) }
+				return secret
+			})
+		#expect(requested.withLock { $0 } == [identifier])
+		try exchange(alice, sent.after, bob, joined)
 	}
 }

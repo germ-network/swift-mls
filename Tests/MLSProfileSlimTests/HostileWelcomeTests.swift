@@ -298,6 +298,30 @@ import Testing
 		}
 	}
 
+	@Test("no consumer hook runs before the GroupInfo signature is verified")
+	func signatureVerifiedBeforeHooks() throws {
+		let scenario = try Scenario()
+		let forged = try scenario.forged(signer: scenario.bob)
+		let bob = scenario.bob
+		let ran = Locked<[String]>([])
+		do {
+			_ = try Slim.Group.joining(
+				bob.provider, welcome: forged.welcome, carrier: forged.carrier,
+				keyPackage: bob.keyPackage, initSecretKey: bob.initSecretKey,
+				leafSecretKey: bob.leafSecretKey, psk: { _ in nil },
+				recipientDecryptor: nil,
+				leafAuthentication: .init { _, _, _ in
+					ran.withLock { $0.append("leaf") }
+				},
+				classifier: .opaque,
+				postJoinCheck: { _, _ in ran.withLock { $0.append("join") } },
+				postCommitCheck: nil)
+			Issue.record("the join accepted a GroupInfo signed by another member")
+		} catch MLS.CryptoError.signatureVerificationFailed {
+		}
+		#expect(ran.withLock { $0 }.isEmpty)
+	}
+
 	@Test("an encrypted GroupInfo carrying a signature_ref is rejected on join")
 	func encryptedGroupInfoWithSignatureRefRejected() throws {
 		let scenario = try Scenario(.plaintext(.keyPackageRef))

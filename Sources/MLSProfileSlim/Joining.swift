@@ -136,9 +136,7 @@ extension MLS.Slim.Group {
 			throw MLS.GroupError.protocolVersionMismatch
 		}
 
-		try verifySignature(
-			of: info, nodes: nodes, carrier: carrier, provider,
-			authentication: leafAuthentication)
+		try verifySignature(of: info, nodes: nodes, carrier: carrier, provider)
 
 		return try makeJoined(
 			provider, context: context, tree: nodes, carrier: carrier,
@@ -222,8 +220,7 @@ extension MLS.Slim.Group {
 	/// one ``MLS/Slim/UnresolvedReferences``.
 	private static func verifySignature(
 		of info: MLS.Slim.GroupInfo, nodes: [MLS.Slim.Node?],
-		carrier: MLS.Slim.LargeObjectCarrier, _ provider: any MLS.CipherSuiteProvider,
-		authentication: MLS.Slim.LeafAuthentication
+		carrier: MLS.Slim.LargeObjectCarrier, _ provider: any MLS.CipherSuiteProvider
 	) throws {
 		let signerNode = Int(info.signer.value).multipliedReportingOverflow(by: 2)
 		guard !signerNode.overflow, signerNode.partialValue < nodes.count,
@@ -245,9 +242,11 @@ extension MLS.Slim.Group {
 		}
 		var signatureKey: MLS.SignaturePublicKey?
 		do {
+			// Only the signer's key is needed here; makeJoined authenticates every
+			// leaf once the signature has verified.
 			signatureKey = try resolvedTree(
 				nodes, from: resolver, using: provider,
-				authentication: authentication
+				authentication: .init { _, _, _ in }
 			).leaves.first { $0.index == info.signer }?.leaf.signatureKey
 		} catch let error as MLS.Slim.UnresolvedReferences {
 			missing.formUnion(error.missing)

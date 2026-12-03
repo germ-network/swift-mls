@@ -33,6 +33,8 @@ extension MLS.Slim {
 
 	/// The Welcome a commit emits for the members it adds.
 	public struct SentWelcome: Sendable, Equatable {
+		/// The Welcome to deliver; for ``WelcomePresentation/omitted(_:)``,
+		/// `group_info` is absent until the DS fills it in.
 		public let message: Welcome
 		/// The GroupInfo the DS must place in `message` as a plaintext
 		/// `WelcomeGroupInfo`, byte-for-byte (-01 §8.1). Present only for
