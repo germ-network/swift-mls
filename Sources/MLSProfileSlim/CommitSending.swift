@@ -23,6 +23,9 @@ extension MLS.Slim.Group {
 	///   key and the framing signature under the current one.
 	/// - The framing signature is always present: a `signature_ref` whose bytes
 	///   go in the returned carrier for `.clear`, inline for `.encrypted`.
+	/// - A commit that adds members returns a ``MLS/Slim/SentWelcome`` shaped
+	///   as `welcome` presents it (-01 §8); each recipient's HPKE key (init
+	///   key, or leaf key for a `leaf_node_index` recipient) must resolve.
 	///
 	/// The returned group is the old epoch with any spent handshake
 	/// generation; the epoch advance is `SentCommit.pending`. A copath key
@@ -41,6 +44,7 @@ extension MLS.Slim.Group {
 		randomness: MLS.Slim.CommitRandomness?,
 		lifetimeCheck: MLS.LifetimeCheck,
 		framing: MLS.Slim.Envelope = .encrypted,
+		welcome: MLS.Slim.WelcomePresentation = .encrypted,
 		reuseGuard: MLS.Framing.ReuseGuard? = nil,
 		paddingLength: Int = 0,
 		psk: (MLS.PreSharedKeyIdentifier) throws -> SecretBytes? = { _ in nil },
@@ -179,7 +183,8 @@ extension MLS.Slim.Group {
 		return Slim.Transition(
 			group: sealed,
 			output: Slim.SentCommit(
-				message: message, carrier: outgoing, pending: pending))
+				message: message, carrier: outgoing, welcome: nil, pending: pending)
+		)
 	}
 
 	/// Frames `proposal` from this member. A private proposal spends a

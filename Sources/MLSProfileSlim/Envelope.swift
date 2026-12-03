@@ -60,5 +60,9 @@ extension MLS.Slim {
 		/// not list it in its capabilities. Only the first is -01's rule; the
 		/// rest are this package's reading, not the draft's.
 		case slimMLSExtensionRequired
+		/// A Welcome that reached its recipient without `group_info`. The
+		/// field is optional on the wire so a DS can populate it (-01 §8.1),
+		/// but a recipient "MUST consider the SlimWelcome invalid" (-01 §8.3).
+		case groupInfoAbsent
 	}
 }
