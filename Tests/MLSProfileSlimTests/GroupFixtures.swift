@@ -77,6 +77,8 @@ extension Fixture {
 		let effects: MLS.CommitEffects
 		/// What a member added by this commit joins from.
 		let welcome: Welcome
+		/// The SlimWelcome the commit emitted; nil when it added nobody.
+		var sentWelcome: MLS.Slim.SentWelcome? = nil
 	}
 
 	struct Welcome {
@@ -92,6 +94,7 @@ extension Fixture {
 		verifiedProposals: [MLS.Slim.VerifiedProposal] = [],
 		carrier: MLS.Slim.LargeObjectCarrier = .init(), path: Bool = true,
 		framing: MLS.Slim.Envelope = .clear,
+		presentation: MLS.Slim.WelcomePresentation = .encrypted,
 		psk: (MLS.PreSharedKeyIdentifier) throws -> SecretBytes? = { _ in nil },
 		newIdentity: MLS.NewSigningIdentity? = nil, sign: MLS.SigningClosure? = nil
 	) throws -> Sent {
@@ -99,12 +102,14 @@ extension Fixture {
 			member.provider, proposals: proposals, verifiedProposals: verifiedProposals,
 			carrier: carrier, sign: sign ?? member.sign,
 			randomness: path ? try .generate(member.provider) : nil,
-			lifetimeCheck: .unchecked, framing: framing, psk: psk,
+			lifetimeCheck: .unchecked, framing: framing, welcome: presentation,
+			psk: psk,
 			newIdentity: newIdentity)
 		let before = transition.group
 		let sent = transition.takeOutput()
 		let message = sent.message
 		let sentCarrier = sent.carrier
+		let sentWelcome = sent.welcome
 		let pending = sent.takePending()
 		let inputs = pending.welcomeInputs
 		let welcome = Welcome(
@@ -114,7 +119,8 @@ extension Fixture {
 		let applied = try pending.apply(onto: before)
 		return Sent(
 			message: message, carrier: sentCarrier, before: before,
-			after: applied.group, effects: applied.output, welcome: welcome)
+			after: applied.group, effects: applied.output, welcome: welcome,
+			sentWelcome: sentWelcome)
 	}
 
 	/// `joiner` joined into the group `sent` produced, given `carrier`

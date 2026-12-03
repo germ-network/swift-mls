@@ -118,12 +118,18 @@ import Testing
 				(try? Slim.HPKEPublicKeyRef.compute(for: $0, using: alice.provider))
 					== good.keyPackage.leafNode.encryptionKeyRef
 			})
+		let goodInitKey = try #require(
+			good.carrier.hpkePublicKeys.first {
+				(try? Slim.HPKEPublicKeyRef.compute(for: $0, using: alice.provider))
+					== good.keyPackage.outerKeyPackage.initKeyRef
+			})
 		let sent = try Fixture.commit(
 			try alice.create(), alice,
 			proposals: [
 				.proposal(.add(batch.keyPackages[0])), Fixture.add(good),
 			],
 			carrier: Slim.LargeObjectCarrier(
+				hpkePublicKeys: [initKey, goodInitKey],
 				signaturePublicKeys: batch.carrier.signaturePublicKeys
 					+ good.carrier.signaturePublicKeys,
 				credentials: batch.carrier.credentials + good.carrier.credentials,

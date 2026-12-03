@@ -38,6 +38,9 @@ extension MLS.Slim {
 		/// The large objects `message` references (-01 §6.1). Not part of the
 		/// signed message; a Delivery Service may trim it per recipient.
 		public let carrier: LargeObjectCarrier
+		/// The Welcome for the members this commit adds; nil when it adds
+		/// none.
+		public let welcome: SentWelcome?
 		public let pending: PendingCommit
 
 		public consuming func takePending() -> PendingCommit {

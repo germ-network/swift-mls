@@ -23,6 +23,14 @@ extension MLS.Slim.Group {
 	///   key and the framing signature under the current one.
 	/// - The framing signature is always present: a `signature_ref` whose bytes
 	///   go in the returned carrier for `.clear`, inline for `.encrypted`.
+	/// - A commit that adds members returns a ``MLS/Slim/SentWelcome`` shaped
+	///   as `welcome` presents it (-01 §8). Each recipient's HPKE key (init
+	///   key, or leaf key for a `leaf_node_index` recipient) must resolve: a
+	///   missing one throws ``MLS/Slim/UnresolvedReferences`` before `sign` is
+	///   asked for anything, after the proposals' own objects resolve.
+	/// - `sign` is also asked for the GroupInfo signature (`.groupInfo`),
+	///   which must verify under the committer's key in the new tree: the new
+	///   key when `newIdentity` rotates it. Otherwise the call throws.
 	///
 	/// The returned group is the old epoch with any spent handshake
 	/// generation; the epoch advance is `SentCommit.pending`. A copath key
@@ -41,6 +49,7 @@ extension MLS.Slim.Group {
 		randomness: MLS.Slim.CommitRandomness?,
 		lifetimeCheck: MLS.LifetimeCheck,
 		framing: MLS.Slim.Envelope = .encrypted,
+		welcome: MLS.Slim.WelcomePresentation = .encrypted,
 		reuseGuard: MLS.Framing.ReuseGuard? = nil,
 		paddingLength: Int = 0,
 		psk: (MLS.PreSharedKeyIdentifier) throws -> SecretBytes? = { _ in nil },
@@ -56,6 +65,8 @@ extension MLS.Slim.Group {
 			proposals, sender: me, verifiedProposals: verifiedProposals,
 			from: resolver, using: provider)
 		try Self.requireSlimMLS(resolved.map(\.proposal))
+		let recipients = try Self.welcomeRecipients(
+			of: resolved.map(\.proposal), for: welcome)
 		var learnedKeys = Dictionary(
 			resolved.compactMap { $0.proposal.leaf?.keyEntry }
 		) { first, _ in first }
@@ -172,6 +183,12 @@ extension MLS.Slim.Group {
 			learnedSignatures: learnedSignatures, welcomeInputs: welcomeInputs,
 			confirmationTag: confirmationTag)
 
+		let sentWelcome = try pending.welcome(
+			for: recipients,
+			pskIDs: resolved.compactMap {
+				if case .preSharedKey(let id) = $0.proposal { id } else { nil }
+			}, presentation: welcome, committer: me, sign: sign, provider)
+
 		let (message, _, sealed) = try framedMessage(
 			framed, signedContent: signedContent, signature: signature,
 			confirmationTag: confirmationTag, framing: framing, reuseGuard: reuseGuard,
@@ -179,7 +196,8 @@ extension MLS.Slim.Group {
 		return Slim.Transition(
 			group: sealed,
 			output: Slim.SentCommit(
-				message: message, carrier: outgoing, pending: pending))
+				message: message, carrier: outgoing, welcome: sentWelcome,
+				pending: pending))
 	}
 
 	/// Frames `proposal` from this member. A private proposal spends a
