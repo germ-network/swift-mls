@@ -318,7 +318,7 @@ let package = Package(
             dependencies: [
                 "MLSProfileSlim", "MLSCodec", "MLSCrypto", "MLSFraming", "MLSVocabulary",
                 "MLSExtensions", "MLSTreeKEM", "MLSTreeMath", "MLSGroupEngine",
-                "MLSKeySchedule",
+                "MLSKeySchedule", "MLSVectorSupport",
                 .product(name: "SecretBytes", package: "swift-secret-bytes"),
             ]
         ),
