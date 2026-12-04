@@ -42,7 +42,7 @@ Current levels:
 | profile | level | why |
 |---|---|---|
 | `MLS.RFC9420` | **conformant** — core group lifecycle | Both clauses met: every official vector in scope is consumed and asserted against, and the mlswg gRPC harness runs this profile against mls-rs under the mlswg Go test-runner, agreeing in both directions on every feature both stacks implement. The qualifier is load-bearing — ReInit, branching, external join/commit, external senders, and self-proposed Updates are deferred and refused explicitly. Persistence is outside the claim entirely: [`snapshot.md`](snapshot.md) is draft and its vectors do not yet exist. See [`conformance.md`](conformance.md) |
-| `MLS.Slim` | **tracking** — one declared deviation | Follows draft-robert-mls-slim-01, with one declared deviation: every commit carries a framing signature, including a path commit under an unchanged signature key, where -01 §9.2 requires it absent (the §9.4 single-signature construction is not implemented, and a received commit without a framing signature is rejected). Pending a fix in the draft. Several rules the draft leaves open are working interpretations, each marked as this package's reading in its documentation |
+| `MLS.Slim` | **tracking** — one declared deviation | Pinned to draft-robert-mls-slim-01; no wire or state stability is promised across draft revisions. Follows it with one declared deviation: every commit carries a framing signature, including a path commit under an unchanged signature key, where -01 §9.2 requires it absent (the §9.4 single-signature construction is not implemented, and a received commit without a framing signature is rejected). Pending a fix in the draft. The rules the draft leaves open are working interpretations, listed under [Not yet specified](#not-yet-specified). Vectors this profile emits are in `Tests/MLSVectorSupport/Vectors/slim-01/`; there are no official ones |
 
 The bar is only worth stating if it is applied to us too, which cuts both ways:
 this profile withheld the label until interop actually ran, and now carries it
@@ -53,7 +53,7 @@ feature is outside the claim, and `conformance.md` enumerates which.
 ## Not yet specified
 
 No profile of our own has landed yet, so there is no profile text to write.
-The open questions that exist today are about *coverage*, not specification,
+For `MLS.RFC9420`, the open questions are about *coverage*, not specification,
 and live in [`conformance.md`](conformance.md):
 
 - Zeroization: the retained secrets (the key-schedule epoch fan-out, retained
@@ -67,5 +67,46 @@ and live in [`conformance.md`](conformance.md):
 - Rejection-path coverage bounded by the absence of a committer's signing key
   in any official vector.
 
-Profile-level open questions will be listed here as `MLS.Slim` and
-`MLS.MultiGroup` land.
+### `MLS.Slim`: working interpretations of -01
+
+draft-robert-mls-slim-01 leaves these rules open. Each is this package's
+reading, not the draft's, and is documented as such where it is implemented;
+the code points and labels live in `MLS.Slim.Draft01`. A later draft revision
+may settle any of them differently.
+
+- **`HashWithLabel`** (used in -01 §7.1, defined nowhere): RFC 9420 §5.2's
+  RefHash shape, `Hash(struct { opaque label<V> = "MLS 1.0 " + label;
+  opaque value<V>; })`.
+- **Reference inputs** (-01 §4, "Inputs are TLS-encoded"): the value hashed
+  for an `opaque<V>` object (HPKE key, signature key, signature) includes its
+  length prefix.
+- **Slim `ProposalRef`** (-01 §9 keeps RFC 9420's `ProposalOrRef`): RFC 9420
+  §5.2's `MakeProposalRef`, label `"MLS 1.0 Proposal Reference"`, over the
+  encoded slim `AuthenticatedContent`.
+- **Component ids** (-01 §7.2, "component identifier TBD"): `OuterKeyPackageHash`
+  is `0x8001`, the first private-use value of draft-ietf-mls-extensions-09 §7.5.
+- **`leaf_node_index` Welcome recipients** (-01 §8.2 names no key): the entry
+  is encrypted to the recipient leaf's HPKE encryption key.
+- **The `slim_mls` extension body** (-01 §12 gives none): empty
+  `extension_data`. The creator's leaf, a joiner's own leaf and every added
+  KeyPackage's leaf must list `slim_mls` in their capabilities, and a
+  GroupContextExtensions proposal may not drop it; -01 §12 states neither rule.
+- **A `key_package` leaf in a group's tree**: -01 §7.1 takes the batch
+  signature's version and cipher suite from the enclosing KeyPackage, which a
+  tree leaf no longer has. They are MLS 1.0 and the group's suite, the values
+  RFC 9420 §12.1.1 fixed when the member was added.
+- **Credentials a joiner needs** (-01 §10.1, "the public keys and credentials
+  the joiner needs immediately"): every member's signature key, credential
+  and leaf signature, because RFC 9420 §12.4.3.1 has the joiner verify every
+  leaf. HPKE keys may still arrive later.
+- **Leaf signature checks**: an `update` or `commit` leaf is checked by its own
+  signature at its placement (-01 §5.1); a `key_package` leaf, always by its
+  Merkle proof and batch signature. Package-internal API lets one group replace
+  the first check, for a consumer that copies a leaf signed for another group;
+  the public API always uses -01's.
+- **`LargeObjectCarrier` on the wire** (-01 §6.1 defines no wrapper): this
+  package encodes it as the bare §6.1 struct and leaves its delivery to the
+  application.
+
+Profile-level open questions for `MLS.MultiGroup` will be listed here when it
+lands.
