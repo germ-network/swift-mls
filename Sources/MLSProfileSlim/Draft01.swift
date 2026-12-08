@@ -73,7 +73,7 @@ extension MLS.Slim {
 		}
 
 		/// -01 §8.2's `RecipientIdentifierType` code points.
-		public enum RecipientIdentifierType {
+		public enum RecipientType {
 			public static let keyPackageRef = MLS.Slim.RecipientIdentifierType(id: 1)
 			public static let leafNodeIndex = MLS.Slim.RecipientIdentifierType(id: 2)
 		}

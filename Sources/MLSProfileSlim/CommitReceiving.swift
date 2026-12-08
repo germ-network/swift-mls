@@ -399,7 +399,7 @@ extension MLS.Slim.Group {
 			try verifyFraming(publicMessage, signature, frame, provider)
 		}
 		do {
-			try Self.requireSlimMLS(resolved.map(\.proposal))
+			try Self.requireSlimMLS(resolved.map(\.proposal), pathLeaf: pathLeaf)
 			var learnedSignatures = Dictionary(
 				resolved.compactMap { $0.proposal.leaf?.signatureEntry }
 			) { first, _ in first }

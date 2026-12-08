@@ -30,7 +30,7 @@ struct Draft01ConstantsTests {
 
 	@Test("key-package-ref is recipient type 1 and leaf-node-index is 2")
 	func recipientIdentifierTypesMatchSection8_2() {
-		#expect(Draft01.RecipientIdentifierType.keyPackageRef.id == 1)
-		#expect(Draft01.RecipientIdentifierType.leafNodeIndex.id == 2)
+		#expect(Draft01.RecipientType.keyPackageRef.id == 1)
+		#expect(Draft01.RecipientType.leafNodeIndex.id == 2)
 	}
 }

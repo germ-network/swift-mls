@@ -529,24 +529,22 @@ extension MLS.Slim.Group {
 		return result
 	}
 
-	/// Rejects an Add whose leaf does not list `slim_mls`, and a
+	/// Rejects a proposal that places a leaf not listing `slim_mls` (Add or
+	/// Update), a commit's path leaf that does not list it, and a
 	/// GroupContextExtensions proposal that drops it. This package's reading
 	/// of -01 §12, not the draft's.
-	static func requireSlimMLS(_ proposals: [MLS.Slim.ResolvedProposal]) throws {
+	static func requireSlimMLS(
+		_ proposals: [MLS.Slim.ResolvedProposal],
+		pathLeaf: MLS.Slim.ResolvedLeafNode? = nil
+	) throws {
 		let slim = MLS.Slim.Draft01.ExtensionType.slimMLS
-		for proposal in proposals {
-			switch proposal {
-			case .add(let keyPackage), .customAdd(_, let keyPackage):
-				guard
-					keyPackage.keyPackage.leafNode.capabilities.extensions
-						.contains(slim)
-				else { throw MLS.Slim.WireRuleError.slimMLSExtensionRequired }
-			case .groupContextExtensions(let extensions):
-				guard extensions.contains(where: { $0.type == slim }) else {
-					throw MLS.Slim.WireRuleError.slimMLSExtensionRequired
-				}
-			default: break
-			}
+		let leaves = proposals.compactMap(\.leaf) + [pathLeaf].compactMap { $0 }
+		for leaf in leaves where !leaf.leafNode.capabilities.extensions.contains(slim) {
+			throw MLS.Slim.WireRuleError.slimMLSExtensionRequired
+		}
+		for case .groupContextExtensions(let extensions) in proposals
+		where !extensions.contains(where: { $0.type == slim }) {
+			throw MLS.Slim.WireRuleError.slimMLSExtensionRequired
 		}
 	}
 

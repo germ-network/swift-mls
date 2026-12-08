@@ -7,7 +7,7 @@ import MLSVocabulary
 extension MLS.Slim {
 	/// -01 §8.2's `RecipientIdentifierType`. Open, so a later revision's or
 	/// a deployment's recipient type is expressible; its code points live in
-	/// ``Draft01/RecipientIdentifierType``. Decoding a
+	/// ``Draft01/RecipientType``. Decoding a
 	/// ``EncryptedGroupSecrets`` still rejects an unknown type, since a
 	/// `select` arm with no defined layout can't be skipped.
 	public struct RecipientIdentifierType: Hashable, Sendable {
@@ -24,8 +24,8 @@ extension MLS.Slim {
 
 		public var recipientType: RecipientIdentifierType {
 			switch self {
-			case .keyPackageRef: Draft01.RecipientIdentifierType.keyPackageRef
-			case .leafNodeIndex: Draft01.RecipientIdentifierType.leafNodeIndex
+			case .keyPackageRef: Draft01.RecipientType.keyPackageRef
+			case .leafNodeIndex: Draft01.RecipientType.leafNodeIndex
 			}
 		}
 	}
@@ -135,9 +135,9 @@ extension MLS.Slim.EncryptedGroupSecrets: MLSCodable {
 		let recipientType = try MLS.Slim.RecipientIdentifierType(from: &reader)
 		let recipient: MLS.Slim.Recipient
 		switch recipientType {
-		case MLS.Slim.Draft01.RecipientIdentifierType.keyPackageRef:
+		case MLS.Slim.Draft01.RecipientType.keyPackageRef:
 			recipient = .keyPackageRef(try reader.decode())
-		case MLS.Slim.Draft01.RecipientIdentifierType.leafNodeIndex:
+		case MLS.Slim.Draft01.RecipientType.leafNodeIndex:
 			recipient = .leafNodeIndex(try reader.decode())
 		default:
 			throw MLS.Slim.WireRuleError.unknownRecipientIdentifierType(
