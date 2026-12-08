@@ -433,6 +433,77 @@ import Testing
 		#expect(received.rejection as? Slim.WireRuleError == .slimMLSExtensionRequired)
 	}
 
+	/// bob's Update proposal, framed and signed by him, whose leaf does not
+	/// list slim_mls, verified by `receiver`.
+	private func updateWithoutSlim(
+		_ bob: Fixture.Member, from group: Slim.Group, verifiedBy receiver: Slim.Group,
+		_ receiverMember: Fixture.Member
+	) throws -> Slim.VerifiedProposal {
+		let suite = bob.signer.suite
+		let leaf = try Fixture.signedLeaf(
+			bob.signer,
+			placement: .inGroup(
+				groupID: group.context.groupID, leafIndex: .init(value: 1)),
+			capabilities: Fixture.capabilities(suite))
+		let framed = Slim.FramedContent(
+			groupID: group.context.groupID, epoch: group.context.epoch,
+			sender: .member(.init(value: 1)), authenticatedData: Data(),
+			content: .proposal(.update(leaf.leaf)))
+		let sent = try Fixture.publicMessage(
+			from: group, bob, framed, carrier: leaf.objects)
+		let verification = try receiver.verifying(
+			receiverMember.provider, proposal: sent.message, carrier: sent.carrier
+		).output
+		guard case .verified(let proposal) = verification else {
+			throw Fixture.Failure("proposal not verified")
+		}
+		return proposal
+	}
+
+	@Test(
+		"a by-reference Update whose leaf does not list slim_mls throws slimMLSExtensionRequired when committed and is rejected at the receiver"
+	)
+	func updateWithoutSlimCapabilityRejected() throws {
+		let (alice, bob, a, b) = try Fixture.pair()
+		let atAlice = try updateWithoutSlim(bob, from: b, verifiedBy: a, alice)
+		#expect(throws: Slim.WireRuleError.slimMLSExtensionRequired) {
+			try Fixture.commit(
+				a, alice, proposals: [.reference(atAlice.ref)],
+				verifiedProposals: [atAlice])
+		}
+		let atBob = try updateWithoutSlim(bob, from: b, verifiedBy: b, bob)
+		let forged = try Fixture.publicForgery(try Fixture.commit(a, alice), alice) {
+			var commit = $0.commit
+			commit.proposals = [.reference(atBob.ref)]
+			$0.commit = commit
+		}
+		let received = try Fixture.receive(
+			b, bob, forged.message, carrier: forged.carrier, verifiedProposals: [atBob])
+		#expect(received.rejection as? Slim.WireRuleError == .slimMLSExtensionRequired)
+	}
+
+	@Test(
+		"a commit whose path leaf does not list slim_mls is rejected with slimMLSExtensionRequired"
+	)
+	func pathLeafWithoutSlimCapabilityRejected() throws {
+		let (alice, bob, a, b) = try Fixture.pair()
+		let sent = try Fixture.commit(a, alice)
+		let original = try #require(try Fixture.draft(of: sent).commit.path).leafNode
+		let leaf = try Fixture.signedLeaf(
+			alice.signer, source: original.source,
+			placement: .inGroup(
+				groupID: a.context.groupID, leafIndex: .init(value: 0)),
+			capabilities: Fixture.capabilities(alice.signer.suite))
+		let forged = try Fixture.publicForgery(sent, alice) {
+			var commit = $0.commit
+			commit.path?.leafNode = leaf.leaf
+			$0.commit = commit
+			$0.add(leaf.objects)
+		}
+		let received = try Fixture.receive(b, bob, forged.message, carrier: forged.carrier)
+		#expect(received.rejection as? Slim.WireRuleError == .slimMLSExtensionRequired)
+	}
+
 	@Test(
 		"a GroupContextExtensions proposal that drops slim_mls is rejected with slimMLSExtensionRequired at the receiver and throws at the committer"
 	)
