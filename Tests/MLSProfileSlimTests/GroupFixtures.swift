@@ -147,6 +147,25 @@ extension Fixture {
 			postCommitCheck: postCommitCheck)
 	}
 
+	/// A new signing identity for `member`, and a signing closure that signs
+	/// framing under its current key and leaves under the new one.
+	static func rotation(_ member: Member) throws -> (
+		MLS.NewSigningIdentity, MLS.SigningClosure
+	) {
+		let rotated = try Signer(member.signer.suite, identity: "rotated")
+		let provider = member.provider
+		return (
+			MLS.NewSigningIdentity(
+				credential: rotated.credential, signatureKey: rotated.publicKey),
+			{ request in
+				try provider.sign(
+					privateKey: request.role == .framedContent
+						? member.signer.secretKey : rotated.secretKey,
+					content: request.signContent)
+			}
+		)
+	}
+
 	static func add(_ joiner: Member) -> MLS.Slim.ProposalOrRef {
 		.proposal(.add(joiner.keyPackage))
 	}

@@ -50,6 +50,11 @@ extension MLS.GroupEngine {
 		/// unresolved.
 		static func encryptionKey(of leaf: Leaf) -> MLS.HpkePublicKey?
 
+		/// Which tree hash the provisional GroupContext carries when a commit's
+		/// path secrets are encrypted to it, the same for every commit in the
+		/// profile.
+		static var pathEncryptionContext: PathEncryptionContext { get }
+
 		/// Every check RFC 9420 §10.1 asks of a KeyPackage in an Add proposal.
 		static func validateKeyPackage(
 			_ keyPackage: KeyPackage, groupContext: MLS.GroupContext,
@@ -122,5 +127,11 @@ extension MLS.GroupEngine {
 		case updateProposal(replacedKey: Slot)
 		case commitUpdatePath
 		case treeWalk
+	}
+}
+
+extension MLS.GroupEngine.GroupProjection {
+	package static var pathEncryptionContext: MLS.GroupEngine.PathEncryptionContext {
+		.rfc9420
 	}
 }

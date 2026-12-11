@@ -43,10 +43,16 @@ extension MLS.Slim {
 		/// (-01 §9.2: "MUST be present whenever content_type is application
 		/// or proposal").
 		case signatureMissing(MLS.ContentType)
-		/// A commit without a framing signature: -01 §9.4's single-signature
-		/// construction. This package does not implement §9.4 and always
-		/// signs commits, a declared deviation from -01 §9.2.
+		/// A commit without a framing signature to which -01 §9.4's
+		/// single-signature construction does not apply (-01 §9.2).
 		case commitSignatureMissing
+		/// A commit with a framing signature to which -01 §9.4's
+		/// single-signature construction applies (-01 §9.2).
+		case commitSignatureUnexpected
+		/// A single-signature commit's path leaf whose `app_data_dictionary`
+		/// lacks exactly one well-formed OuterUpdateHash component (-01 §9.4);
+		/// also a sender's own leaf with no `app_data_dictionary` to hold one.
+		case invalidOuterUpdateHash
 		/// A `leaf_node_index` recipient in a Welcome whose `GroupInfo` is
 		/// encrypted (-01 §8.2).
 		case leafNodeIndexRecipientWithEncryptedGroupInfo

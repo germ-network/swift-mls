@@ -232,7 +232,7 @@ extension MLS.RFC9420.Group {
 			migratedUpdateSecrets: Self.migratedUpdateSecrets(resolved),
 			psk: psk, currentTime: lifetimeCheck.unixSeconds, provider: provider,
 			keyFor: { $1 },
-			signLeaf: { parentHash, newTree, provisionalExtensions in
+			signLeaf: { parentHash, newTree, provisionalExtensions, _ in
 				let current = try senderLeaf()
 				var newLeaf = MLS.RFC9420.LeafNode(
 					encryptionKey: randomness.leafEncryptionPublicKey,

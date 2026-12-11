@@ -117,7 +117,7 @@ import Testing
 			currentTime: nil,
 			provider: provider,
 			keyFor: { _, slot in MLS.HpkePublicKey(slot.tag) },
-			signLeaf: { parentHash, _, _ in
+			signLeaf: { parentHash, _, _, _ in
 				var leaf = syntheticLeaf(
 					"a2", at: 0, source: .commit(parentHash: parentHash))
 				leaf.view.encryptionKey = TagSlot(newPathLeafKey.1.data)
@@ -170,7 +170,7 @@ import Testing
 			currentTime: nil,
 			provider: provider,
 			keyFor: { _, _ in nil },
-			signLeaf: { _, _, _ in fatalError("pathless") },
+			signLeaf: { _, _, _, _ in fatalError("pathless") },
 			frame: { _ in Data("frame".utf8) })
 
 		let validated = constructed.takeValidated()
@@ -287,7 +287,7 @@ import Testing
 			currentTime: nil,
 			provider: provider,
 			keyFor: { _, slot in MLS.HpkePublicKey(slot.tag) },
-			signLeaf: { parentHash, _, _ in
+			signLeaf: { parentHash, _, _, _ in
 				var leaf = syntheticLeaf(
 					"a2", at: 0, source: .commit(parentHash: parentHash))
 				leaf.view.encryptionKey = TagSlot(newLeafKey.1.data)

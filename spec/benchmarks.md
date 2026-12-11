@@ -3,8 +3,8 @@
 The numbers the draft profiles measure against, established at phase 6.
 `BaselineBenchmarkTests` asserts every figure in the **Baseline** table
 exactly, so that table and the code cannot drift apart silently; the
-target rows below it are goals, asserted only once each construction
-lands.
+target rows below it are goals until a construction lands; a landed row
+says how it was obtained.
 
 ## Scenario
 
@@ -38,7 +38,7 @@ classical/PQ halves). The same identity rotation therefore costs, today:
 | construction | leaf sigs | framing sigs | total | wire bytes |
 |---|---:|---:|---:|---:|
 | RFC 9420 baseline, 4 groups (arithmetic over the measured single-group rotation; no four-group harness yet) | 4 | 4 | **8** | 1,964 |
-| single-signature (phase 8 target) | 4 | 0 | 4 | blocked: draft defect |
+| single-signature (`MLS.Slim`, arithmetic over the measured single-group rotation, carrier included) | 4 | 0 | **4** | 2,748 |
 | shared leaf (phase 9 target) | 1 | 4 | 5 | — |
 | both (the draft candidate) | 1 | 0 | **1** | — |
 
@@ -72,18 +72,21 @@ GroupInfo is not counted (see below).
 | message | message bytes | carrier bytes (as emitted) |
 |---|---:|---:|
 | KeyPackage | 256 | 178 |
-| Add commit (1 → 2 members, full path) | 641 | 418 |
-| Welcome (one new member) | 858 | 5 (empty) |
-| **Rotation commit (empty, full path, 2 members)** | **419** | 329 |
+| Add commit (1 → 2 members, full path) | 646 | 352 |
+| Welcome (one new member) | 897 | 5 (empty) |
+| **Rotation commit (empty, full path, 2 members)** | **424** | 263 |
 
 A joiner also needs the objects the group's tree references, which the
 delivery service supplies from its cache. They are not in the Welcome's
 carrier and not in the table.
 
-One rotation carries **2 signatures**, both 64-byte Ed25519 and both in the
-carrier: the framing signature and the UpdatePath leaf's signature. -01 §9.2
-would omit the framing signature for a path commit that keeps its signature
-key. This implementation sends it on every commit, a declared deviation (see
-[`README.md`](README.md)), because the §9.4 single-signature construction is
-blocked on a draft defect. The single-signature row above therefore stays
-unmeasured.
+One rotation carries **1 signature**, a 64-byte Ed25519 one in the carrier: the
+UpdatePath leaf's. A path commit that keeps its signature key omits the framing
+signature (-01 §9.2), and the leaf's `OuterUpdateHash` binds the commit instead
+(-01 §9.4); `SingleSignatureTests` asserts the absence and the hash. The
+HPKE path secrets are encrypted under a context that hashes the committer's
+leaf as blank, so the leaf can be signed over the ciphertexts; this package's
+experimental choice, recorded in [`README.md`](README.md). The single-signature
+row above is four such rotations, 4 x (424 + 263) bytes with the carrier
+counted; the baseline's 1,964 has its objects inline, so the byte columns are
+not directly comparable.

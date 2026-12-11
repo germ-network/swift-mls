@@ -16,7 +16,7 @@ import Testing
 	typealias Core = MLS.GroupEngine.Core<SyntheticProjection>
 	typealias Keys = (secret: MLS.HpkeSecretKey, publicKey: MLS.HpkePublicKey)
 
-	private func index(_ value: UInt32) -> MLS.LeafIndex { MLS.LeafIndex(value: value) }
+	func index(_ value: UInt32) -> MLS.LeafIndex { MLS.LeafIndex(value: value) }
 
 	/// What the closures observed, in call order.
 	final class Trace {
@@ -27,6 +27,8 @@ import Testing
 			(leaf: SyntheticLeaf, nodes: [MLS.TreeKEM.PathNode<MLS.HpkePublicKey>])?
 		var framedCalls = 0
 		var askedNodes: [UInt32] = []
+		var askedBeforeSigning: Int?
+		var encryptedPath: [MLS.TreeKEM.PathNode<MLS.HpkePublicKey>]?
 		var treeAtSigning: MLS.TreeKEM.RatchetTree<TagSlot>?
 		var transcriptInput = Data("commit".utf8)
 	}
@@ -40,7 +42,7 @@ import Testing
 		let keys: [Keys]
 	}
 
-	private func makeGroup(
+	func makeGroup(
 		leaves: Int, locals: [UInt32], rejected: Set<MLS.HpkePublicKey> = []
 	) throws -> Group {
 		let provider = SpyKeyProvider(rejectedKeys: rejected)
@@ -70,7 +72,7 @@ import Testing
 		return Group(core: core, memberships: memberships, provider: provider, keys: keys)
 	}
 
-	private func randomness(
+	func randomness(
 		_ group: Group, leafKey: Keys? = nil
 	) throws -> (
 		firstPathSecret: SecretBytes, leafKey: MLS.HpkePublicKey,
@@ -82,20 +84,20 @@ import Testing
 		)
 	}
 
-	private func list(
+	func list(
 		_ committer: UInt32, _ proposals: [SyntheticProposal]
 	) -> [(proposal: SyntheticProposal, sender: MLS.Sender)] {
 		proposals.map { ($0, .member(index(committer))) }
 	}
 
-	private func newMember() -> SyntheticProposal {
+	func newMember() -> SyntheticProposal {
 		.add(syntheticKeyPackage(syntheticLeaf("new", at: 9)))
 	}
 
 	/// Construct with test closures: `signLeaf` builds the committer's leaf
 	/// from the randomness' key, `frame` records its path and returns
 	/// `trace.transcriptInput`, `keyFor` is the slot's own key.
-	private func construct(
+	func construct(
 		_ group: Group, committer: UInt32 = 0, proposals: [SyntheticProposal] = [],
 		path: (
 			firstPathSecret: SecretBytes, leafKey: MLS.HpkePublicKey,
@@ -119,8 +121,10 @@ import Testing
 				if let keyFor { return keyFor(node, slot) }
 				return MLS.HpkePublicKey(slot.tag)
 			},
-			signLeaf: { parentHash, tree, _ in
+			signLeaf: { parentHash, tree, _, encryptedPath in
 				trace.events.append("signLeaf")
+				trace.askedBeforeSigning = trace.askedNodes.count
+				trace.encryptedPath = encryptedPath
 				trace.parentHash = parentHash
 				trace.treeAtSigning = tree
 				var leaf = syntheticLeaf(
@@ -141,7 +145,7 @@ import Testing
 	}
 
 	/// The commit a receiving engine is handed for what `trace` observed.
-	private func input(
+	func input(
 		_ trace: Trace, committer: UInt32 = 0, proposals: [SyntheticProposal] = [],
 		tag: MLS.ConfirmationTag
 	) -> MLS.GroupEngine.CommitInput<SyntheticProjection> {
@@ -165,7 +169,7 @@ import Testing
 			confirmedTranscriptHashInput: trace.transcriptInput, confirmationTag: tag)
 	}
 
-	private func delta(
+	func delta(
 		_ constructed: consuming MLS.GroupEngine.ConstructedCommit<SyntheticProjection>
 	) -> MLS.GroupEngine.EpochDelta<SyntheticProjection> {
 		constructed.takeValidated().takeDelta()

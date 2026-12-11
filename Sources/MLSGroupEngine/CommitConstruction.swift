@@ -46,6 +46,22 @@ extension MLS.GroupEngine {
 	}
 }
 
+extension MLS.GroupEngine {
+	/// Which tree hash the provisional GroupContext carries when it is the
+	/// HPKE context for a commit's path secrets (RFC 9420 §7.6, §12.4.1).
+	package enum PathEncryptionContext: Sendable, Equatable {
+		/// RFC 9420 §12.4.1: the tree hash of the new tree, the committer's
+		/// new leaf included, so the leaf is signed before the path is
+		/// encrypted.
+		case rfc9420
+		/// The new tree with the committer's leaf hashed as blank (RFC 9420
+		/// §7.8), so the path is encrypted before the leaf is signed and the
+		/// leaf can bind the ciphertexts (draft-robert-mls-slim-01 §9.4). This
+		/// package's experimental choice, not RFC 9420's or the draft's.
+		case committerLeafBlank
+	}
+}
+
 extension MLS.GroupEngine.Core {
 	/// RFC 9420 §12.4 for the committer, from proposal validation to the new
 	/// epoch. Never mutates `self` or `memberships`.
@@ -55,7 +71,10 @@ extension MLS.GroupEngine.Core {
 	///   after the leaf's parent hash is fixed and the path keys pass the
 	///   reuse, freshness and validity checks, and only then. Its arguments
 	///   are the leaf's parent hash, the post-proposal tree with the new path
-	///   installed, and the provisional extensions.
+	///   installed, the provisional extensions, and the encrypted path: nil
+	///   when `P.pathEncryptionContext` is `.rfc9420`, which signs the leaf
+	///   before encrypting, and the path's nodes with resolved HPKE keys
+	///   under `.committerLeafBlank`.
 	/// - `frame` frames and signs the commit for the path it is given (nil
 	///   when pathless) and returns the confirmed-transcript-hash input bytes.
 	///   The path's node keys are resolved HPKE public keys.
@@ -82,7 +101,8 @@ extension MLS.GroupEngine.Core {
 		keyFor: (_ node: UInt32, _ slot: P.Slot) -> MLS.HpkePublicKey?,
 		signLeaf: (
 			_ parentHash: Data, _ tree: MLS.TreeKEM.RatchetTree<P.Slot>,
-			_ provisionalExtensions: [MLS.Extension]
+			_ provisionalExtensions: [MLS.Extension],
+			_ encryptedPath: [MLS.TreeKEM.PathNode<MLS.HpkePublicKey>]?
 		) throws -> P.Leaf,
 		frame: (
 			_ path: (leaf: P.Leaf, nodes: [MLS.TreeKEM.PathNode<MLS.HpkePublicKey>])?
@@ -204,41 +224,76 @@ extension MLS.GroupEngine.Core {
 					}, in: treeBeforePath)
 			try provider.validateHpkePublicKey(randomness.leafKey)
 
-			let newLeaf = try signLeaf(
-				pathStage.leafParentHash, newTree, provisionalExtensions)
-			try P.verifyLeaf(
-				newLeaf, groupID: context.groupID, leafIndex: committer,
-				provider: provider)
-			let (newLeafRecord, newLeafRecordView) = try P.storage(for: newLeaf)
-			try newTree.setLeaf(committer, to: newLeafRecord)
-			newMemberViews[committer] = newLeafRecordView
-			committerChange = (
-				leaf: committer, old: senderLeaf.presentation,
-				new: P.view(of: newLeaf).presentation
-			)
-
-			provisionalContextEncoded = try provisionalContext(
-				tree: newTree, extensions: provisionalExtensions, provider
-			).mlsEncoded()
-			let (pathNodes, derivedCommitSecret) = try newTree.finishCommitPath(
-				pathStage, groupContext: provisionalContextEncoded,
-				excluding: addedLeaves, keyFor: keyFor, provider)
-			guard pathStage.nodePublicKeys.count == pathNodes.count else {
-				throw MLS.TreeKEM.TreeError.publicKeyMismatch
-			}
-			let framedNodes = try zip(pathNodes, pathStage.nodePublicKeys).map {
-				node, key in
-				guard try P.Slot.commitment(to: key, provider) == node.encryptionKey
-				else {
+			// Encrypts the path to the context `blankLeaf` selects over the
+			// tree as it stands.
+			func encryptedPath(blankLeaf: MLS.LeafIndex?) throws -> (
+				nodes: [MLS.TreeKEM.PathNode<P.Slot>],
+				framed: [MLS.TreeKEM.PathNode<MLS.HpkePublicKey>],
+				commitSecret: SecretBytes, context: Data
+			) {
+				let encodedContext = try provisionalContext(
+					tree: newTree, extensions: provisionalExtensions,
+					blankLeaf: blankLeaf, provider
+				).mlsEncoded()
+				let (pathNodes, derivedCommitSecret) = try newTree.finishCommitPath(
+					pathStage, groupContext: encodedContext,
+					excluding: addedLeaves, keyFor: keyFor, provider)
+				guard pathStage.nodePublicKeys.count == pathNodes.count else {
 					throw MLS.TreeKEM.TreeError.publicKeyMismatch
 				}
-				return MLS.TreeKEM.PathNode(
-					encryptionKey: key,
-					encryptedPathSecrets: node.encryptedPathSecrets)
+				let framedNodes = try zip(pathNodes, pathStage.nodePublicKeys).map {
+					node, key in
+					guard
+						try P.Slot.commitment(to: key, provider)
+							== node.encryptionKey
+					else {
+						throw MLS.TreeKEM.TreeError.publicKeyMismatch
+					}
+					return MLS.TreeKEM.PathNode(
+						encryptionKey: key,
+						encryptedPathSecrets: node.encryptedPathSecrets)
+				}
+				return (pathNodes, framedNodes, derivedCommitSecret, encodedContext)
 			}
-			pathOutput = (newLeaf, pathNodes)
-			framedPath = (newLeaf, framedNodes)
-			commitSecret = derivedCommitSecret
+
+			func installed(_ newLeaf: P.Leaf) throws {
+				try P.verifyLeaf(
+					newLeaf, groupID: context.groupID, leafIndex: committer,
+					provider: provider)
+				let (newLeafRecord, newLeafRecordView) = try P.storage(for: newLeaf)
+				try newTree.setLeaf(committer, to: newLeafRecord)
+				newMemberViews[committer] = newLeafRecordView
+				committerChange = (
+					leaf: committer, old: senderLeaf.presentation,
+					new: P.view(of: newLeaf).presentation
+				)
+			}
+
+			let newLeaf: P.Leaf
+			let encrypted:
+				(
+					nodes: [MLS.TreeKEM.PathNode<P.Slot>],
+					framed: [MLS.TreeKEM.PathNode<MLS.HpkePublicKey>],
+					commitSecret: SecretBytes, context: Data
+				)
+			switch P.pathEncryptionContext {
+			case .rfc9420:
+				newLeaf = try signLeaf(
+					pathStage.leafParentHash, newTree, provisionalExtensions,
+					nil)
+				try installed(newLeaf)
+				encrypted = try encryptedPath(blankLeaf: nil)
+			case .committerLeafBlank:
+				encrypted = try encryptedPath(blankLeaf: committer)
+				newLeaf = try signLeaf(
+					pathStage.leafParentHash, newTree, provisionalExtensions,
+					encrypted.framed)
+				try installed(newLeaf)
+			}
+			provisionalContextEncoded = encrypted.context
+			pathOutput = (newLeaf, encrypted.nodes)
+			framedPath = (newLeaf, encrypted.framed)
+			commitSecret = encrypted.commitSecret
 			stage = pathStage
 		} else {
 			commitSecret = try SecretBytes(

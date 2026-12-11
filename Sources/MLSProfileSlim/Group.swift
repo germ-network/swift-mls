@@ -12,13 +12,15 @@ import SecretBytes
 extension MLS.Slim {
 	/// A SlimMLS group as seen by one local member.
 	///
-	/// Every commit this group sends carries a framing signature, including a
-	/// commit with a path and an unchanged signature key. -01 §9.2 requires
-	/// that signature to be absent when the single-signature construction of
-	/// §9.4 applies; this package does not implement §9.4, so sending the
-	/// signature is a declared deviation from -01 §9.2. A received commit
-	/// without a framing signature is rejected
-	/// (``WireRuleError/commitSignatureMissing``).
+	/// A commit with a path whose leaf keeps the sender's signature key carries
+	/// no framing signature: its path leaf binds the commit through an
+	/// OuterUpdateHash (-01 §9.4), and a receiver rejects a commit that breaks
+	/// -01 §9.2's rule that the signature is absent exactly then
+	/// (``WireRuleError/commitSignatureMissing``,
+	/// ``WireRuleError/commitSignatureUnexpected``). Commit path secrets are
+	/// encrypted to a GroupContext whose tree hash treats the committer's leaf
+	/// as blank, so the leaf can bind the ciphertexts. That is this package's
+	/// experimental choice, not RFC 9420's (§7.6, §12.4.1) or the draft's.
 	///
 	/// -01 §12 makes a group Slim by the `slim_mls` GroupContext extension but
 	/// sets no rule for removing it or for members that lack it. This package

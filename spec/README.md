@@ -42,7 +42,7 @@ Current levels:
 | profile | level | why |
 |---|---|---|
 | `MLS.RFC9420` | **conformant** — core group lifecycle | Both clauses met: every official vector in scope is consumed and asserted against, and the mlswg gRPC harness runs this profile against mls-rs under the mlswg Go test-runner, agreeing in both directions on every feature both stacks implement. The qualifier is load-bearing — ReInit, branching, external join/commit, external senders, and self-proposed Updates are deferred and refused explicitly. Persistence is outside the claim entirely: [`snapshot.md`](snapshot.md) is draft and its vectors do not yet exist. See [`conformance.md`](conformance.md) |
-| `MLS.Slim` | **tracking** — one declared deviation | Pinned to draft-robert-mls-slim-01; no wire or state stability is promised across draft revisions. Follows it with one declared deviation: every commit carries a framing signature, including a path commit under an unchanged signature key, where -01 §9.2 requires it absent (the §9.4 single-signature construction is not implemented, and a received commit without a framing signature is rejected). Pending a fix in the draft. The rules the draft leaves open are working interpretations, listed under [Not yet specified](#not-yet-specified). Vectors this profile emits are in `Tests/MLSVectorSupport/Vectors/slim-01/`; there are no official ones |
+| `MLS.Slim` | **experimental** | Pinned to draft-robert-mls-slim-01; no wire or state stability is promised across draft revisions. Implements the -01 §9.4 single-signature commit: a path commit that keeps its signature key omits its framing signature (-01 §9.2) and the path leaf's `OuterUpdateHash` binds the commit. To make that signable, the path-secret HPKE context hashes the committer's leaf as blank, a deliberate departure from RFC 9420 §7.6 and §12.4.1 whose security argument has not been reviewed by anyone who did not write it (see [Working interpretations](#mlsslim-working-interpretations-of--01)). The rules the draft leaves open are working interpretations, listed under [Not yet specified](#not-yet-specified). Vectors this profile emits are in `Tests/MLSVectorSupport/Vectors/slim-01/`; there are no official ones |
 
 The bar is only worth stating if it is applied to us too, which cuts both ways:
 this profile withheld the label until interop actually ran, and now carries it
@@ -84,7 +84,15 @@ may settle any of them differently.
   §5.2's `MakeProposalRef`, label `"MLS 1.0 Proposal Reference"`, over the
   encoded slim `AuthenticatedContent`.
 - **Component ids** (-01 §7.2, "component identifier TBD"): `OuterKeyPackageHash`
-  is `0x8001`, the first private-use value of draft-ietf-mls-extensions-09 §7.5.
+  is `0x8001`, the first private-use value of draft-ietf-mls-extensions-09 §7.5;
+  `OuterUpdateHash` (-01 §9.4) is `0x8002`, the next.
+- **`SlimFramedContentTBH` context** (-01 §9.4 names only "GroupContext"): the
+  GroupContext of the epoch the commit is framed in, the one before the commit.
+- **Blank-leaf path encryption** (this package's experimental choice, a
+  departure from RFC 9420 §7.6 and §12.4.1): the HPKE context for the path
+  secrets is the provisional GroupContext whose tree hash has the committer's
+  leaf blanked, so the path leaf can be signed over the ciphertexts that
+  `OuterUpdateHash` (-01 §9.4) binds. `MLS.RFC9420` is unchanged.
 - **`leaf_node_index` Welcome recipients** (-01 §8.2 names no key): the entry
   is encrypted to the recipient leaf's HPKE encryption key.
 - **The `slim_mls` extension body** (-01 §12 gives none): empty
@@ -103,8 +111,9 @@ may settle any of them differently.
 - **Leaf signature checks**: an `update` or `commit` leaf is checked by its own
   signature at its placement (-01 §5.1); a `key_package` leaf, always by its
   Merkle proof and batch signature. Package-internal API lets one group replace
-  the first check, for a consumer that copies a leaf signed for another group;
-  the public API always uses -01's.
+  the check of a leaf that arrives by `update` or in a key package, for a
+  consumer that copies a leaf signed for another group; a commit's path leaf is
+  always checked by the standard rule, and the public API always uses -01's.
 - **`LargeObjectCarrier` on the wire** (-01 §6.1 defines no wrapper): this
   package encodes it as the bare §6.1 struct and leaves its delivery to the
   application.

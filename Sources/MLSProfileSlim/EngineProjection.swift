@@ -15,6 +15,11 @@ extension MLS.Slim {
 		package typealias Proposal = ResolvedProposal
 		package typealias Leaf = ResolvedLeafNode
 		package typealias KeyPackage = ResolvedKeyPackage
+
+		/// The provisional context's tree hash for path encryption: committer leaf
+		/// blank, so the path leaf can bind the ciphertexts (-01 §9.4).
+		package static let pathEncryptionContext = MLS.GroupEngine.PathEncryptionContext
+			.committerLeafBlank
 		package typealias Slot = HPKEPublicKeyRef
 
 		package static func kind(of proposal: Proposal)

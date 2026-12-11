@@ -88,25 +88,6 @@ import Testing
 		#expect(try Slim.Message(mlsEncoded: sent.message.mlsEncoded()) == sent.message)
 	}
 
-	@Test("a path commit with an unchanged signature key still carries a framing signature")
-	func commitAlwaysCarriesFramingSignature() throws {
-		let alice = try Fixture.member()
-		let group = try alice.create()
-		let sent = try Fixture.commit(group, alice)
-
-		let message = try publicMessage(sent.message)
-		#expect(try commit(of: message).path != nil)
-		guard case .signatureRef(let ref) = message.auth.signature else {
-			throw Failure("framing signature is inline")
-		}
-		#expect(
-			try sent.carrier.signatures.contains {
-				try Slim.SignatureRef.compute(for: $0, using: alice.provider) == ref
-			})
-		let decoded = try Slim.PublicMessage(mlsEncoded: message.mlsEncoded())
-		#expect(decoded == message)
-	}
-
 	@Test("every reference in a sent commit resolves from its carrier")
 	func carrierResolvesEveryReference() throws {
 		let alice = try Fixture.member()
@@ -142,10 +123,7 @@ import Testing
 		#expect(path.nodes.allSatisfy { resolves($0.encryptionKeyRef) })
 		#expect(path.nodes.flatMap(\.encryptedPathSecretRefs).count == 1)
 		#expect(path.nodes.flatMap(\.encryptedPathSecretRefs).allSatisfy { resolves($0) })
-		guard case .signatureRef(let signatureRef) = message.auth.signature else {
-			throw Failure("framing signature is inline")
-		}
-		#expect(resolves(signatureRef))
+		#expect(message.auth.signature == nil)
 	}
 
 	@Test("a commit without randomness has no path when the proposals allow it")

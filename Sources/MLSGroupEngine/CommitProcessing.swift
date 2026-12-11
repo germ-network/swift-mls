@@ -299,7 +299,9 @@ extension MLS.GroupEngine.Core {
 			// confirmed transcript hash, provisional extensions) and per-
 			// membership decap with commit_secret agreement across survivors.
 			let provisionalContextEncoded = try provisionalContext(
-				tree: provisionalTree, extensions: provisionalExtensions, provider
+				tree: provisionalTree, extensions: provisionalExtensions,
+				blankLeaf: P.pathEncryptionContext == .committerLeafBlank
+					? commit.committer : nil, provider
 			).mlsEncoded()
 			let (keysByLeaf, agreed) = try decappedMemberships(
 				survivingMemberships, expecting: nil, pathNodes: pathNodeSlots,
@@ -379,15 +381,19 @@ extension MLS.GroupEngine.Core {
 	}
 
 	/// The context a path's secrets are encrypted to: the next epoch, the
-	/// post-merge tree hash, and the old confirmed transcript hash.
+	/// post-merge tree hash, and the old confirmed transcript hash. With
+	/// `blankLeaf` set, the tree hash treats that leaf as blank (RFC 9420
+	/// §7.8) rather than as it stands.
 	func provisionalContext(
 		tree: MLS.TreeKEM.RatchetTree<P.Slot>, extensions: [MLS.Extension],
-		_ provider: any MLS.CipherSuiteProvider
+		blankLeaf: MLS.LeafIndex?, _ provider: any MLS.CipherSuiteProvider
 	) throws -> MLS.GroupContext {
 		MLS.GroupContext(
 			version: context.version, cipherSuite: context.cipherSuite,
 			groupID: context.groupID, epoch: try context.nextEpoch(),
-			treeHash: try tree.treeHash(provider),
+			treeHash: try tree.treeHash(
+				at: MLS.TreeMath.root(leafCount: tree.leafCount),
+				filteredUnmergedLeaves: blankLeaf.map { [$0] }, provider),
 			confirmedTranscriptHash: context.confirmedTranscriptHash,
 			extensions: extensions)
 	}

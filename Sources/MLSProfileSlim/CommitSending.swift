@@ -20,9 +20,14 @@ extension MLS.Slim.Group {
 	///   `pathRequired` when the proposal list requires one.
 	/// - `newIdentity` rotates this member's credential and signature key in
 	///   the path's leaf; `sign` is asked for the leaf signature under the new
-	///   key and the framing signature under the current one.
-	/// - The framing signature is always present: a `signature_ref` whose bytes
-	///   go in the returned carrier for `.clear`, inline for `.encrypted`.
+	///   key and, as for any commit other than a single-signature one, the
+	///   framing signature under the current one.
+	/// - A commit with a path whose leaf keeps this member's signature key
+	///   carries no framing signature: the path leaf's `app_data_dictionary`
+	///   holds an OuterUpdateHash binding the commit and the leaf signature
+	///   authenticates it (-01 §9.4). Every other commit carries a framing
+	///   signature, a `signature_ref` whose bytes go in the returned carrier
+	///   for `.clear`, inline for `.encrypted`.
 	/// - A commit that adds members returns a ``MLS/Slim/SentWelcome`` shaped
 	///   as `welcome` presents it (-01 §8). Each recipient's HPKE key (init
 	///   key, or leaf key for a `leaf_node_index` recipient) must resolve: a
@@ -35,8 +40,8 @@ extension MLS.Slim.Group {
 	/// The returned group is the old epoch with any spent handshake
 	/// generation; the epoch advance is `SentCommit.pending`. A copath key
 	/// this member does not hold throws ``MLS/Slim/UnresolvedReferences``
-	/// naming it; `sign` may already have been asked for the path leaf's
-	/// signature by then. `psk` may be called more than once for a PSK
+	/// naming it, before `sign` is asked for the path leaf's signature. `psk`
+	/// may be called more than once for a PSK
 	/// proposal, so it must return the same secret each time. Defaulted
 	/// parameters precede `sign` and `randomness`, following the RFC 9420
 	/// profile's `committing`.
@@ -81,8 +86,26 @@ extension MLS.Slim.Group {
 			(
 				framed: Slim.FramedContent,
 				signedContent: MLS.Framing.SignedContent,
-				signature: Slim.Signature
+				signature: Slim.Signature?
 			)?
+		var wirePath: [Slim.UpdatePathNode]?
+		var singleSignature = false
+		func commitContent(
+			leaf: Slim.LeafNode?, nodes: [Slim.UpdatePathNode]?
+		) throws -> Slim.FramedContent {
+			Slim.FramedContent(
+				groupID: context.groupID, epoch: context.epoch,
+				sender: .member(me), authenticatedData: Data(),
+				content: .commit(
+					Slim.Commit(
+						proposals: proposals,
+						path: leaf.flatMap { leaf in
+							nodes.map {
+								Slim.UpdatePath(
+									leafNode: leaf, nodes: $0)
+							}
+						})))
+		}
 		let constructed: MLS.GroupEngine.ConstructedCommit<Slim.EngineProjection>
 		do {
 			constructed = try core.constructedCommit(
@@ -101,34 +124,63 @@ extension MLS.Slim.Group {
 					missing.insert(Slim.ReferenceID(slot))
 					return nil
 				},
-				signLeaf: { parentHash, newTree, provisionalExtensions in
+				signLeaf: {
+					parentHash, newTree, provisionalExtensions, encryptedPath in
 					guard let randomness else {
 						throw MLS.GroupError.pathRequired
 					}
+					guard let encryptedPath else {
+						preconditionFailure(
+							"the Slim projection encrypts the path before signing the leaf"
+						)
+					}
+					let nodes = try Self.updatePathNodes(
+						encryptedPath, provider, carrier: &outgoing,
+						keys: &learnedKeys)
+					wirePath = nodes
 					let signatureKey =
 						newIdentity?.signatureKey ?? current.signatureKey
 					let credential =
 						newIdentity?.credential ?? current.credential
-					let tbs = try Slim.LeafNodeTBS(
-						encryptionKeyRef: .compute(
-							for: randomness.leafEncryptionPublicKey,
-							using: provider),
-						signatureKeyRef: .compute(
-							for: signatureKey, using: provider),
-						credentialRef: .compute(
-							for: credential, using: provider),
-						capabilities: current.capabilities,
-						source: .commit(parentHash: parentHash),
-						extensions: current.extensions,
-						placement: .inGroup(
-							groupID: context.groupID, leafIndex: me))
+					let currentKeyRef = try Slim.SignaturePublicKeyRef.compute(
+						for: current.signatureKey, using: provider)
+					singleSignature =
+						try currentKeyRef
+						== Slim.SignaturePublicKeyRef.compute(
+							for: signatureKey, using: provider)
+					func tbs(_ extensions: [MLS.Extension]) throws
+						-> Slim.LeafNodeTBS
+					{
+						try Slim.LeafNodeTBS(
+							encryptionKeyRef: .compute(
+								for: randomness
+									.leafEncryptionPublicKey,
+								using: provider),
+							signatureKeyRef: .compute(
+								for: signatureKey, using: provider),
+							credentialRef: .compute(
+								for: credential, using: provider),
+							capabilities: current.capabilities,
+							source: .commit(parentHash: parentHash),
+							extensions: extensions,
+							placement: .inGroup(
+								groupID: context.groupID,
+								leafIndex: me))
+					}
+					let extensions = try pathLeafExtensions(
+						current.extensions,
+						singleSignature: singleSignature,
+						sender: me, proposals: proposals, nodes: nodes,
+						wireFormat: framing.wireFormat, provider)
+					let leafTBS = try tbs(extensions)
 					if let newIdentity {
 						try checkRotation(
-							newIdentity, tbs: tbs, proposals: resolved,
+							newIdentity, tbs: leafTBS,
+							proposals: resolved,
 							extensions: provisionalExtensions)
 					}
 					let (leaf, objects) = try signedLeaf(
-						tbs,
+						leafTBS,
 						encryptionKey: randomness.leafEncryptionPublicKey,
 						signatureKey: signatureKey, credential: credential,
 						sign: sign, provider)
@@ -140,28 +192,35 @@ extension MLS.Slim.Group {
 					return leaf
 				},
 				frame: { path in
-					let updatePath = try path.map {
-						try Self.updatePath(
-							leaf: $0.leaf.leafNode, nodes: $0.nodes,
-							provider,
-							carrier: &outgoing, keys: &learnedKeys)
+					var framedLeaf: Slim.LeafNode?
+					if let path {
+						guard wirePath != nil else {
+							preconditionFailure(
+								"the path leaf is signed before framing"
+							)
+						}
+						framedLeaf = path.leaf.leafNode
 					}
-					let framed = Slim.FramedContent(
-						groupID: context.groupID, epoch: context.epoch,
-						sender: .member(me), authenticatedData: Data(),
-						content: .commit(
-							Slim.Commit(
-								proposals: proposals,
-								path: updatePath)))
-					let (signedContent, signature) = try signedFraming(
-						framed, wireFormat: framing.wireFormat,
-						key: current.signatureKey,
-						sign: sign, provider)
+					let framed = try commitContent(
+						leaf: framedLeaf, nodes: wirePath)
+					let signedContent: MLS.Framing.SignedContent
+					let signature: Slim.Signature?
+					if singleSignature {
+						signedContent = try framed.signedContent(
+							wireFormat: framing.wireFormat,
+							groupContext: context)
+						signature = nil
+					} else {
+						(signedContent, signature) = try signedFraming(
+							framed, wireFormat: framing.wireFormat,
+							key: current.signatureKey,
+							sign: sign, provider)
+					}
 					sealing = (framed, signedContent, signature)
 					return try Slim.AuthenticatedContent(
 						wireFormat: framing.wireFormat, content: framed,
 						auth: Slim.FramedContentAuthData(
-							signature: .signature(signature),
+							signature: signature.map { .signature($0) },
 							confirmationTag: nil)
 					).confirmedTranscriptHashInput()
 				})
@@ -260,7 +319,8 @@ extension MLS.Slim.Group {
 			signatureKeyRef: .compute(for: signatureKey, using: provider),
 			credentialRef: .compute(for: credential, using: provider),
 			capabilities: current.capabilities, source: .update,
-			extensions: current.extensions,
+			extensions: current.extensions.settingComponent(
+				Slim.Draft01.ComponentID.outerUpdateHash, to: nil),
 			placement: .inGroup(groupID: context.groupID, leafIndex: myLeafIndex))
 		if let newIdentity {
 			try checkRotation(
@@ -317,14 +377,14 @@ extension MLS.Slim.Group {
 }
 
 extension MLS.Slim.Group {
-	/// The wire path for `nodes`, adding their keys and ciphertexts to
+	/// The wire nodes for `nodes`, adding their keys and ciphertexts to
 	/// `carrier` and their keys to `keys`.
-	static func updatePath(
-		leaf: MLS.Slim.LeafNode, nodes: [MLS.TreeKEM.PathNode<MLS.HpkePublicKey>],
+	static func updatePathNodes(
+		_ nodes: [MLS.TreeKEM.PathNode<MLS.HpkePublicKey>],
 		_ provider: any MLS.CipherSuiteProvider,
 		carrier: inout MLS.Slim.LargeObjectCarrier,
 		keys: inout [MLS.Slim.HPKEPublicKeyRef: MLS.HpkePublicKey]
-	) throws -> MLS.Slim.UpdatePath {
+	) throws -> [MLS.Slim.UpdatePathNode] {
 		var wireNodes: [MLS.Slim.UpdatePathNode] = []
 		for node in nodes {
 			let ciphertexts = node.encryptedPathSecrets.compactMap { $0 }
@@ -342,7 +402,7 @@ extension MLS.Slim.Group {
 						try .compute(for: $0, using: provider)
 					}))
 		}
-		return MLS.Slim.UpdatePath(leafNode: leaf, nodes: wireNodes)
+		return wireNodes
 	}
 
 	/// A proposal framed and signed by this member. A private proposal spends
@@ -402,18 +462,21 @@ extension MLS.Slim.Group {
 	/// Returns the group with any spent generation.
 	func framedMessage(
 		_ framed: MLS.Slim.FramedContent, signedContent: MLS.Framing.SignedContent,
-		signature: MLS.Slim.Signature, confirmationTag: MLS.ConfirmationTag?,
+		signature: MLS.Slim.Signature?, confirmationTag: MLS.ConfirmationTag?,
 		framing: MLS.Slim.Envelope, reuseGuard: MLS.Framing.ReuseGuard?, paddingLength: Int,
 		carrier: inout MLS.Slim.LargeObjectCarrier, _ provider: any MLS.CipherSuiteProvider
 	) throws -> (message: MLS.Slim.Message, auth: MLS.Slim.FramedContentAuthData, group: Self) {
 		var sealed = self
 		switch framing {
 		case .clear:
-			carrier.signatures.append(signature)
+			var signatureRef: MLS.Slim.SignatureOrRef?
+			if let signature {
+				carrier.signatures.append(signature)
+				signatureRef = .signatureRef(
+					try .compute(for: signature, using: provider))
+			}
 			let auth = MLS.Slim.FramedContentAuthData(
-				signature: .signatureRef(
-					try .compute(for: signature, using: provider)),
-				confirmationTag: confirmationTag)
+				signature: signatureRef, confirmationTag: confirmationTag)
 			var authWriter = MLS.Writer()
 			try auth.encode(
 				contentType: framed.content.contentType, in: .clear, to: &authWriter
@@ -431,7 +494,8 @@ extension MLS.Slim.Group {
 			)
 		case .encrypted:
 			let auth = MLS.Slim.FramedContentAuthData(
-				signature: .signature(signature), confirmationTag: confirmationTag)
+				signature: signature.map { .signature($0) },
+				confirmationTag: confirmationTag)
 			let message = try sealed.core.seal(
 				try MLS.Slim.PrivateMessageContent(
 					content: framed.content, auth: auth
@@ -546,6 +610,30 @@ extension MLS.Slim.Group {
 		where !extensions.contains(where: { $0.type == slim }) {
 			throw MLS.Slim.WireRuleError.slimMLSExtensionRequired
 		}
+	}
+
+	/// `extensions` for the leaf of a commit's path: under -01 §9.4 the
+	/// OuterUpdateHash of the commit of `proposals` and a path of `nodes`
+	/// sent in the current GroupContext's epoch, otherwise none.
+	func pathLeafExtensions(
+		_ extensions: [MLS.Extension], singleSignature: Bool, sender: MLS.LeafIndex,
+		proposals: [MLS.Slim.ProposalOrRef], nodes: [MLS.Slim.UpdatePathNode],
+		wireFormat: MLS.WireFormat, _ provider: any MLS.CipherSuiteProvider
+	) throws -> [MLS.Extension] {
+		typealias Slim = MLS.Slim
+		let id = Slim.Draft01.ComponentID.outerUpdateHash
+		guard singleSignature else {
+			return try extensions.settingComponent(id, to: nil)
+		}
+		guard extensions.contains(where: { $0.type == appDataDictionaryType }) else {
+			throw Slim.WireRuleError.invalidOuterUpdateHash
+		}
+		let hash = try Slim.OuterUpdateHash.compute(
+			groupID: context.groupID, epoch: context.epoch, sender: .member(sender),
+			authenticatedData: Data(), proposals: proposals, nodes: nodes,
+			wireFormat: wireFormat,
+			groupContext: context, using: provider)
+		return try extensions.settingComponent(id, to: hash.mlsEncoded())
 	}
 
 	/// Signs `tbs` with `sign` as this member's leaf and resolves it against

@@ -87,8 +87,12 @@ extension MLS.Slim.KeyPackage {
 					credentialRef: credentialRef,
 					capabilities: capabilities,
 					source: .keyPackage(entry.lifetime),
-					extensions: try entry.leafExtensions.carryingOuterHash(
-						of: outer, using: provider),
+					extensions: try entry.leafExtensions.settingComponent(
+						MLS.Slim.Draft01.ComponentID.outerKeyPackageHash,
+						to: MLS.Slim.OuterKeyPackageHash.compute(
+							for: outer, using: provider
+						)
+						.mlsEncoded()),
 					placement: .keyPackage))
 		}
 
@@ -127,22 +131,23 @@ extension MLS.Slim.KeyPackage {
 }
 
 extension [MLS.Extension] {
-	/// These extensions with `outer`'s ``MLS/Slim/OuterKeyPackageHash``
-	/// component in the first `app_data_dictionary`, which is appended when
-	/// there is none. A component already under that id is replaced.
-	fileprivate func carryingOuterHash(
-		of outer: MLS.Slim.OuterKeyPackage, using provider: any MLS.CipherSuiteProvider
+	/// These extensions with `value` as the component `id` of the first
+	/// `app_data_dictionary`, which is appended when there is none; a
+	/// component already under that id is replaced. A nil `value` removes the
+	/// component and never adds a dictionary.
+	func settingComponent(
+		_ id: MLS.Extensions.ComponentID, to value: Data?
 	) throws -> [MLS.Extension] {
-		let hash = try MLS.Slim.OuterKeyPackageHash.compute(for: outer, using: provider)
-		let id = MLS.Slim.Draft01.ComponentID.outerKeyPackageHash
 		var extensions = self
 		var dictionary = MLS.Extensions.AppDataDictionary()
 		let existing = extensions.firstIndex { $0.type == appDataDictionaryType }
 		if let existing {
 			dictionary = try MLS.Extensions.AppDataDictionary(
 				mlsEncoded: extensions[existing].data)
+		} else if value == nil {
+			return extensions
 		}
-		dictionary.components[id] = try hash.mlsEncoded()
+		dictionary.components[id] = value
 		let merged = MLS.Extension(
 			type: appDataDictionaryType, data: try dictionary.mlsEncoded())
 		if let existing { extensions[existing] = merged } else { extensions.append(merged) }
