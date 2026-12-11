@@ -795,7 +795,7 @@ import Testing
 			currentTime: nil,
 			provider: provider,
 			keyFor: { _, slot in MLS.HpkePublicKey(slot.tag) },
-			signLeaf: { parentHash, _, _ in
+			signLeaf: { parentHash, _, _, _ in
 				var leaf = syntheticLeaf(
 					"a-next", sigKey: "b", at: 0,
 					source: .commit(parentHash: parentHash))
@@ -866,7 +866,7 @@ import Testing
 			currentTime: nil,
 			provider: provider,
 			keyFor: { _, slot in MLS.HpkePublicKey(slot.tag) },
-			signLeaf: { parentHash, _, _ in
+			signLeaf: { parentHash, _, _, _ in
 				var leaf = syntheticLeaf(
 					"a-next", sigKey: "c", at: 0,
 					source: .commit(parentHash: parentHash))

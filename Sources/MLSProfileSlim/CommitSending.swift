@@ -101,7 +101,7 @@ extension MLS.Slim.Group {
 					missing.insert(Slim.ReferenceID(slot))
 					return nil
 				},
-				signLeaf: { parentHash, newTree, provisionalExtensions in
+				signLeaf: { parentHash, newTree, provisionalExtensions, _ in
 					guard let randomness else {
 						throw MLS.GroupError.pathRequired
 					}

@@ -77,6 +77,12 @@ enum SyntheticProjection: MLS.GroupEngine.GroupProjection {
 	typealias KeyPackage = SyntheticKeyPackage
 	typealias Slot = TagSlot
 
+	/// Read by `pathEncryptionContext`: tests choose a context for the
+	/// construct and validate calls they run inside `withValue`.
+	@TaskLocal static var context = MLS.GroupEngine.PathEncryptionContext.rfc9420
+
+	static var pathEncryptionContext: MLS.GroupEngine.PathEncryptionContext { context }
+
 	static func kind(of proposal: SyntheticProposal)
 		-> MLS.GroupEngine.ProposalKind<SyntheticLeaf, SyntheticKeyPackage>
 	{
