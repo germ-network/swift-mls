@@ -27,6 +27,7 @@ let package = Package(
         .library(name: "MLSTreeKEM", targets: ["MLSTreeKEM"]),
         .library(name: "MLSProfileRFC9420", targets: ["MLSProfileRFC9420"]),
         .library(name: "MLSCombiner", targets: ["MLSCombiner"]),
+        .library(name: "MLSProfileSlim", targets: ["MLSProfileSlim"]),
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-crypto.git", from: "5.0.0"),
@@ -75,6 +76,23 @@ let package = Package(
         ),
         .target(name: "MLSTreeMath", dependencies: ["MLSCodec"]),
         .target(
+            // Shared public types that more than one profile exposes: the RFC
+            // 9420 wire vocabulary a profile uses unchanged (GroupContext,
+            // Capabilities, the proposal bodies draft-robert-mls-slim-01 leaves
+            // as they are), the shared WireError and GroupError, and the
+            // per-group state value types (Membership, EpochSecrets,
+            // RetentionPolicy), and the commit inputs and outcomes both
+            // profiles share (CommitRandomness, CommitEffects, CommitRejection). No library product: each profile re-exports
+            // what it uses under its own namespace via typealias. Depends on
+            // no profile and no group engine.
+            name: "MLSVocabulary",
+            dependencies: [
+                "MLSCodec", "MLSCrypto", "MLSFraming", "MLSTreeMath", "MLSExtensions",
+                "MLSKeySchedule",
+                .product(name: "SecretBytes", package: "swift-secret-bytes"),
+            ]
+        ),
+        .target(
             // RFC 9420 §9's deletion-schedule secret tree as a generic
             // mechanism (ConsumingSecretTree + splitTreeNode). Homed below both
             // MLSKeySchedule (its message secret tree) and MLSExtensions (its
@@ -119,13 +137,26 @@ let package = Package(
             // from it.
             //
             // Does not depend on MLSProfileRFC9420 either: the ratchet tree
-            // stores a leaf *projection* (encryption key, parent hash, and
-            // the leaf's encoded bytes), not MLS.RFC9420.LeafNode itself,
-            // so MLS.Slim can reuse the tree unchanged. See
-            // Sources/MLSTreeKEM/LeafRecord.swift.
+            // stores a leaf *projection* (encryption-key slot, parent hash,
+            // and the leaf's encoded bytes), not MLS.RFC9420.LeafNode
+            // itself, and is generic over what a node's key slot holds. The
+            // tree types are package-access: a profile specializes them.
+            // See Sources/MLSTreeKEM/LeafRecord.swift.
             name: "MLSTreeKEM",
             dependencies: [
                 "MLSCodec", "MLSCrypto", "MLSTreeMath",
+                .product(name: "SecretBytes", package: "swift-secret-bytes"),
+            ]
+        ),
+        .target(
+            // Group mechanism shared by every profile (proposal-list
+            // validation and application), written once over a
+            // package GroupProjection. No library product and no public
+            // API: each profile wraps it behind its own types.
+            name: "MLSGroupEngine",
+            dependencies: [
+                "MLSCodec", "MLSCrypto", "MLSTreeMath", "MLSFraming", "MLSTreeKEM",
+                "MLSExtensions", "MLSVocabulary", "MLSKeySchedule", "MLSSecretTree",
                 .product(name: "SecretBytes", package: "swift-secret-bytes"),
             ]
         ),
@@ -142,7 +173,24 @@ let package = Package(
             name: "MLSProfileRFC9420",
             dependencies: [
                 "MLSCodec", "MLSCrypto", "MLSTreeMath", "MLSFraming", "MLSTreeKEM",
-                "MLSKeySchedule", "MLSExtensions", "MLSSecretTree",
+                "MLSKeySchedule", "MLSExtensions", "MLSSecretTree", "MLSVocabulary",
+                "MLSGroupEngine",
+                .product(name: "SecretBytes", package: "swift-secret-bytes"),
+            ]
+        ),
+        .target(
+            // SlimMLS (draft-robert-mls-slim, tracking -01). Never depends on
+            // MLSProfileRFC9420: the Slim profile shares RFC 9420 vocabulary
+            // only through components below both profiles (MLSFraming,
+            // MLSVocabulary, MLSExtensions, MLSTreeMath), its tree hashes run
+            // through the shared MLSTreeKEM with reference-valued node slots,
+            // and its group mechanism is the package-only MLSGroupEngine over
+            // a Slim projection. A library product that tracks the draft: no
+            // wire or state stability across draft revisions.
+            name: "MLSProfileSlim",
+            dependencies: [
+                "MLSCodec", "MLSCrypto", "MLSFraming", "MLSVocabulary", "MLSExtensions",
+                "MLSTreeKEM", "MLSTreeMath", "MLSGroupEngine", "MLSKeySchedule",
                 .product(name: "SecretBytes", package: "swift-secret-bytes"),
             ]
         ),
@@ -248,7 +296,30 @@ let package = Package(
             name: "MLSProfileRFC9420Tests",
             dependencies: [
                 "MLSProfileRFC9420", "MLSFraming", "MLSCrypto", "MLSKeySchedule", "MLSTreeKEM",
-                "MLSExtensions", "MLSSecretTree", "MLSVectorSupport",
+                "MLSExtensions", "MLSSecretTree", "MLSVocabulary", "MLSVectorSupport",
+                .product(name: "SecretBytes", package: "swift-secret-bytes"),
+            ]
+        ),
+        .testTarget(
+            // Deliberately does not link any profile: a synthetic projection
+            // proves the engine depends on no profile's wire types.
+            name: "MLSGroupEngineTests",
+            dependencies: [
+                "MLSGroupEngine", "MLSCodec", "MLSCrypto", "MLSTreeMath", "MLSFraming",
+                "MLSTreeKEM", "MLSExtensions", "MLSVocabulary", "MLSKeySchedule",
+                "MLSSecretTree",
+                .product(name: "SecretBytes", package: "swift-secret-bytes"),
+            ]
+        ),
+        .testTarget(
+            // Deliberately does not link MLSProfileRFC9420: the Slim profile
+            // must stand without it, and a test target that linked it would
+            // hide an accidental dependency.
+            name: "MLSProfileSlimTests",
+            dependencies: [
+                "MLSProfileSlim", "MLSCodec", "MLSCrypto", "MLSFraming", "MLSVocabulary",
+                "MLSExtensions", "MLSTreeKEM", "MLSTreeMath", "MLSGroupEngine",
+                "MLSKeySchedule", "MLSVectorSupport",
                 .product(name: "SecretBytes", package: "swift-secret-bytes"),
             ]
         ),

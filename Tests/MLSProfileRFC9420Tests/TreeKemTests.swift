@@ -23,11 +23,13 @@ struct TreeKemTests {
 	static let records = try! VectorFile.load("treekem", as: [TreeKemVector].self)
 		.filter { provider.supportedCipherSuites.map(\.id).contains($0.cipherSuite) }
 
-	private static func decodeTree(_ bytes: Data) throws -> MLS.TreeKEM.RatchetTree {
+	private static func decodeTree(_ bytes: Data) throws
+		-> MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>
+	{
 		var reader = MLS.Reader(bytes)
 		let nodes: [MLS.RFC9420.Node?] = try reader.decodeVector()
 		try reader.finish()
-		return try MLS.TreeKEM.RatchetTree(nodes)
+		return try MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>(nodes)
 	}
 
 	/// The `GroupContext` bytes used as `EncryptWithLabel`'s `info` for

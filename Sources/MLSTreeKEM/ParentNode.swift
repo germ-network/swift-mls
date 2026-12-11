@@ -14,15 +14,14 @@ extension MLS.TreeKEM {
 	/// removed from parents' `unmerged_leaves` lists. `MLSTreeKEM` needs
 	/// its own encoder either way, and a second one in the profile would
 	/// be a byte-exactness hazard against this one. `MLSProfileRFC9420`
-	/// keeps a `public typealias ParentNode = MLS.TreeKEM.ParentNode` so
-	/// callers there never notice.
-	public struct ParentNode: Sendable, Equatable, MLSCodable {
-		public var encryptionKey: MLS.HpkePublicKey
-		public var parentHash: Data
-		public var unmergedLeaves: [MLS.LeafIndex]
+	/// aliases it at its own slot type so callers there never notice.
+	package struct ParentNode<Slot: NodeKeySlot>: Sendable, Equatable, MLSCodable {
+		package var encryptionKey: Slot
+		package var parentHash: Data
+		package var unmergedLeaves: [MLS.LeafIndex]
 
-		public init(
-			encryptionKey: MLS.HpkePublicKey, parentHash: Data,
+		package init(
+			encryptionKey: Slot, parentHash: Data,
 			unmergedLeaves: [MLS.LeafIndex]
 		) {
 			self.encryptionKey = encryptionKey
@@ -30,14 +29,14 @@ extension MLS.TreeKEM {
 			self.unmergedLeaves = unmergedLeaves
 		}
 
-		public func encode(to writer: inout MLS.Writer) throws {
+		package func encode(to writer: inout MLS.Writer) throws {
 			try encryptionKey.encode(to: &writer)
 			try writer.writeOpaque(parentHash)
 			try writer.encodeVector(unmergedLeaves)
 		}
 
-		public init(from reader: inout MLS.Reader) throws {
-			encryptionKey = try MLS.HpkePublicKey(from: &reader)
+		package init(from reader: inout MLS.Reader) throws {
+			encryptionKey = try Slot(from: &reader)
 			parentHash = Data(try reader.readOpaque())
 			unmergedLeaves = try reader.decodeVector()
 		}

@@ -20,7 +20,7 @@ extension MLS.TreeKEM.RatchetTree {
 	/// (It does reject an over-*long* path up front, so S9 is only half
 	/// unchecked there.) Both checks here run eagerly, before anything
 	/// consumes the path — exactly what this validation exists for.
-	public func validatePathStructure(
+	package func validatePathStructure(
 		sender: MLS.LeafIndex, nodeCiphertextCounts: [Int], excluding: Set<MLS.LeafIndex>
 	) throws {
 		let filtered = try filteredDirectPath(from: sender)

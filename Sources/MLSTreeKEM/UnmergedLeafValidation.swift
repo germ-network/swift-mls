@@ -27,7 +27,7 @@ extension MLS.TreeKEM.RatchetTree {
 	/// its implicit coverage of "the leaf is a non-blank descendant" (a
 	/// blank leaf is never walked at all, so any entry naming one is never
 	/// consumed and fails the final check).
-	public func validateUnmergedLeaves() throws {
+	package func validateUnmergedLeaves() throws {
 		for i in stride(from: UInt32(1), to: serializedNodeCount, by: 2) {
 			guard let p = parent(at: i) else { continue }
 			guard
@@ -74,10 +74,10 @@ extension MLS.TreeKEM.RatchetTree {
 	/// three at once — otherwise a resolution could hand a receiver a key
 	/// it can't tell apart from its own, or two subtrees could silently
 	/// share a path secret's key material.
-	public func validateNoDuplicateEncryptionKeys() throws {
-		var seen: Set<MLS.HpkePublicKey> = []
+	package func validateNoDuplicateEncryptionKeys() throws {
+		var seen: Set<Slot> = []
 		for i in 0..<serializedNodeCount {
-			let key: MLS.HpkePublicKey?
+			let key: Slot?
 			switch node(at: i) {
 			case .leaf(let record): key = record.encryptionKey
 			case .parent(let parentNode): key = parentNode.encryptionKey

@@ -28,6 +28,29 @@ Refresh with `Scripts/fetch-vectors.sh` and commit the diff. The script fetches 
 | `tree-operations.json` | `mlswg/mls-implementations` `test-vectors/tree-operations.json` | yes — 5 records, suite 1 only; the cheapest real (non-structural) signal in phase 4: applies one proposal to `tree_before` and checks `tree_after` byte-identical plus both tree hashes — trimming trailing blanks after every edit is load-bearing for this, not incidental |
 | `treekem.json` | `mlswg/mls-implementations` `test-vectors/treekem.json` | yes — 77 records × up to 7 suites; the strongest signal in phase 4 and the only one exercising real HPKE (decrypts each `update_paths` entry's path secrets, checks `commit_secret`, then re-derives a fresh `UpdatePath` from the same tree and checks every other leaf still recovers the same secret — the actual encap/decap round-trip). Vendored whole, same rationale as `tree-validation.json` above |
 
+## Emitted by this package: `slim-01/`
+
+draft-robert-mls-slim-01 has no official test vectors, so `MLS.Slim` emits its
+own. They are **not official**: they record what this package does, including
+its working interpretations of rules the draft leaves open (`spec/README.md`
+lists them), and the draft is the authority wherever they disagree. Each file
+is an array of records, one per cipher suite (0x0001 and 0x0005), with byte
+fields in hex:
+
+| file | what a record checks |
+|---|---|
+| `refs.json` | each of the six -01 §4 reference kinds: an object's TLS encoding and its RefHash under the kind's label |
+| `key-package-batch.json` | a 3-package SlimKeyPackage batch and its carrier: each package's `SlimKeyPackageRef`, `OuterKeyPackageHash` component, Merkle inclusion proof against `merkle_root`, and the batch signature (-01 §7) |
+| `tree-hashes.json` | a `slim_ratchet_tree` (-01 §13) and its tree hash over slim encodings (-01 §5); two trees per suite |
+| `passive-client.json` | a joiner's KeyPackage and private keys, a SlimWelcome with the carrier a DS delivers beside it, then a public-message Add commit, a private-message path commit and a private application message, with the expected GroupContext after each step |
+
+HPKE and AEAD outputs are random, so the messages in `passive-client.json` are
+checked by processing them, not by regenerating them. `SlimVectorTests`
+consumes these files, and on every run also emits a fresh set and consumes
+that. Regenerate with
+`MLS_EMIT_SLIM_VECTORS=Tests/MLSVectorSupport/Vectors/slim-01 swift test --filter SlimVectorTests`
+and commit the diff. Every file changes, because the keys are fresh.
+
 **Correction (phase 5 conformance audit):** the `deserialization.json` row said
 "consumed by `MLSCodecTests`" from phase 0 onward and **no test referenced the
 file** — `MLSCodecTests` did not even link `MLSVectorSupport`. The audit that

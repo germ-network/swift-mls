@@ -21,16 +21,6 @@ struct PassiveClientJoinTests {
 	)
 	.filter { provider.supportedCipherSuites.map(\.id).contains($0.cipherSuite) }
 
-	private static func decodeExternalTree(_ record: PassiveClientVector) throws
-		-> [MLS.RFC9420.Node?]?
-	{
-		guard let ratchetTree = record.ratchetTree else { return nil }
-		var reader = MLS.Reader(ratchetTree.bytes)
-		let nodes: [MLS.RFC9420.Node?] = try reader.decodeVector()
-		try reader.finish()
-		return nodes
-	}
-
 	@Test(
 		"join recovers the vector's own initial_epoch_authenticator", arguments: records)
 	func joinMatchesInitialEpochAuthenticator(_ record: PassiveClientVector) throws {
@@ -67,7 +57,7 @@ struct PassiveClientJoinTests {
 
 		let group = try MLS.RFC9420.Group.join(
 			provider, welcome: welcome, credentials: credentials,
-			externalTree: try Self.decodeExternalTree(record),
+			externalTree: record.ratchetTree?.bytes,
 			psk: { id in
 				guard case .external(let pskID, _) = id else { return nil }
 				guard let bytes = externalPsks[pskID] else { return nil }

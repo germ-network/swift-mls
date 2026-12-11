@@ -136,7 +136,7 @@ extension MLS.RFC9420.Group {
 			throw MLS.RFC9420.GroupError.ownLeafNotFound
 		}
 		let currentLeaf = try MLS.RFC9420.LeafNode(mlsEncoded: currentRecord.encoded)
-		let (memberCapabilitiesByLeaf, memberCredentialTypes) = try currentMemberRoster()
+		let (memberCapabilitiesByLeaf, memberCredentialTypes) = currentMemberRoster()
 		try leafNode.validatePolicy(
 			.updateProposal(replacing: currentLeaf),
 			groupRequirements: try context.extensions.requiredCapabilities(),

@@ -34,8 +34,8 @@ struct AddExclusionTests {
 	static let provider = SwiftCryptoProvider()
 
 	struct Scenario {
-		var committerTree: MLS.TreeKEM.RatchetTree
-		var pathNodes: [MLS.TreeKEM.PathNode]
+		var committerTree: MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>
+		var pathNodes: [MLS.TreeKEM.PathNode<MLS.HpkePublicKey>]
 		var commitSecret: SecretBytes
 		var groupContext: Data
 		var sender: MLS.LeafIndex
@@ -58,14 +58,15 @@ struct AddExclusionTests {
 		let (_, senderInitialPublicKey) = try provider.hpkeGenerateKeyPair()
 		let (leaf3SecretKey, leaf3PublicKey) = try provider.hpkeGenerateKeyPair()
 
-		var nodes: [MLS.TreeKEM.TreeNode?] = Array(repeating: nil, count: 15)
+		var nodes: [MLS.TreeKEM.TreeNode<MLS.HpkePublicKey>?] = Array(
+			repeating: nil, count: 15)
 		nodes[0] = .leaf(
 			.init(
 				encryptionKey: senderInitialPublicKey, parentHash: nil,
 				encoded: Data([0])))
 		nodes[6] = .leaf(
 			.init(encryptionKey: leaf3PublicKey, parentHash: nil, encoded: Data([3])))
-		var tree = try MLS.TreeKEM.RatchetTree(nodes: nodes)
+		var tree = try MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>(nodes: nodes)
 
 		let sender = MLS.LeafIndex(value: 0)
 
@@ -99,7 +100,8 @@ struct AddExclusionTests {
 
 		let groupContext = try tree.treeHash(provider)
 		let (pathNodes, commitSecret) = try tree.finishCommitPath(
-			stage, groupContext: groupContext, excluding: [joiner], provider)
+			stage, groupContext: groupContext, excluding: [joiner], keyFor: { $1 },
+			provider)
 
 		return Scenario(
 			committerTree: tree, pathNodes: pathNodes, commitSecret: commitSecret,
