@@ -49,11 +49,12 @@ epoch state(s) — is returned to the application to save atomically.
 
 The component libraries — `MLSCodec`, `MLSCrypto`, `MLSTreeMath`,
 `MLSKeySchedule`, `MLSFraming`, `MLSTreeKEM` — and the `MLSProfileRFC9420`
-profile built on them are implemented.
+and `MLSProfileSlim` profiles built on them are implemented.
 
 | profile | status |
 |---|---|
 | `MLS.RFC9420` | **conformant** — core group lifecycle |
+| `MLS.Slim` | **tracking** draft-robert-mls-slim-01, one declared deviation — no wire or state stability across draft revisions; see [`spec/README.md`](spec/README.md) |
 
 `MLS.RFC9420` is verified against the official RFC 9420 test vectors and runs
 against mls-rs under the mlswg interop harness, agreeing in both directions on
