@@ -37,23 +37,6 @@ import Testing
 		]
 	}
 
-	private func rotation(_ alice: Fixture.Member) throws -> (
-		MLS.NewSigningIdentity, MLS.SigningClosure
-	) {
-		let rotated = try Fixture.Signer(alice.signer.suite, identity: "alice-2")
-		let provider = alice.provider
-		return (
-			MLS.NewSigningIdentity(
-				credential: rotated.credential, signatureKey: rotated.publicKey),
-			{ request in
-				try provider.sign(
-					privateKey: request.role == .framedContent
-						? alice.signer.secretKey : rotated.secretKey,
-					content: request.signContent)
-			}
-		)
-	}
-
 	@Test(
 		"a receiver applying a peer's public or private commit reaches the committer's context and confirmation tag"
 	)
@@ -75,22 +58,11 @@ import Testing
 	}
 
 	@Test(
-		"a private commit whose content has no framing signature is rejected with commitSignatureMissing"
-	)
-	func signatureAbsentPrivateCommitRejected() throws {
-		let (alice, bob, a, b) = try Fixture.pair()
-		let forged = try Fixture.privateForgery(
-			try Fixture.commit(a, alice), alice, omitSignature: true)
-		#expect(throws: Slim.WireRuleError.commitSignatureMissing) {
-			try Fixture.receive(b, bob, forged.message, carrier: forged.carrier)
-		}
-	}
-
-	@Test(
 		"a commit whose framing signature does not verify is rejected")
 	func badFramingSignatureRejected() throws {
 		let (alice, bob, a, b) = try Fixture.pair()
-		let sent = try Fixture.commit(a, alice)
+		let (identity, sign) = try Fixture.rotation(alice)
+		let sent = try Fixture.commit(a, alice, newIdentity: identity, sign: sign)
 		let garbage = Data(repeating: 1, count: 64)
 		let publicForged = try Fixture.publicForgery(sent, alice) {
 			$0.signatureBytes = garbage
@@ -215,7 +187,8 @@ import Testing
 	)
 	func unresolvedSignatureRefThrows() throws {
 		let (alice, bob, a, b) = try Fixture.pair()
-		let sent = try Fixture.commit(a, alice)
+		let (identity, sign) = try Fixture.rotation(alice)
+		let sent = try Fixture.commit(a, alice, newIdentity: identity, sign: sign)
 		let ref = try framingRef(sent)
 		var carrier = sent.carrier
 		carrier.signatures = carrier.signatures.filter {
@@ -231,7 +204,7 @@ import Testing
 	)
 	func unresolvedPathLeafThrows() throws {
 		let (alice, bob, a, b) = try Fixture.pair()
-		let (identity, sign) = try rotation(alice)
+		let (identity, sign) = try Fixture.rotation(alice)
 		let sent = try Fixture.commit(a, alice, newIdentity: identity, sign: sign)
 		let leaf = try #require(try Fixture.draft(of: sent).commit.path).leafNode
 		var carrier = sent.carrier
@@ -635,7 +608,7 @@ import Testing
 	}
 
 	@Test(
-		"a public commit with a wrong-length reference throws invalid, not unresolved, before its signature_ref is verified, and nothing is spent"
+		"a public commit with a wrong-length reference throws invalid, not unresolved, before the framing-signature rule is judged, and nothing is spent"
 	)
 	func invalidReferenceInPublicCommitThrows() throws {
 		let (alice, bob, a, b) = try Fixture.pair()

@@ -54,6 +54,9 @@ extension MLS.Slim {
 		/// package's reading, not the draft's.
 		public enum ComponentID {
 			public static let outerKeyPackageHash = MLS.Extensions.ComponentID(0x8001)
+			/// -01 §9.4's OuterUpdateHash, also "TBD" there: the next
+			/// private-use value, this package's reading.
+			public static let outerUpdateHash = MLS.Extensions.ComponentID(0x8002)
 		}
 
 		/// -01 §16.2 Table 4's suggested `WireFormat` allocations (§11).

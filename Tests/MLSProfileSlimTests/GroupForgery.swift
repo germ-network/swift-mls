@@ -16,6 +16,15 @@ extension Fixture {
 		var signatureBytes: Data?
 		var membershipTag: MLS.MembershipTag?
 		var carrier: MLS.Slim.LargeObjectCarrier
+		/// Whether a single-signature commit's path leaf is re-signed after
+		/// the edit with an OuterUpdateHash that covers the edited commit.
+		var resealsLeaf = true
+		/// Signs the resealed leaf in place of the sender, for a leaf whose
+		/// signature does not verify under the sender's key.
+		var leafSigner: Signer?
+		/// Applied after the leaf is re-sealed, so an edit made here is not
+		/// covered by the leaf's OuterUpdateHash.
+		var afterReseal: ((inout Draft) -> Void)?
 
 		var commit: MLS.Slim.Commit {
 			get {
@@ -38,14 +47,68 @@ extension Fixture {
 			membershipTag: nil, carrier: sent.carrier)
 	}
 
+	/// Whether -01 §9.4 applies to `draft` sent by `member`: a path whose leaf
+	/// keeps the sender's signature key.
+	static func appliesSingleSignature(_ draft: Draft, _ member: Member) throws -> Bool {
+		guard case .commit(let commit) = draft.framed.content, let path = commit.path
+		else { return false }
+		return path.leafNode.signatureKeyRef == (try member.signer.signatureKeyRef)
+	}
+
+	/// `draft`'s path leaf re-signed with the OuterUpdateHash of its edited
+	/// commit, so a forgery that edits a single-signature commit still passes
+	/// the §9.4 check unless it sets `resealsLeaf` to false.
+	static func resealLeaf(
+		_ draft: inout Draft, _ member: Member, group: MLS.Slim.Group,
+		wireFormat: MLS.WireFormat
+	) throws {
+		guard draft.resealsLeaf, try appliesSingleSignature(draft, member),
+			case .member(let sender) = draft.framed.sender,
+			let path = draft.commit.path
+		else { return }
+		let provider = member.provider
+		let old = try path.leafNode.toBeSigned(
+			placement: .inGroup(groupID: group.context.groupID, leafIndex: sender))
+		let hash = try MLS.Slim.OuterUpdateHash.compute(
+			for: draft.framed, wireFormat: wireFormat, groupContext: group.context,
+			using: provider)
+		let tbs = try MLS.Slim.LeafNodeTBS(
+			encryptionKeyRef: old.encryptionKeyRef,
+			signatureKeyRef: old.signatureKeyRef,
+			credentialRef: old.credentialRef, capabilities: old.capabilities,
+			source: old.source,
+			extensions: old.extensions.settingComponent(
+				MLS.Slim.Draft01.ComponentID.outerUpdateHash, to: hash.mlsEncoded()),
+			placement: old.placement)
+		let signature = MLS.Slim.Signature(
+			try (draft.leafSigner ?? member.signer).sign(
+				label: "LeafNodeTBS", content: tbs.mlsEncoded()))
+		var commit = draft.commit
+		commit.path?.leafNode = try MLS.Slim.LeafNode(
+			tbs: tbs, signatureRef: .compute(for: signature, using: provider),
+			proof: nil)
+		draft.commit = commit
+		draft.carrier.signatures.append(signature)
+	}
+
 	/// The public message and carrier for `draft`, framed by `sent.before`.
+	/// The framing signature is omitted when `omitSignature` says so, and by
+	/// default when -01 §9.4 applies and `draft` sets no signature bytes.
 	static func publicForgery(
-		_ sent: Sent, _ member: Member, _ edit: (inout Draft) throws -> Void
+		_ sent: Sent, _ member: Member, omitSignature: Bool? = nil,
+		_ edit: (inout Draft) throws -> Void = { _ in }
 	) throws -> (message: MLS.Slim.Message, carrier: MLS.Slim.LargeObjectCarrier) {
 		var draft = try draft(of: sent)
 		try edit(&draft)
+		try resealLeaf(
+			&draft, member, group: sent.before,
+			wireFormat: MLS.Slim.Envelope.clear.wireFormat)
+		draft.afterReseal?(&draft)
+		let omit =
+			try omitSignature
+			?? (draft.signatureBytes == nil && appliesSingleSignature(draft, member))
 		return try publicMessage(
-			from: sent.before, member, draft.framed,
+			from: sent.before, member, draft.framed, omitSignature: omit,
 			confirmationTag: draft.confirmationTag,
 			signatureBytes: draft.signatureBytes, membershipTag: draft.membershipTag,
 			carrier: draft.carrier)
@@ -55,7 +118,8 @@ extension Fixture {
 	/// unless a field is overridden.
 	static func publicMessage(
 		from group: MLS.Slim.Group, _ member: Member, _ framed: MLS.Slim.FramedContent,
-		confirmationTag: MLS.ConfirmationTag? = nil, signatureBytes: Data? = nil,
+		omitSignature: Bool = false, confirmationTag: MLS.ConfirmationTag? = nil,
+		signatureBytes: Data? = nil,
 		membershipTag: MLS.MembershipTag? = nil,
 		carrier: MLS.Slim.LargeObjectCarrier = .init()
 	) throws -> (message: MLS.Slim.Message, carrier: MLS.Slim.LargeObjectCarrier) {
@@ -69,13 +133,15 @@ extension Fixture {
 					label: "FramedContentTBS",
 					content: try signedContent.toBeSigned()))
 		let auth = MLS.Slim.FramedContentAuthData(
-			signature: .signatureRef(try .compute(for: signature, using: provider)),
+			signature: omitSignature
+				? nil
+				: .signatureRef(try .compute(for: signature, using: provider)),
 			confirmationTag: confirmationTag)
 		var authWriter = MLS.Writer()
 		try auth.encode(
 			contentType: framed.content.contentType, in: .clear, to: &authWriter)
 		var outgoing = carrier
-		outgoing.signatures.append(signature)
+		if !omitSignature { outgoing.signatures.append(signature) }
 		return (
 			.publicMessage(
 				MLS.Slim.PublicMessage(
@@ -95,14 +161,21 @@ extension Fixture {
 	/// member, which spends one of its handshake generations. The content
 	/// keeps the public commit's confirmation tag, which is wrong for the
 	/// private framing's transcript, unless `edit` replaces it.
-	/// `omitSignature` writes the content without a framing signature.
+	/// `omitSignature` is as for ``publicForgery(_:_:omitSignature:_:)``.
 	static func privateForgery(
-		_ sent: Sent, _ member: Member, omitSignature: Bool = false,
+		_ sent: Sent, _ member: Member, omitSignature: Bool? = nil,
 		_ edit: (inout Draft) throws -> Void = { _ in }
 	) throws -> (message: MLS.Slim.Message, carrier: MLS.Slim.LargeObjectCarrier) {
 		var draft = try draft(of: sent)
 		try edit(&draft)
 		var sender = sent.before
+		try resealLeaf(
+			&draft, member, group: sender,
+			wireFormat: MLS.Slim.Envelope.encrypted.wireFormat)
+		draft.afterReseal?(&draft)
+		let omit =
+			try omitSignature
+			?? (draft.signatureBytes == nil && appliesSingleSignature(draft, member))
 		let signedContent = try draft.framed.signedContent(
 			wireFormat: MLS.Slim.Envelope.encrypted.wireFormat,
 			groupContext: sender.context)
@@ -112,21 +185,12 @@ extension Fixture {
 					member.sign, role: .framedContent,
 					label: "FramedContentTBS",
 					content: try signedContent.toBeSigned()))
-		let body: Data
-		if omitSignature {
-			var writer = MLS.Writer()
-			try writer.encode(draft.commit)
-			try writer.encodeOptional(Optional<MLS.Slim.SignatureOrRef>.none)
-			try writer.encode(draft.confirmationTag)
-			body = Data(writer.bytes)
-		} else {
-			body = try MLS.Slim.PrivateMessageContent(
-				content: draft.framed.content,
-				auth: MLS.Slim.FramedContentAuthData(
-					signature: .signature(signature),
-					confirmationTag: draft.confirmationTag)
-			).encode(paddingLength: 0)
-		}
+		let body = try MLS.Slim.PrivateMessageContent(
+			content: draft.framed.content,
+			auth: MLS.Slim.FramedContentAuthData(
+				signature: omit ? nil : .signature(signature),
+				confirmationTag: draft.confirmationTag)
+		).encode(paddingLength: 0)
 		return (
 			.privateMessage(try seal(&sender, member, body, .commit)), draft.carrier
 		)

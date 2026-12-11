@@ -146,18 +146,20 @@ extension MLS.Slim {
 	/// Not `MLSCodable`: the codec needs the content type and the
 	/// ``Envelope``; use
 	/// ``encode(contentType:in:to:)`` and ``decode(contentType:in:from:)``. It
-	/// enforces -01 §9.2's rules: a signature is present
-	/// (an absent one on a commit is
-	/// ``WireRuleError/commitSignatureMissing``) and uses the envelope's
-	/// variant.
+	/// enforces -01 §9.2's rules that depend on the content type alone: a
+	/// signature is present on application and proposal content and uses the
+	/// envelope's variant. Whether a commit's signature may be absent depends
+	/// on the commit (-01 §9.4), so receiving judges it.
 	public struct FramedContentAuthData: Sendable, Equatable {
-		public var signature: SignatureOrRef
+		/// Absent only on a commit under -01 §9.4's single-signature
+		/// construction.
+		public var signature: SignatureOrRef?
 		/// Present exactly when the content type is `commit`. Encoding a
 		/// commit without one throws `MLS.FramingError.confirmationTagMissing`;
 		/// on other content it is not written, as in the RFC 9420 profile.
 		public var confirmationTag: MLS.ConfirmationTag?
 
-		public init(signature: SignatureOrRef, confirmationTag: MLS.ConfirmationTag?) {
+		public init(signature: SignatureOrRef?, confirmationTag: MLS.ConfirmationTag?) {
 			self.signature = signature
 			self.confirmationTag = confirmationTag
 		}
@@ -167,11 +169,8 @@ extension MLS.Slim {
 			to writer: inout MLS.Writer
 		) throws {
 			try Self.requireKnown(contentType)
-			guard signature.signatureType == envelope.requiredSignatureType else {
-				throw WireRuleError.wrongSignatureType(
-					required: envelope.requiredSignatureType)
-			}
-			try writer.encodeOptional(Optional(signature))
+			try Self.requireAllowed(signature, for: contentType, in: envelope)
+			try writer.encodeOptional(signature)
 			if contentType == .commit {
 				guard let confirmationTag else {
 					throw MLS.FramingError.confirmationTagMissing
@@ -185,20 +184,27 @@ extension MLS.Slim {
 			from reader: inout MLS.Reader
 		) throws -> Self {
 			try Self.requireKnown(contentType)
-			guard let signature = try reader.decodeOptional(SignatureOrRef.self) else {
-				if contentType == .commit {
-					throw WireRuleError.commitSignatureMissing
-				}
-				throw WireRuleError.signatureMissing(contentType)
-			}
-			guard signature.signatureType == envelope.requiredSignatureType else {
-				throw WireRuleError.wrongSignatureType(
-					required: envelope.requiredSignatureType)
-			}
+			let signature = try reader.decodeOptional(SignatureOrRef.self)
+			try Self.requireAllowed(signature, for: contentType, in: envelope)
 			let confirmationTag =
 				contentType == .commit
 				? try MLS.ConfirmationTag(from: &reader) : nil
 			return Self(signature: signature, confirmationTag: confirmationTag)
+		}
+
+		private static func requireAllowed(
+			_ signature: SignatureOrRef?, for contentType: MLS.ContentType,
+			in envelope: Envelope
+		) throws {
+			if let signature {
+				guard signature.signatureType == envelope.requiredSignatureType
+				else {
+					throw WireRuleError.wrongSignatureType(
+						required: envelope.requiredSignatureType)
+				}
+			} else if contentType != .commit {
+				throw WireRuleError.signatureMissing(contentType)
+			}
 		}
 
 		private static func requireKnown(_ contentType: MLS.ContentType) throws {

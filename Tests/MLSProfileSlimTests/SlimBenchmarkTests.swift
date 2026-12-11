@@ -57,17 +57,16 @@ struct SlimBenchmarkTests {
 	func messageSizes() throws {
 		let measured = try Self.measure()
 		#expect(measured.keyPackage == Size(message: 256, carrier: 178))
-		#expect(measured.addCommit == Size(message: 641, carrier: 418))
-		#expect(measured.welcome == Size(message: 858, carrier: 5))
-		#expect(measured.rotation == Size(message: 419, carrier: 329))
+		#expect(measured.addCommit == Size(message: 646, carrier: 352))
+		#expect(measured.welcome == Size(message: 897, carrier: 5))
+		#expect(measured.rotation == Size(message: 424, carrier: 263))
 	}
 
-	/// Byte lengths, not presence flags. Every commit carries a framing
-	/// signature (the declared deviation from -01 §9.2), so a rotation
-	/// carries the framing signature and its path leaf's signature, as in
-	/// RFC 9420.
-	@Test("One rotation carries two 64-byte signatures")
+	/// Byte lengths, not presence flags. A path commit under an unchanged
+	/// signature key omits its framing signature (-01 §9.4), so a rotation
+	/// carries only its path leaf's signature.
+	@Test("One rotation carries one 64-byte signature")
 	func rotationSignatures() throws {
-		#expect(try Self.measure().rotationSignatures == [64, 64])
+		#expect(try Self.measure().rotationSignatures == [64])
 	}
 }

@@ -231,7 +231,10 @@ extension MLS.Slim {
 	/// example to accept a leaf signed for another group. A `key_package`
 	/// leaf is always checked by its Merkle proof and batch signature, which
 	/// -01 §5.1 says validation "MUST verify"; a replacement never applies
-	/// to it.
+	/// to it. Nor does it apply to a committer's own path leaf under -01
+	/// §9.4's single-signature construction, which that signature alone
+	/// authenticates: receiving checks it by ``standard``'s rule at the
+	/// committer's placement.
 	package struct LeafAuthentication: Sendable {
 		package typealias Verify =
 			@Sendable (

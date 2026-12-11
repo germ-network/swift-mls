@@ -10,12 +10,14 @@ import SecretBytes
 
 extension MLS.Slim.Group {
 	/// Processes a commit. Cheap authenticity checks run first: group and
-	/// epoch, then the membership tag of a public commit or the AEAD and
-	/// inline signature of a private one. Then -01 §9.5: resolve the
-	/// references (path HPKE keys optional), verify a public commit's
-	/// referenced signature, validate the proposals, decrypt this member's
-	/// path secret, check the derived keys against the path's references,
-	/// and verify the confirmation tag.
+	/// epoch, then the membership tag of a public commit or the AEAD of a
+	/// private one (and its inline signature, when present). Then -01 §9.5:
+	/// resolve the references (path HPKE keys optional), decide that the
+	/// framing signature is absent exactly when -01 §9.4 applies, verify the
+	/// framing signature, or for a single-signature commit the path leaf and
+	/// its OuterUpdateHash, validate the proposals, decrypt this member's path
+	/// secret, check the derived keys against the path's references, and
+	/// verify the confirmation tag.
 	///
 	/// - A public commit with an unresolvable reference throws
 	///   ``MLS/Slim/UnresolvedReferences``; resubmit it with more objects.
@@ -69,8 +71,10 @@ extension MLS.Slim.Group {
 	}
 
 	/// Retries a private commit that returned `.unresolved`, with a carrier
-	/// holding the missing objects. Its framing was verified when it opened,
-	/// so nothing is spent here and there is no group to adopt. Throws
+	/// holding the missing objects. Its key was spent when it opened, so
+	/// nothing is spent here and there is no group to adopt. An inline framing
+	/// signature was verified when it opened; a commit without one is
+	/// authenticated by the retry, as it would be by the first attempt. Throws
 	/// `wrongGroup` or `wrongEpoch` when `message` was opened in another group
 	/// or epoch than `self`'s, and `notACommit` for a held proposal, before
 	/// resolving anything.
@@ -179,7 +183,9 @@ extension MLS.Slim.Group {
 
 /// Receiving private and public messages: the framing checks, then resolution.
 extension MLS.Slim.Group {
-	/// A message whose framing is authentic.
+	/// A message that opened for this group's epoch. Its framing signature,
+	/// when present, verified under the sender's key; a commit without one is
+	/// authenticated only by ``commitOutcome``.
 	struct Frame {
 		let content: MLS.Slim.AuthenticatedContent
 		let sender: MLS.LeafIndex
@@ -240,7 +246,7 @@ extension MLS.Slim.Group {
 	}
 
 	/// Group, epoch and content type, then the AEAD and the inline framing
-	/// signature. Returns the group with the opened key's generation spent.
+	/// signature, if present. Returns the group with the opened key's generation spent.
 	func privateFrame(
 		_ provider: any MLS.CipherSuiteProvider, _ message: MLS.PrivateMessage,
 		expecting kind: MLS.ContentType
@@ -253,7 +259,7 @@ extension MLS.Slim.Group {
 		return try openedFrame(provider, message)
 	}
 
-	/// The AEAD and the inline framing signature of `message`, which may be
+	/// The AEAD and the inline framing signature, if present, of `message`, which may be
 	/// from a retained earlier epoch. Returns the group with the opened key's
 	/// generation spent.
 	func openedFrame(
@@ -272,14 +278,17 @@ extension MLS.Slim.Group {
 			sender: .member(opened.senderData.leafIndex),
 			authenticatedData: message.authenticatedData, content: opened.body.content)
 		let wireFormat = MLS.Slim.Envelope.encrypted.wireFormat
-		guard case .signature(let signature) = opened.body.auth.signature,
-			try MLS.verifyWithLabel(
-				provider, publicKey: opened.senderSignatureKey,
-				label: "FramedContentTBS",
-				content: try framed.signedContent(
-					wireFormat: wireFormat, groupContext: opened.groupContext
-				).toBeSigned(), signature: signature.data)
-		else { throw MLS.CryptoError.signatureVerificationFailed }
+		if let framingSignature = opened.body.auth.signature {
+			guard case .signature(let signature) = framingSignature,
+				try MLS.verifyWithLabel(
+					provider, publicKey: opened.senderSignatureKey,
+					label: "FramedContentTBS",
+					content: try framed.signedContent(
+						wireFormat: wireFormat,
+						groupContext: opened.groupContext
+					).toBeSigned(), signature: signature.data)
+			else { throw MLS.CryptoError.signatureVerificationFailed }
+		}
 		group.core.commitConsumption(opened.pending)
 		return (
 			group,
@@ -317,8 +326,9 @@ extension MLS.Slim.Group {
 		}
 	}
 
-	/// -01 §9.5 on an authentic commit: resolve (path HPKE keys and
-	/// ciphertexts optional), verify a public commit's referenced signature,
+	/// -01 §9.5 on a commit that opened: resolve (path HPKE keys and
+	/// ciphertexts optional), authenticate it (a public commit's referenced
+	/// signature, or a single-signature commit's path leaf and OuterUpdateHash),
 	/// then validate and derive the next epoch. Throws
 	/// ``MLS/Slim/UnresolvedReferences`` for anything unresolved, and the
 	/// resolution and signature errors; an engine failure is `.rejected`.
@@ -389,13 +399,32 @@ extension MLS.Slim.Group {
 						encryptedPathSecrets: ciphertexts), key
 				))
 		}
+		// -01 §9.2: the framing signature is absent iff §9.4 applies, decided
+		// before any signature_ref is resolved.
+		let senderKeyRef = try Slim.SignaturePublicKeyRef.compute(
+			for: frame.signatureKey, using: provider)
+		let singleSignature = commit.path?.leafNode.signatureKeyRef == senderKeyRef
+		switch (singleSignature, frame.content.auth.signature == nil) {
+		case (true, false): throw Slim.WireRuleError.commitSignatureUnexpected
+		case (false, true): throw Slim.WireRuleError.commitSignatureMissing
+		default: break
+		}
 		let signature = try framingSignature(
 			frame, from: resolver, using: provider, missing: &missing)
-		guard missing.isEmpty, let resolved, let pathLeaf = pathLeafOrNone, let signature
+		guard missing.isEmpty, let resolved, let pathLeaf = pathLeafOrNone
 		else {
 			throw Slim.UnresolvedReferences(missing: missing)
 		}
-		if let publicMessage {
+		if singleSignature {
+			guard let pathLeaf else {
+				preconditionFailure("a single-signature commit has a path")
+			}
+			try verifyOuterUpdateHash(of: pathLeaf, in: frame, provider)
+		} else if let publicMessage {
+			guard let signature else {
+				preconditionFailure(
+					"a commit that needs a framing signature has one")
+			}
 			try verifyFraming(publicMessage, signature, frame, provider)
 		}
 		do {
@@ -460,8 +489,27 @@ extension MLS.Slim.Group {
 			case .unresolved: missing.insert(MLS.Slim.ReferenceID(ref))
 			case .invalid(let error): throw error
 			}
+		case nil: break
 		}
 		return nil
+	}
+
+	/// -01 §9.4 for a commit with no framing signature: `pathLeaf` verifies
+	/// under the standard leaf rule at the sender's placement and carries the
+	/// OuterUpdateHash of `frame`'s commit under the current GroupContext.
+	func verifyOuterUpdateHash(
+		of pathLeaf: MLS.Slim.ResolvedLeafNode, in frame: Frame,
+		_ provider: any MLS.CipherSuiteProvider
+	) throws {
+		try pathLeaf.verifyLeafSignature(
+			at: .inGroup(groupID: context.groupID, leafIndex: frame.sender),
+			using: provider)
+		let expected = try MLS.Slim.OuterUpdateHash.compute(
+			for: frame.content.content, wireFormat: frame.content.wireFormat,
+			groupContext: context, using: provider)
+		guard try pathLeaf.leafNode.outerUpdateHash() == expected else {
+			throw MLS.CryptoError.signatureVerificationFailed
+		}
 	}
 
 	/// Verifies a public message's framing `signature` under the sender's key.

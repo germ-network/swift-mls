@@ -72,8 +72,10 @@ extension MLS.Slim {
 		case unresolved(UnresolvedMessage)
 	}
 
-	/// A decrypted, signature-verified private handshake message held until
-	/// the objects it references arrive. It holds plaintext group content:
+	/// A decrypted private handshake message held until the objects it
+	/// references arrive. Its sender is only claimed until then: a commit
+	/// without a framing signature is authenticated by its path leaf, which
+	/// resolution has not yet checked. It holds plaintext group content:
 	/// keep it as confidential as group state. Only this package creates one,
 	/// and it cannot be persisted: its message key is already spent, so a
 	/// restart before the retry loses the message.

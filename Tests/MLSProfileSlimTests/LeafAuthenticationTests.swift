@@ -247,4 +247,25 @@ import Testing
 			try leaf.verify(inGroup: Self.groupID, at: Self.index, using: provider)
 		}
 	}
+
+	@Test(
+		"An accepting authentication does not admit a single-signature leaf signed by another key"
+	)
+	func overrideDoesNotAdmitSingleSignatureLeafWithWrongKey() throws {
+		let (alice, bob, a, b) = try Fixture.pair()
+		let accepting = Slim.LeafAuthentication { _, _, _ in }
+		let permissive = try Slim.Group.restore(
+			from: try b.archive(), bob.provider, leafAuthentication: accepting,
+			classifier: .opaque, postCommitCheck: nil)
+		let sent = try Fixture.commit(a, alice)
+
+		let stranger = try Fixture.Signer(Self.suiteOne)
+		let forged = try Fixture.publicForgery(sent, alice) { $0.leafSigner = stranger }
+		expectSignatureFailure {
+			_ = try Fixture.receive(
+				permissive, bob, forged.message, carrier: forged.carrier)
+		}
+		let honest = try Fixture.receive(permissive, bob, sent).applied
+		#expect(honest.context == sent.after.context)
+	}
 }

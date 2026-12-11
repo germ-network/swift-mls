@@ -163,13 +163,25 @@ struct FramingTests {
 		}
 	}
 
-	@Test("a commit without a framing signature is rejected as a single-signature commit")
+	@Test(
+		"a commit without a framing signature round-trips; application and proposal content rejects its absence"
+	)
 	func commitWithoutSignatureIsSingleSignatureCommit() throws {
 		let bytes = Data([0x00, 0x02, 0xEE, 0xFF])
+		let auth = Slim.FramedContentAuthData(
+			signature: nil, confirmationTag: MLS.ConfirmationTag(Data([0xEE, 0xFF])))
 		for envelope: Slim.Envelope in [.clear, .encrypted] {
-			#expect(throws: Slim.WireRuleError.commitSignatureMissing) {
-				_ = try Self.decodeAuth(
-					bytes, contentType: .commit, in: envelope)
+			#expect(
+				try Self.decodeAuth(bytes, contentType: .commit, in: envelope)
+					== auth)
+			#expect(
+				try Self.encodeAuth(auth, contentType: .commit, in: envelope)
+					== bytes)
+			for contentType: MLS.ContentType in [.application, .proposal] {
+				#expect(throws: Slim.WireRuleError.signatureMissing(contentType)) {
+					_ = try Self.encodeAuth(
+						auth, contentType: contentType, in: envelope)
+				}
 			}
 		}
 	}

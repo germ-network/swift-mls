@@ -5,8 +5,10 @@ import MLSCodec
 /// credentials, ciphertexts, signatures) with hash references and resolves
 /// them through separate retrieval channels.
 ///
-/// Tracked revision: **draft-robert-mls-slim-01**, marked *tracking*: there is
-/// no wire- or state-stability guarantee across draft revisions, and every
+/// Tracked revision: **draft-robert-mls-slim-01**, marked *experimental*: its
+/// commits' path-secret context departs from RFC 9420, and that scheme's
+/// security argument has not been reviewed independently. There is no wire- or
+/// state-stability guarantee across draft revisions, and every
 /// draft-assigned label and code point lives in ``MLS/Slim/Draft01`` so a
 /// revision bump touches one place.
 ///
