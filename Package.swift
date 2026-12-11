@@ -27,6 +27,7 @@ let package = Package(
         .library(name: "MLSTreeKEM", targets: ["MLSTreeKEM"]),
         .library(name: "MLSProfileRFC9420", targets: ["MLSProfileRFC9420"]),
         .library(name: "MLSCombiner", targets: ["MLSCombiner"]),
+        .library(name: "MLSProfileSlim", targets: ["MLSProfileSlim"]),
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-crypto.git", from: "5.0.0"),
@@ -184,8 +185,8 @@ let package = Package(
             // MLSVocabulary, MLSExtensions, MLSTreeMath), its tree hashes run
             // through the shared MLSTreeKEM with reference-valued node slots,
             // and its group mechanism is the package-only MLSGroupEngine over
-            // a Slim projection. No library product yet -- the profile is
-            // incomplete and its draft code points will churn.
+            // a Slim projection. A library product that tracks the draft: no
+            // wire or state stability across draft revisions.
             name: "MLSProfileSlim",
             dependencies: [
                 "MLSCodec", "MLSCrypto", "MLSFraming", "MLSVocabulary", "MLSExtensions",
