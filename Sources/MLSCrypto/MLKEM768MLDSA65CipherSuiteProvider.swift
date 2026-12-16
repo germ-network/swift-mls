@@ -77,31 +77,149 @@ struct MLKEM768MLDSA65CipherSuiteProvider: MLS.CipherSuiteProvider {
 	}
 
 	func hpkeGenerateKeyPair() throws -> (MLS.HpkeSecretKey, MLS.HpkePublicKey) {
-		throw MLS.CryptoError.unsupportedCipherSuite(cipherSuite)
+		try Self.keyPair(seed: SecretBytes(randomByteCount: Self.seedSize))
 	}
 
+	/// hpke-pq-05 §3 `DeriveKeyPair`: the 64-byte seed is
+	/// `SHAKE256.LabeledDerive(ikm, "DeriveKeyPair", "", 64)` under the KEM
+	/// `suite_id` (draft-ietf-hpke-hpke-06 §4.4). `ikm` and the derived seed
+	/// pass through `Data`.
 	func hpkeDeriveKeyPair(ikm: some ContiguousBytes) throws -> (
 		MLS.HpkeSecretKey, MLS.HpkePublicKey
 	) {
-		throw MLS.CryptoError.unsupportedCipherSuite(cipherSuite)
+		let label = Data("DeriveKeyPair".utf8)
+		let labeledIKM =
+			ikm.withUnsafeBytes { Data($0) } + Data("HPKE-v1".utf8)
+			+ MLS.hpkeKEMSuiteID(kemID: Self.kemID)
+			+ Data([0, UInt8(label.count)]) + label
+			+ Data([0, UInt8(Self.seedSize)])
+		return try Self.keyPair(
+			seed: SecretBytes(
+				bytes: shake256(labeledIKM, outputByteCount: Self.seedSize)))
 	}
 
 	func hpkeSeal(publicKey: MLS.HpkePublicKey, info: Data, aad: Data?, plaintext: Data)
 		throws -> (enc: Data, ciphertext: Data)
 	{
-		throw MLS.CryptoError.unsupportedCipherSuite(cipherSuite)
+		let encapsulation: KEM.EncapsulationResult
+		do {
+			encapsulation = try MLKEM768.PublicKey(rawRepresentation: publicKey.data)
+				.encapsulate()
+		} catch {
+			throw MLS.CryptoError.invalidPublicKey
+		}
+		let (key, nonce) = try hpkeBaseModeKeySchedule(
+			suiteID: Self.hpkeSuiteID, sharedSecret: encapsulation.sharedSecret,
+			info: info)
+		return (
+			encapsulation.encapsulated,
+			try aeadSeal(key: key, nonce: nonce, aad: aad, plaintext: plaintext)
+		)
 	}
 
+	/// Every failure caused by the ciphertext side (`enc` of the wrong length
+	/// or content, an AEAD failure) is `aeadOpenFailed`; only a bad secret key
+	/// is `invalidKey`.
 	func hpkeOpen(
 		enc: Data, secretKey: MLS.HpkeSecretKey, info: Data, aad: Data?, ciphertext: Data
 	) throws -> Data {
-		throw MLS.CryptoError.unsupportedCipherSuite(cipherSuite)
+		let sharedSecret = try decapsulate(enc, secretKey: secretKey)
+		let (key, nonce) = try hpkeBaseModeKeySchedule(
+			suiteID: Self.hpkeSuiteID, sharedSecret: sharedSecret, info: info)
+		return try aeadOpen(key: key, nonce: nonce, aad: aad, ciphertext: ciphertext)
 	}
 
 	/// hpke-pq-05 §3 `Decap`: the KEM shared secret alone, below the key
 	/// schedule. Internal so the hpke-pq vectors, whose HPKE KDF/AEAD differ
 	/// from this suite's, can check decapsulation directly.
 	func decapsulate(_ enc: Data, secretKey: MLS.HpkeSecretKey) throws -> SecretBytes {
-		throw MLS.CryptoError.unsupportedCipherSuite(cipherSuite)
+		let key = try Self.privateKey(from: secretKey)
+		do {
+			return try SecretBytes(bytes: key.decapsulate(enc))
+		} catch {
+			throw MLS.CryptoError.aeadOpenFailed
+		}
+	}
+
+	// MARK: Key storage
+
+	private static let kemID: UInt16 = 0x0041
+	private static let seedSize = 64
+	private static let publicKeyHashSize = 32
+	private static let hpkeSuiteID = MLS.hpkeSuiteID(
+		kemID: kemID, kdfID: 0x0002, aeadID: 0x0002)
+
+	private static func keyPair(seed: SecretBytes) throws -> (
+		MLS.HpkeSecretKey, MLS.HpkePublicKey
+	) {
+		let key = try seed.withUnsafeBytes {
+			try MLKEM768.PrivateKey(seedRepresentation: $0, publicKey: nil)
+		}
+		let publicKey = key.publicKey.rawRepresentation
+		let stored = try storedSecretKey(
+			seed: seed, key: key, publicKeyHash: SHA3_256.hash(data: publicKey))
+		return (try MLS.HpkeSecretKey(stored), MLS.HpkePublicKey(publicKey))
+	}
+
+	/// The 96-byte stored form, `seed ‖ SHA3-256(ek)`, which is also
+	/// `key.integrityCheckedRepresentation`. It is composed in zeroizing
+	/// storage where `SecretBytes` can do so, and read from the platform key
+	/// otherwise.
+	///
+	/// The span is filled byte by byte: `append(_:)` is the member available
+	/// on every toolchain this package builds with, and only the seed's raw
+	/// buffer, not the span, is captured by a closure.
+	private static func storedSecretKey(
+		seed: SecretBytes, key: MLKEM768.PrivateKey, publicKeyHash: SHA3_256.Digest
+	) throws -> SecretBytes {
+		#if canImport(CryptoKit, _version: 383) && compiler(>=6.4)
+			if #available(macOS 27, iOS 27, tvOS 27, watchOS 27, visionOS 27, *) {
+				return seed.withUnsafeBytes { seedBytes in
+					SecretBytes(byteCount: seedSize + publicKeyHashSize) {
+						span in
+						for byte in seedBytes { span.append(byte) }
+						for byte in publicKeyHash { span.append(byte) }
+					}
+				}
+			}
+			return try SecretBytes(bytes: key.integrityCheckedRepresentation)
+		#elseif canImport(CryptoKit)
+			return try SecretBytes(bytes: key.integrityCheckedRepresentation)
+		#else
+			return seed.withUnsafeBytes { seedBytes in
+				SecretBytes(byteCount: seedSize + publicKeyHashSize) { span in
+					for byte in seedBytes { span.append(byte) }
+					for byte in publicKeyHash { span.append(byte) }
+				}
+			}
+		#endif
+	}
+
+	/// Loads from the 64-byte seed prefix and checks the stored
+	/// SHA3-256(ek) suffix here, rather than through swift-crypto's
+	/// `integrityCheckedRepresentation:` initializer, which copies the seed
+	/// into `Data` several times on Linux.
+	private static func privateKey(from secretKey: MLS.HpkeSecretKey) throws
+		-> MLKEM768.PrivateKey
+	{
+		try secretKey.data.withUnsafeBytes { stored in
+			guard stored.count == seedSize + publicKeyHashSize else {
+				throw MLS.CryptoError.invalidKey
+			}
+			let key: MLKEM768.PrivateKey
+			do {
+				key = try MLKEM768.PrivateKey(
+					seedRepresentation: UnsafeRawBufferPointer(
+						rebasing: stored[..<seedSize]),
+					publicKey: nil)
+			} catch {
+				throw MLS.CryptoError.invalidKey
+			}
+			let expected = SHA3_256.hash(data: key.publicKey.rawRepresentation)
+			guard expected.elementsEqual(stored[seedSize...]) else {
+				throw MLS.CryptoError.invalidKey
+			}
+			return key
+		}
 	}
 }
