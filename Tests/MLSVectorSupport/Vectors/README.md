@@ -1,12 +1,13 @@
 # Vendored test vectors
 
 Committed, not fetched at test time — `swift test` never needs network access.
-Refresh with `Scripts/fetch-vectors.sh` and commit the diff. The script fetches from commits pinned by `MLS_IMPL_REF` and `HPKE_REF` at its top; to update vectors, bump a ref deliberately, re-run, and review the diff.
+Refresh with `Scripts/fetch-vectors.sh` and commit the diff. The script fetches from commits pinned by `MLS_IMPL_REF`, `HPKE_REF` and `HPKE_PQ_REF` at its top; to update vectors, bump a ref deliberately, re-run, and review the diff.
 
 | file | source | official? |
 |---|---|---|
 | `crypto-basics.json` | `mlswg/mls-implementations` `test-vectors/crypto-basics.json` | yes |
 | `hpke-base-mode.json` | `cfrg/draft-irtf-cfrg-hpke` `test-vectors.json`, filtered to `mode=0`, `kem_id ∈ {16 P-256, 18 P-521, 32 X25519}` (the KEMs we implement — no Ed448/X448 support exists in swift-crypto, so kem_id 33/X448 is excluded), `kdf_id ∈ {1, 3}`; `encryptions`/`exports` capped at 3 entries per case | yes, trimmed |
+| `hpke-pq.json` | `hpkewg/hpke-pq` `test-vectors.json`, filtered to `mode=0` and `(kem_id, kdf_id, aead_id) ∈ {(65,1,1) ML-KEM-768, (66,2,2) ML-KEM-1024}`; `encryptions`/`exports` capped at 3 entries per case. Only the recipient side can be checked (`skRm`, `enc`, `shared_secret`): swift-crypto has no deterministic ML-KEM encapsulation | yes, trimmed |
 | `mls-rs-signatures.json` | mirrored from `mls-rs-pq/mls-rs/test_data/signatures.json` | **no** — not published under `mlswg/mls-implementations`; kept because it exercises `sign_with_label`/`verify_with_label` per cipher suite and cross-checks against an independent implementation, but treat it as supplementary, not normative |
 | `tree-math.json` | `mlswg/mls-implementations` `test-vectors/tree-math.json` | yes |
 | `key-schedule.json` | `mlswg/mls-implementations` `test-vectors/key-schedule.json` | yes |

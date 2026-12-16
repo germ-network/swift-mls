@@ -54,8 +54,10 @@ sampling, no truncation, no fetch-time trimming of suite-keyed files.
 | suites 1, 2, 3, 5, 7 | yes | — |
 | suite 4, suite 6 | no | X448 — no swift-crypto support |
 
-`hpke-base-mode.json` is the one file trimmed at fetch time (to the KEM/KDF
-pairings MLS actually uses, and to 3 encryptions/exports per case). That is
+`hpke-base-mode.json` and `hpke-pq.json` are the files trimmed at fetch time:
+the former to the KEM/KDF pairings MLS actually uses, the latter to its two
+ML-KEM records (65,1,1) and (66,2,2), and both to 3 encryptions/exports per
+case. That is
 recorded in `Tests/MLSVectorSupport/Vectors/README.md`, which is authoritative
 for provenance; this document is authoritative for *what is asserted*.
 
@@ -73,7 +75,8 @@ consumed and still prove much less than its name suggests.
 | `deserialization.json` | 14 / 14 | semantic | Each varint header decodes to its stated length **and** re-encodes to exactly those bytes. Accept path only — see §4. |
 | `tree-math.json` | 10 / 10 | semantic | `nodeCount`, `root`, and every node's `left`/`right`/`parent`/`sibling`; `directPath` cross-checked against the vector's own `parent` chain. |
 | `crypto-basics.json` | 5 / 7 | semantic | All seven `RefHash`/`ExpandWithLabel`/`DeriveSecret`/`DeriveTreeSecret`/sign/verify/HPKE operations. |
-| `hpke-base-mode.json` | 24 (trimmed) | semantic | RFC 9180 base-mode seal/open/export against the CFRG's own vectors. |
+| `hpke-base-mode.json` | 24 (trimmed) | semantic | RFC 9180 base-mode seal/open/export against the CFRG's own vectors. Its key and base_nonce are also checked against the toolkit's base-mode key schedule. |
+| `hpke-pq.json` | 2 (trimmed) | semantic | hpke-pq ML-KEM recipient side: the (66,2,2) key schedule over the vector's shared secret and its first message, and, for the 0x0021 provider, (65,1,1) `DeriveKeyPair` and `Decap`. |
 | `key-schedule.json` | 5 / 7 | semantic | Every epoch secret, the exporter, and each epoch's derived keys. |
 | `psk_secret.json` | 55 / 77 | semantic | §8.4 PSK-secret accumulation across 0–10 external PSKs. |
 | `secret-tree.json` | 15 / 21 | semantic | Secret-tree derivation and per-generation ratchet keys/nonces. |

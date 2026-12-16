@@ -53,7 +53,21 @@ extension MLS.CipherSuiteProvider {
 	public func hpkeBaseModeKeySchedule(
 		suiteID: Data, sharedSecret: some ContiguousBytes, info: Data
 	) throws -> (key: Data, baseNonce: Data) {
-		throw MLS.CryptoError.unsupportedCipherSuite(cipherSuite)
+		let pskIDHash = try hpkeLabeledExtract(
+			suiteID: suiteID, salt: Data(), label: "psk_id_hash", ikm: Data())
+		let infoHash = try hpkeLabeledExtract(
+			suiteID: suiteID, salt: Data(), label: "info_hash", ikm: info)
+		let context = Data([0x00]) + pskIDHash + infoHash
+		let secret = try hpkeLabeledExtract(
+			suiteID: suiteID, salt: sharedSecret, label: "secret", ikm: Data())
+		return (
+			key: try hpkeLabeledExpand(
+				suiteID: suiteID, prk: secret, label: "key", info: context,
+				length: aeadKeySize),
+			baseNonce: try hpkeLabeledExpand(
+				suiteID: suiteID, prk: secret, label: "base_nonce", info: context,
+				length: aeadNonceSize)
+		)
 	}
 }
 
