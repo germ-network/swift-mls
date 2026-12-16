@@ -48,9 +48,10 @@ unavailable.
 provisional PQ suite 0x0021 where ML-KEM and ML-DSA are available. The RFC 9420
 vector files carry the seven RFC 9420 suites in equal proportion and nothing for
 0x0021, so the filter drops exactly **2/7 of every suite-keyed file**,
-uniformly. 0x0021 is covered by provider-level tests and `hpke-pq.json`; no
-group-level vector exists for it. Nothing else is filtered: no
-sampling, no truncation, no fetch-time trimming of suite-keyed files.
+uniformly. 0x0021 is covered by provider-level tests, `hpke-pq.json` and a
+group-level self-interop test; no group-level vector exists for it. Nothing
+else is filtered: no sampling, no truncation, no fetch-time trimming of
+suite-keyed files.
 
 | upstream | consumed | dropped |
 |---|---|---|
