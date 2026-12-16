@@ -67,13 +67,27 @@ struct MLKEM768MLDSA65CipherSuiteProvider: MLS.CipherSuiteProvider {
 	}
 
 	func sign(privateKey: MLS.SignatureSecretKey, content: Data) throws -> Data {
-		throw MLS.CryptoError.unsupportedCipherSuite(cipherSuite)
+		let key: MLDSA65.PrivateKey
+		do {
+			key = try privateKey.data.withUnsafeBytes {
+				try MLDSA65.PrivateKey(seedRepresentation: $0, publicKey: nil)
+			}
+		} catch {
+			throw MLS.CryptoError.invalidKey
+		}
+		return try key.signature(for: content, context: Data())
 	}
 
 	func verify(publicKey: MLS.SignaturePublicKey, content: Data, signature: Data) throws
 		-> Bool
 	{
-		throw MLS.CryptoError.unsupportedCipherSuite(cipherSuite)
+		let key: MLDSA65.PublicKey
+		do {
+			key = try MLDSA65.PublicKey(rawRepresentation: publicKey.data)
+		} catch {
+			throw MLS.CryptoError.invalidPublicKey
+		}
+		return key.isValidSignature(signature, for: content, context: Data())
 	}
 
 	func hpkeGenerateKeyPair() throws -> (MLS.HpkeSecretKey, MLS.HpkePublicKey) {

@@ -299,8 +299,8 @@ struct MLKEM768MLDSA65ProviderTests {
 		"a right-length public key failing the ML-KEM encapsulation-key check is rejected at validation and seal"
 	)
 	func rejectsOutOfRangePublicKeyCoefficients() throws {
-		// FIPS 203 §7.2 encapsulation-key check: every 12-bit coefficient must
-		// be below q = 3329, so 0xFFF is out of range.
+		// The first 12-bit coefficient becomes 0xFFF, above ML-KEM's modulus
+		// q = 3329.
 		let vector = try Self.vector()
 		var bytes = vector.pkRm.bytes
 		#expect(bytes.count == 1184)
@@ -322,9 +322,29 @@ struct MLKEM768MLDSA65ProviderTests {
 	// MARK: Signatures (ML-DSA-65)
 
 	@available(macOS 26, iOS 26, tvOS 26, watchOS 26, visionOS 26, *)
+	private static func signingKey() throws -> (
+		secretKey: MLS.SignatureSecretKey, publicKey: MLS.SignaturePublicKey,
+		platformKey: MLDSA65.PrivateKey
+	) {
+		let key = try MLDSA65.PrivateKey()
+		return (
+			try MLS.SignatureSecretKey(key.seedRepresentation),
+			MLS.SignaturePublicKey(key.publicKey.rawRepresentation), key
+		)
+	}
+
+	@available(macOS 26, iOS 26, tvOS 26, watchOS 26, visionOS 26, *)
 	@Test("sign/verify round-trips from a 32-byte seed and the encoded public key")
 	func signVerifyRoundTrips() throws {
-		Issue.record("pending")
+		let (secretKey, publicKey, _) = try Self.signingKey()
+		#expect(secretKey.data.byteCount == 32)
+		#expect(publicKey.data.count == 1952)
+		let content = Data("content to sign".utf8)
+		let signature = try Self.provider.sign(privateKey: secretKey, content: content)
+		#expect(signature.count == 3309)
+		let valid = try Self.provider.verify(
+			publicKey: publicKey, content: content, signature: signature)
+		#expect(valid)
 	}
 
 	@available(macOS 26, iOS 26, tvOS 26, watchOS 26, visionOS 26, *)
@@ -332,13 +352,56 @@ struct MLKEM768MLDSA65ProviderTests {
 		"signatures are pure ML-DSA with an empty context, and verify rejects a non-empty-context signature"
 	)
 	func signaturesUseEmptyContext() throws {
-		Issue.record("pending")
+		let (secretKey, publicKey, platformKey) = try Self.signingKey()
+		let content = Data("content to sign".utf8)
+
+		let providerSignature = try Self.provider.sign(
+			privateKey: secretKey, content: content)
+		#expect(
+			platformKey.publicKey.isValidSignature(
+				providerSignature, for: content, context: Data()))
+		#expect(
+			!platformKey.publicKey.isValidSignature(
+				providerSignature, for: content, context: Data("ctx".utf8)))
+
+		let emptyContext = try platformKey.signature(for: content, context: Data())
+		let valid = try Self.provider.verify(
+			publicKey: publicKey, content: content, signature: emptyContext)
+		#expect(valid)
+		let withContext = try platformKey.signature(for: content, context: Data("ctx".utf8))
+		let accepted = try Self.provider.verify(
+			publicKey: publicKey, content: content, signature: withContext)
+		#expect(!accepted)
 	}
 
 	@available(macOS 26, iOS 26, tvOS 26, watchOS 26, visionOS 26, *)
 	@Test("verify returns false for tampered content or signature")
 	func verifyRejectsTampering() throws {
-		Issue.record("pending")
+		let (secretKey, publicKey, _) = try Self.signingKey()
+		let content = Data("content to sign".utf8)
+		let signature = try Self.provider.sign(privateKey: secretKey, content: content)
+
+		var tamperedContent = content
+		tamperedContent[tamperedContent.startIndex] ^= 1
+		var tamperedSignature = signature
+		tamperedSignature[tamperedSignature.startIndex] ^= 1
+		let (_, otherPublicKey, _) = try Self.signingKey()
+		let results = [
+			try Self.provider.verify(
+				publicKey: publicKey, content: tamperedContent, signature: signature
+			),
+			try Self.provider.verify(
+				publicKey: publicKey, content: content, signature: tamperedSignature
+			),
+			try Self.provider.verify(
+				publicKey: publicKey, content: content,
+				signature: signature.dropLast()),
+			try Self.provider.verify(
+				publicKey: publicKey, content: content, signature: Data()),
+			try Self.provider.verify(
+				publicKey: otherPublicKey, content: content, signature: signature),
+		]
+		#expect(results == [false, false, false, false, false])
 	}
 
 	@available(macOS 26, iOS 26, tvOS 26, watchOS 26, visionOS 26, *)
@@ -346,7 +409,32 @@ struct MLKEM768MLDSA65ProviderTests {
 		"malformed keys throw: a wrong-length public key on verify, a wrong-length seed on sign"
 	)
 	func malformedKeysThrow() throws {
-		Issue.record("pending")
+		let (secretKey, publicKey, _) = try Self.signingKey()
+		let content = Data("content to sign".utf8)
+		let signature = try Self.provider.sign(privateKey: secretKey, content: content)
+		for length in [0, 32, 1951, 1953] {
+			let bad = MLS.SignaturePublicKey(
+				length <= publicKey.data.count
+					? Data(publicKey.data.prefix(length))
+					: publicKey.data
+						+ Data(
+							repeating: 0,
+							count: length - publicKey.data.count))
+			#expect {
+				try Self.provider.verify(
+					publicKey: bad, content: content, signature: signature)
+			} throws: {
+				Self.isInvalidPublicKey($0)
+			}
+		}
+		for length in [1, 31, 33, 64] {
+			let bad = try MLS.SignatureSecretKey(Data(repeating: 1, count: length))
+			#expect {
+				try Self.provider.sign(privateKey: bad, content: content)
+			} throws: {
+				Self.isInvalidKey($0)
+			}
+		}
 	}
 
 	// MARK: Offering
