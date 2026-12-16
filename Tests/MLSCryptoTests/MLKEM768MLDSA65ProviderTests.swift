@@ -242,7 +242,7 @@ struct MLKEM768MLDSA65ProviderTests {
 		corruptedHash[95] ^= 1
 		var corruptedSeed = stored
 		corruptedSeed[0] ^= 1
-		let mismatches = [
+		let mismatches: [Data] = [
 			corruptedHash,
 			corruptedSeed,
 			stored.prefix(64) + otherStored.suffix(32),
@@ -251,6 +251,8 @@ struct MLKEM768MLDSA65ProviderTests {
 			stored.dropLast(),
 			stored + Data([0]),
 			stored.prefix(64),
+			stored.prefix(63),
+			Data([1]),
 		]
 		for bad in mismatches {
 			let badKey = try MLS.HpkeSecretKey(Data(bad))

@@ -79,7 +79,7 @@ consumed and still prove much less than its name suggests.
 | `deserialization.json` | 14 / 14 | semantic | Each varint header decodes to its stated length **and** re-encodes to exactly those bytes. Accept path only — see §4. |
 | `tree-math.json` | 10 / 10 | semantic | `nodeCount`, `root`, and every node's `left`/`right`/`parent`/`sibling`; `directPath` cross-checked against the vector's own `parent` chain. |
 | `crypto-basics.json` | 5 / 7 | semantic | All seven `RefHash`/`ExpandWithLabel`/`DeriveSecret`/`DeriveTreeSecret`/sign/verify/HPKE operations. |
-| `hpke-base-mode.json` | 24 (trimmed) | semantic | RFC 9180 base-mode seal/open/export against the CFRG's own vectors. Its key and base_nonce are also checked against the toolkit's base-mode key schedule. |
+| `hpke-base-mode.json` | 24 (trimmed) | semantic | RFC 9180 base-mode seal/open/export against the CFRG's own vectors. The key and base_nonce of its (32,1,1) and (16,1,1) records are also checked against the toolkit's base-mode key schedule. |
 | `hpke-pq.json` | 2 (trimmed) | semantic | hpke-pq ML-KEM recipient side: the (66,2,2) key schedule over the vector's shared secret and its first message, and, for the 0x0021 provider, (65,1,1) `DeriveKeyPair` and `Decap`. |
 | `key-schedule.json` | 5 / 7 | semantic | Every epoch secret, the exporter, and each epoch's derived keys. |
 | `psk_secret.json` | 55 / 77 | semantic | §8.4 PSK-secret accumulation across 0–10 external PSKs. |
