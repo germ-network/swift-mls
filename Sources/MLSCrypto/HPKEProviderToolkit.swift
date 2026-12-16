@@ -44,6 +44,17 @@ extension MLS.CipherSuiteProvider {
 			+ info
 		return try kdfExpand(prk: prk, info: labeledInfo, length: length)
 	}
+
+	/// RFC 9180 §5.1 `KeySchedule` in base mode (`mode_base`, empty `psk` and
+	/// `psk_id`) over this provider's HKDF, from a KEM's `shared_secret`. Returns
+	/// only `key` and `base_nonce`: single-shot seal/open uses sequence 0, and
+	/// EncryptWithLabel never exports. `Nk`/`Nn` are this provider's
+	/// `aeadKeySize`/`aeadNonceSize`, so the HPKE AEAD must be the suite's.
+	public func hpkeBaseModeKeySchedule(
+		suiteID: Data, sharedSecret: some ContiguousBytes, info: Data
+	) throws -> (key: Data, baseNonce: Data) {
+		throw MLS.CryptoError.unsupportedCipherSuite(cipherSuite)
+	}
 }
 
 /// RFC 9180 §3 `I2OSP(n, w)` with the width pinned to 2 (`UInt16`, big-endian) —

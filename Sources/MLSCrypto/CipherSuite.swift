@@ -26,6 +26,10 @@ extension MLS {
 		public static let curve448ChaCha = CipherSuite(id: 6)
 		/// `MLS_256_DHKEMP384_AES256GCM_SHA384_P384`
 		public static let p384Aes256 = CipherSuite(id: 7)
+		/// `MLS_192_MLKEM768_AES256GCM_SHA384_MLDSA65`, a provisional codepoint
+		/// from draft-ietf-mls-pq-ciphersuites-08 (Table 1); it may change
+		/// before the draft is published.
+		public static let mlkem768Aes256Mldsa65 = CipherSuite(id: 0x0021)
 	}
 }
 
