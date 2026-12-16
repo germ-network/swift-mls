@@ -444,13 +444,31 @@ struct MLKEM768MLDSA65ProviderTests {
 		"SwiftCryptoProvider offers 0x0021 with suite-7 symmetric sizes and a 96-byte HPKE secret key"
 	)
 	func offeredWithExpectedSizes() throws {
-		Issue.record("pending")
+		let offered = SwiftCryptoProvider()
+		#expect(offered.supportedCipherSuites.last == .mlkem768Aes256Mldsa65)
+		let provider = try #require(
+			offered.cipherSuiteProvider(for: .mlkem768Aes256Mldsa65))
+		#expect(provider.cipherSuite.id == 0x0021)
+		#expect(provider.hashSize == 48)
+		#expect(provider.aeadKeySize == 32)
+		#expect(provider.aeadNonceSize == 12)
+		#expect(provider.hpkeSecretKeySize == 96)
 	}
 
 	@Test(
 		"every suite SwiftCryptoProvider lists resolves, and 0x0021 is listed exactly when it resolves"
 	)
 	func supportedListMatchesDispatch() throws {
-		Issue.record("pending")
+		let offered = SwiftCryptoProvider()
+		for suite in offered.supportedCipherSuites {
+			let provider = try #require(
+				offered.cipherSuiteProvider(for: suite),
+				"suite \(suite.id) is listed")
+			#expect(provider.cipherSuite == suite)
+			#expect(try provider.hash(Data()).count == provider.hashSize)
+		}
+		let resolves = offered.cipherSuiteProvider(for: .mlkem768Aes256Mldsa65) != nil
+		#expect(offered.supportedCipherSuites.contains(.mlkem768Aes256Mldsa65) == resolves)
+		#expect(offered.cipherSuiteProvider(for: MLS.CipherSuite(id: 0x0022)) == nil)
 	}
 }

@@ -44,14 +44,18 @@ and **6** (`MLS_256_DHKEMX448_CHACHA20POLY1305_SHA512_Ed448`) cannot be
 implemented on this stack at all — not deferred, not unimplemented,
 unavailable.
 
-`SwiftCryptoProvider.supportedCipherSuites` is suites 1, 2, 3, 5, 7. Upstream
-vector files carry all seven in equal proportion, so the filter drops exactly
-**2/7 of every suite-keyed file**, uniformly. Nothing else is filtered: no
+`SwiftCryptoProvider.supportedCipherSuites` is suites 1, 2, 3, 5, 7, plus the
+provisional PQ suite 0x0021 where ML-KEM and ML-DSA are available. The RFC 9420
+vector files carry the seven RFC 9420 suites in equal proportion and nothing for
+0x0021, so the filter drops exactly **2/7 of every suite-keyed file**,
+uniformly. 0x0021 is covered by provider-level tests and `hpke-pq.json`; no
+group-level vector exists for it. Nothing else is filtered: no
 sampling, no truncation, no fetch-time trimming of suite-keyed files.
 
 | upstream | consumed | dropped |
 |---|---|---|
 | suites 1, 2, 3, 5, 7 | yes | — |
+| suite 0x0021 | no | not in any RFC 9420 vector file |
 | suite 4, suite 6 | no | X448 — no swift-crypto support |
 
 `hpke-base-mode.json` and `hpke-pq.json` are the files trimmed at fetch time:
@@ -230,17 +234,17 @@ mls-rs). It runs under the **real mlswg Go test-runner** — the same driver
 the reference implementations use — over the runner's own scenario configs.
 `Scripts/run-interop.sh` reproduces the matrix.
 
-**swift ↔ swift, every supported cipher suite (1, 2, 3, 5, 7):**
+**swift ↔ swift, the five classical cipher suites (1, 2, 3, 5, 7); the provisional PQ suite 0x0021 is not run:**
 
 | config | scripts | result |
 |---|---|---|
-| `application` | in-order, out-of-order within epoch, out-of-order across epochs | **pass, all 5 suites** |
-| `welcome_join` | force-path and external-tree join variants | **pass, all 5 suites** |
-| `commit` | add, empty, remove, external_psk, group_context_extensions | **pass, all 5 suites** |
+| `application` | in-order, out-of-order within epoch, out-of-order across epochs | **pass, all 5 classical suites** |
+| `welcome_join` | force-path and external-tree join variants | **pass, all 5 classical suites** |
+| `commit` | add, empty, remove, external_psk, group_context_extensions | **pass, all 5 classical suites** |
 | `commit` | update, resumption_psk, all_together_{alice,bob}_proposes | ABORTED — deferred features (the updater key-handoff, and reinit/branch resumption PSKs) |
 
 This proves the harness end to end and the runner-driven scenario semantics
-on every implemented feature and every suite the stack supports — group
+on every implemented feature and every classical suite — group
 creation, key packages, welcome/join in both tree-delivery modes, the four
 implemented proposal types, path and pathless commits, and the full
 application-message ratchet with cross-epoch out-of-order delivery. It is a

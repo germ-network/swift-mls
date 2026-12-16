@@ -11,8 +11,8 @@ let package = Package(
     // @available(iOS 17.0, macOS 14.0, ...) — stricter than the 10.15/13
     // annotation on swift-crypto's own HPKE source, which only applies when
     // swift-crypto compiles its own implementation (HPKE underlies
-    // EncryptWithLabel, so this floor is not avoidable while every suite
-    // delegates to swift-crypto's HPKE — see SwiftCryptoProvider.swift); and
+    // EncryptWithLabel, so this floor is not avoidable while the five classical
+    // suites delegate to swift-crypto's HPKE — see SwiftCryptoProvider.swift); and
     // swift-secret-bytes 0.5.0, the swift-crypto-5 release this package now
     // rides, declares iOS 18 / macOS 15. The higher floor wins.
     platforms: [.macOS(.v15), .iOS(.v18), .tvOS(.v18), .watchOS(.v11)],

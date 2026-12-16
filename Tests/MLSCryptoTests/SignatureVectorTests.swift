@@ -40,5 +40,5 @@ struct SignatureVectorTests {
 	// crypto-basics.json suite (`CryptoBasicsTests.signWithLabel`); this
 	// vector's own value is what it independently confirms — that its
 	// signature verifies under our implementation — which the test above
-	// already covers for all five supported suites.
+	// already covers for all five classical suites.
 }
