@@ -8,7 +8,7 @@ import Testing
 /// `hpke-base-mode.json` covers every KEM×KDF×AEAD combination cfrg
 /// publishes for the KEMs we support — most of which no RFC 9420 cipher
 /// suite actually uses (MLS pins one AEAD per suite). Filtered here to the
-/// combinations that *do* match one of our five suites' canonical pairing,
+/// combinations that *do* match one of our five classical suites' canonical pairing,
 /// so this exercises `SwiftCryptoCipherSuiteProvider.hpkeOpen` directly —
 /// independent of `crypto-basics.json`'s provenance, and below
 /// `EncryptWithLabel`'s info-wrapping rather than through it.

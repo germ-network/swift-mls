@@ -86,10 +86,12 @@
 		/// A fresh signing key pair in the representation the provider's
 		/// `sign`/`verify` expect for `suite` — Ed25519 uses `rawRepresentation`
 		/// for both halves, the NIST curves use `rawRepresentation` for the
-		/// private half and `x963Representation` for the public (see
-		/// `SwiftCryptoProvider`). Generated here rather than via the provider
-		/// because RFC 9420's core protocol never needs signature keygen, so
-		/// `CipherSuiteProvider` deliberately exposes none.
+		/// private half and `x963Representation` for the public, and ML-DSA-65
+		/// (0x0021) uses its 32-byte seed and encoded public key (see
+		/// `SwiftCryptoProvider`). A suite with no case here throws rather than
+		/// falling back to another key type. Generated here rather than via the
+		/// provider because RFC 9420's core protocol never needs signature
+		/// keygen, so `CipherSuiteProvider` deliberately exposes none.
 		private static func signingKeyPair(for suite: MLS.CipherSuite)
 			throws -> (MLS.SignatureSecretKey, MLS.SignaturePublicKey)
 		{
@@ -112,12 +114,23 @@
 					try .init(k.rawRepresentation),
 					.init(k.publicKey.x963Representation)
 				)
-			default:  // 1, 3 -- Ed25519
+			case 1, 3:
 				let k = Curve25519.Signing.PrivateKey()
 				return (
 					try .init(k.rawRepresentation),
 					.init(k.publicKey.rawRepresentation)
 				)
+			case 0x21:
+				guard #available(macOS 26, *) else {
+					throw MLS.CryptoError.unsupportedCipherSuite(suite)
+				}
+				let k = try MLDSA65.PrivateKey()
+				return (
+					try .init(k.seedRepresentation),
+					.init(k.publicKey.rawRepresentation)
+				)
+			default:
+				throw MLS.CryptoError.unsupportedCipherSuite(suite)
 			}
 		}
 

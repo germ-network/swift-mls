@@ -44,6 +44,31 @@ extension MLS.CipherSuiteProvider {
 			+ info
 		return try kdfExpand(prk: prk, info: labeledInfo, length: length)
 	}
+
+	/// RFC 9180 §5.1 `KeySchedule` in base mode (`mode_base`, empty `psk` and
+	/// `psk_id`) over this provider's HKDF, from a KEM's `shared_secret`. Returns
+	/// only `key` and `base_nonce`: single-shot seal/open uses sequence 0, and
+	/// EncryptWithLabel never exports. `Nk`/`Nn` are this provider's
+	/// `aeadKeySize`/`aeadNonceSize`, so the HPKE AEAD must be the suite's.
+	public func hpkeBaseModeKeySchedule(
+		suiteID: Data, sharedSecret: some ContiguousBytes, info: Data
+	) throws -> (key: Data, baseNonce: Data) {
+		let pskIDHash = try hpkeLabeledExtract(
+			suiteID: suiteID, salt: Data(), label: "psk_id_hash", ikm: Data())
+		let infoHash = try hpkeLabeledExtract(
+			suiteID: suiteID, salt: Data(), label: "info_hash", ikm: info)
+		let context = Data([0x00]) + pskIDHash + infoHash
+		let secret = try hpkeLabeledExtract(
+			suiteID: suiteID, salt: sharedSecret, label: "secret", ikm: Data())
+		return (
+			key: try hpkeLabeledExpand(
+				suiteID: suiteID, prk: secret, label: "key", info: context,
+				length: aeadKeySize),
+			baseNonce: try hpkeLabeledExpand(
+				suiteID: suiteID, prk: secret, label: "base_nonce", info: context,
+				length: aeadNonceSize)
+		)
+	}
 }
 
 /// RFC 9180 §3 `I2OSP(n, w)` with the width pinned to 2 (`UInt16`, big-endian) —

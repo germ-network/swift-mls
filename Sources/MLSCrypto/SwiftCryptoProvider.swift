@@ -3,21 +3,35 @@ import Foundation
 import MLSCodec
 import SecretBytes
 
-/// The default `MLS.CryptoProvider`, backing the five suites swift-crypto can
-/// build: 1, 2, 3, 5, 7. Suites 4 and 6 need Ed448/X448, which swift-crypto
-/// has on no platform; an adopter who needs those, or a PQ suite, supplies
-/// their own `CipherSuiteProvider`.
+/// The default `MLS.CryptoProvider`, backing the suites swift-crypto can
+/// build: 1, 2, 3, 5, 7, plus the provisional PQ suite 0x0021 where ML-KEM and
+/// ML-DSA are available (macOS/iOS/tvOS/watchOS/visionOS 26, and Linux).
+/// Suites 4 and 6 need Ed448/X448, which swift-crypto has on no platform; an
+/// adopter who needs those, or another PQ suite, supplies their own
+/// `CipherSuiteProvider`.
 public struct SwiftCryptoProvider: MLS.CryptoProvider {
 	public init() {}
 
 	public var supportedCipherSuites: [MLS.CipherSuite] {
-		[.curve25519Aes128, .p256Aes128, .curve25519ChaCha, .p521Aes256, .p384Aes256]
+		var suites: [MLS.CipherSuite] = [
+			.curve25519Aes128, .p256Aes128, .curve25519ChaCha, .p521Aes256, .p384Aes256,
+		]
+		if #available(macOS 26, iOS 26, tvOS 26, watchOS 26, visionOS 26, *) {
+			suites.append(.mlkem768Aes256Mldsa65)
+		}
+		return suites
 	}
 
 	public func cipherSuiteProvider(for suite: MLS.CipherSuite) -> (
 		any MLS.CipherSuiteProvider
 	)? {
 		guard supportedCipherSuites.contains(suite) else { return nil }
+		if suite == .mlkem768Aes256Mldsa65 {
+			if #available(macOS 26, iOS 26, tvOS 26, watchOS 26, visionOS 26, *) {
+				return MLKEM768MLDSA65CipherSuiteProvider()
+			}
+			return nil
+		}
 		return SwiftCryptoCipherSuiteProvider(cipherSuite: suite)
 	}
 }
