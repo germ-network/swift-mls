@@ -143,6 +143,13 @@ struct SnapshotGoldenTests {
 		#expect(decoded == (try Self.fullyPopulated()))
 	}
 
+	@Test(
+		"empty chains, node_secrets and skipped maps match the pinned format-2 bytes both ways"
+	)
+	func emptyMapsMatchGoldenBytes() throws {
+		Issue.record("pending")
+	}
+
 	@Test("the restored mls-rs fixture re-archives to the pinned format-2 bytes")
 	func migratedFixtureArchivesToPinnedBytes() throws {
 		let fixture = try VectorFile.rawBytes(
@@ -182,7 +189,8 @@ struct SnapshotGoldenTests {
 		store.chains[.init(leaf: MLS.LeafIndex(value: 1), isHandshake: false)] =
 			retiredChain
 		group.core.messageSecrets[epoch] = store
-		var ownSend = MLS.Membership.OwnSendState(epoch: epoch)
+		var ownSend = group.memberships[0].ownSend
+		ownSend.epoch = epoch
 		ownSend.handshakeChain = MLS.KeySchedule.RatchetChain(
 			headGeneration: 1, headSecret: try Self.secret(0xD5, 32), skipped: [:])
 		ownSend.applicationChain = MLS.KeySchedule.RatchetChain(
