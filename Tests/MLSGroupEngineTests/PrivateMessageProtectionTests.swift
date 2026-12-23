@@ -2,7 +2,6 @@ import Foundation
 import MLSCodec
 import MLSCrypto
 import MLSFraming
-import MLSGroupEngine
 import MLSKeySchedule
 import MLSSecretTree
 import MLSTreeKEM
@@ -10,6 +9,8 @@ import MLSTreeMath
 import MLSVocabulary
 import SecretBytes
 import Testing
+
+@testable import MLSGroupEngine
 
 /// The private-message seal/open mechanism every profile shares, exercised
 /// without any profile's wire types.
@@ -210,11 +211,16 @@ import Testing
 
 	private static func open(
 		_ receiver: inout Core, _ envelope: MLS.PrivateMessage,
-		localLeaves: [MLS.LeafIndex] = [local]
+		localLeaves: [MLS.LeafIndex] = [local],
+		verify: (Core.OpenedPrivateMessage<Data>) throws -> Void = { _ in }
 	) throws -> Core.OpenedPrivateMessage<Data> {
-		try receiver.openPrivate(envelope, localLeaves: localLeaves, provider) {
-			try Data($0.readBytes(body.count))
-		}
+		try receiver.openPrivate(
+			envelope, localLeaves: localLeaves, provider,
+			decode: { try Data($0.readBytes(body.count)) },
+			verify: {
+				try verify($0)
+				return $0
+			})
 	}
 
 	private static func chain(
@@ -224,11 +230,11 @@ import Testing
 	}
 
 	private static func derive(
-		_ core: inout Core, generation: UInt32, leaf: MLS.LeafIndex = remote
-	) throws -> Core.PendingConsumption {
+		_ core: Core, generation: UInt32, leaf: MLS.LeafIndex = remote
+	) throws -> MLS.GroupEngine.MessageSecrets {
 		try core.deriveReceiveKey(
 			epoch: 1, leaf: leaf, generation: generation, isHandshake: false, provider
-		).pending
+		).advanced
 	}
 
 	/// Forged sender data over garbage ciphertext fails at the content AEAD
@@ -239,13 +245,27 @@ import Testing
 		#expect(throws: (any Error).self) {
 			try Self.open(&receiver, try Self.forged(leaf: Self.remote, generation: 0))
 		}
-		#expect(Self.chain(receiver, leaf: Self.remote)?.headGeneration == 0)
+		#expect(Self.chain(receiver, leaf: Self.remote) == nil)
 
 		let opened = try Self.open(&receiver, real)
 		#expect(opened.body == Self.body)
 		#expect(opened.senderData.leafIndex == Self.remote)
-		receiver.commitConsumption(opened.pending)
 		#expect(Self.chain(receiver, leaf: Self.remote)?.headGeneration == 1)
+	}
+
+	@Test func failedVerificationConsumesNothing() throws {
+		let real = try Self.messages(from: Self.remote, count: 1)[0]
+		var receiver = try Self.core()
+		let before = try #require(receiver.messageSecrets[1])
+		#expect(throws: MLS.CryptoError.self) {
+			try Self.open(&receiver, real) { _ in
+				throw MLS.CryptoError.signatureVerificationFailed
+			}
+		}
+		let after = try #require(receiver.messageSecrets[1])
+		#expect(after.chains.isEmpty)
+		#expect(after.tree.nodeSecrets == before.tree.nodeSecrets)
+		#expect(try Self.open(&receiver, real).body == Self.body)
 	}
 
 	/// A message naming a local leaf throws `cannotDecryptOwnMessage`, and
@@ -275,43 +295,43 @@ import Testing
 
 	/// A generation more than `maxForwardJump` past the head is refused.
 	@Test func generationJumpBounded() throws {
-		var receiver = try Self.core(
+		let receiver = try Self.core(
 			retention: MLS.RetentionPolicy(
 				maxForwardJump: 4, maxSkippedKeysPerSender: 100))
 		#expect(
 			throws: MLS.GroupError.generationJumpTooLarge(requested: 5, head: 0)
 		) {
-			try Self.derive(&receiver, generation: 5)
+			try Self.derive(receiver, generation: 5)
 		}
-		#expect(Self.chain(receiver, leaf: Self.remote)?.headGeneration == 0)
-		_ = try Self.derive(&receiver, generation: 4)
+		#expect(Self.chain(receiver, leaf: Self.remote) == nil)
+		_ = try Self.derive(receiver, generation: 4)
 	}
 
 	/// Skipping more than `maxSkippedKeysPerSender` generations is refused.
 	@Test func skippedKeyCapEnforced() throws {
-		var receiver = try Self.core(
+		let receiver = try Self.core(
 			retention: MLS.RetentionPolicy(
 				maxForwardJump: 10, maxSkippedKeysPerSender: 3))
 		#expect(throws: MLS.GroupError.tooManySkippedKeys(leaf: Self.remote)) {
-			try Self.derive(&receiver, generation: 4)
+			try Self.derive(receiver, generation: 4)
 		}
-		_ = try Self.derive(&receiver, generation: 3)
+		_ = try Self.derive(receiver, generation: 3)
 	}
 
 	/// A generation already consumed, from the head or the skipped cache,
 	/// is refused as `generationAlreadyConsumed`.
 	@Test func consumedGenerationRejected() throws {
 		var receiver = try Self.core()
-		receiver.commitConsumption(try Self.derive(&receiver, generation: 2))
+		receiver.messageSecrets[1] = try Self.derive(receiver, generation: 2)
 		#expect(throws: MLS.GroupError.generationAlreadyConsumed(generation: 2)) {
-			try Self.derive(&receiver, generation: 2)
+			try Self.derive(receiver, generation: 2)
 		}
 
-		receiver.commitConsumption(try Self.derive(&receiver, generation: 0))
+		receiver.messageSecrets[1] = try Self.derive(receiver, generation: 0)
 		#expect(throws: MLS.GroupError.generationAlreadyConsumed(generation: 0)) {
-			try Self.derive(&receiver, generation: 0)
+			try Self.derive(receiver, generation: 0)
 		}
-		_ = try Self.derive(&receiver, generation: 1)
+		_ = try Self.derive(receiver, generation: 1)
 	}
 
 	/// The first own send seeds both own ratchets from one leaf secret, and a
@@ -352,8 +372,8 @@ import Testing
 	@Test func failedOpenLeavesRatchetUntouched() throws {
 		let real = try Self.messages(from: Self.remote, count: 4)
 		var receiver = try Self.core()
-		receiver.commitConsumption(try Self.open(&receiver, real[0]).pending)
-		receiver.commitConsumption(try Self.open(&receiver, real[3]).pending)
+		_ = try Self.open(&receiver, real[0])
+		_ = try Self.open(&receiver, real[3])
 		let before = try #require(Self.chain(receiver, leaf: Self.remote))
 		#expect(before.headGeneration == 4)
 		#expect(Set(before.skipped.keys) == [1, 2])

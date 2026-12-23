@@ -142,10 +142,7 @@ struct MlsRsMigrationTests {
 		let m1 = try restoredA.protect(
 			provider, applicationData: Data("m1".utf8), signingKey: alice.signingKey)
 		let opened = try groupB.unprotect(provider, message: m1)
-		guard case .application(let data) = opened.content else {
-			Issue.record("expected application content")
-			return
-		}
+		let data = opened.applicationData
 		#expect(data == Data("m1".utf8))
 	}
 }

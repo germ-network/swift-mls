@@ -10,9 +10,6 @@ import MLSTreeMath
 extension MLS.RFC9420.Group {
 
 	typealias MessageSecrets = MLS.GroupEngine.MessageSecrets
-
-	typealias PendingConsumption = MLS.GroupEngine.Core<MLS.RFC9420.EngineProjection>
-		.PendingConsumption
 }
 
 extension MLS.RFC9420.Group {
@@ -31,41 +28,9 @@ extension MLS.RFC9420.Group {
 			encryptionSecret: encryptionSecret,
 			applicationExportSecret: applicationExportSecret)
 	}
-
-	mutating func deriveMessageKey(
-		epoch: UInt64, leaf: MLS.LeafIndex, generation: UInt32,
-		isHandshake: Bool, _ provider: any MLS.CipherSuiteProvider
-	) throws -> (key: Data, nonce: Data, pending: PendingConsumption) {
-		try core.state.deriveReceiveKey(
-			epoch: epoch, leaf: leaf, generation: generation,
-			isHandshake: isHandshake, provider)
-	}
-
-	mutating func commitConsumption(_ pending: PendingConsumption) {
-		core.state.commitConsumption(pending)
-	}
 }
 
 extension MLS.RFC9420.Group {
-	public enum UnprotectedContent: Sendable {
-		case application(Data)
-		/// The authenticated proposal, ready for `ProposalStore.insert`.
-		/// `unprotect` has already checked its AEAD and signature, so it is a
-		/// `VerifiedProposal` — the store's non-fabricable capability — and the
-		/// ref binds the framed content, which `insert` derives now rather than
-		/// this call computing it up front.
-		case proposal(MLS.RFC9420.VerifiedProposal)
-		/// A commit needs the full processing pipeline. This hands back the
-		/// authenticated frame for inspection only: the processing core is gated
-		/// on a `VerifiedCommit` minted internally (D17 §2.1, M-1), so a raw
-		/// `AuthenticatedContent` cannot be re-applied through the public API, and
-		/// a bare `unprotect` has already consumed the ratchet. To *apply* a
-		/// private-framed commit, route by `wireFormat`/`contentType` and call
-		/// `validating(commit:)` on the `PrivateMessage` (then `apply(onto:)`)
-		/// instead of `unprotect`.
-		case commit(MLS.RFC9420.AuthenticatedContent)
-	}
-
 	public struct Unprotected: Sendable {
 		/// The leaf that framed this message — **a leaf in `epoch`'s roster, not
 		/// necessarily the current one.** A `PrivateMessage` may come from any
@@ -95,7 +60,7 @@ extension MLS.RFC9420.Group {
 		/// here, so this distinguishes them where the bare leaf index cannot.
 		public let senderSignatureKey: MLS.SignaturePublicKey
 		public let authenticatedData: Data
-		public let content: UnprotectedContent
+		public let applicationData: Data
 	}
 
 	/// Send an application message in the current epoch. Mutating: the
@@ -171,23 +136,10 @@ extension MLS.RFC9420.Group {
 			paddingLength: paddingLength)
 	}
 
-	/// Returns the signature alongside the sealed message — not needed by
-	/// `protect`'s own callers, but `proposeUpdate` computes a `ProposalRef`
-	/// over exactly this framing, and the ref must be built from the SAME
-	/// signature that sealed the message, not a second one: signatures are
-	/// randomized under CryptoKit (ECDSA on every curve, and Ed25519 via
-	/// CryptoKit's own hedged signing) — deterministic only under
-	/// swift-crypto's BoringSSL backend on Linux (RFC 8032 Ed25519) — so
-	/// signing the same content twice may produce two different signatures,
-	/// and a ref built from the wrong one would never match what a
-	/// receiver's own `unprotect` + `ProposalStore.insert` computes.
+	/// Signs and encrypts content as a `PrivateMessage`
 	///
-	/// Frame → sign → derive → seal (ADR 0002 S2): the signer closure runs
-	/// BEFORE this membership's own send generation is derived/advanced, so a
-	/// throwing app closure (a spent-out ticket pool, a declined signature)
-	/// leaves the ratchet untouched — `framed`/`signPrivate` need only
-	/// `secrets.groupContext`, never the derived (key, nonce, generation), so
-	/// nothing downstream of `sign` depends on anything upstream of `derive`.
+	/// The method also returns the signature encrypted with the message,
+	/// so `proposeUpdate` can compute `ProposalRef` from it.
 	mutating func protectContent(
 		membershipIndex: Int,
 		_ provider: any MLS.CipherSuiteProvider,
@@ -265,111 +217,74 @@ extension MLS.RFC9420.Group {
 			reuseGuard: reuseGuard, paddingLength: paddingLength, provider)
 	}
 
-	/// What `openPrivate` recovers from a `PrivateMessage`: the authenticated
-	/// frame, the sender's leaf and `epoch`-bound verified key, and the ratchet
-	/// consumption to commit — or discard, for a read-only peek.
+	/// The contents of a `PrivateMessage` after decryption with `openPrivate`:
+	/// * the authenticated frame
+	/// * the sender's leaf and `epoch`-bound verified key
 	struct OpenedPrivate {
 		let authenticated: MLS.RFC9420.AuthenticatedContent
 		let senderLeaf: MLS.LeafIndex
 		let epoch: UInt64
 		let senderSignatureKey: MLS.SignaturePublicKey
-		let pending: PendingConsumption
 	}
 
+	/// Decrypts a `PrivateMessage`.
+	///
 	/// The shared private-receive core (D17 §1.1): route by
 	/// group/epoch/content-type, open the sender data, refuse our own leaf,
-	/// derive the message key, and open the content AEAD + framing signature —
-	/// **without committing the ratchet consumption**. `mutating` only for the
-	/// one-time per-leaf chain bootstrap (§9's leaf-secret fork into the handshake
-	/// and application ratchets); the generation consumption is
-	/// returned as `pending` for the caller to `commitConsumption` (the
-	/// consuming entries) or discard (`peeking`). A failed decrypt leaves every
-	/// ratchet exactly where it was.
+	/// derive the message key, and open the content AEAD + framing signature.
+	/// A failed decrypt leaves every ratchet exactly where it was.
 	mutating func openPrivate(
 		_ provider: any MLS.CipherSuiteProvider,
 		_ message: MLS.RFC9420.PrivateMessage
 	) throws -> OpenedPrivate {
-		let opened = try core.state.openPrivate(
+		try core.state.openPrivate(
 			message,
-			localLeaves: memberships.map(\.leafIndex), provider
-		) {
-			try MLS.RFC9420.PrivateMessageContent.decodeBody(
-				from: &$0, contentType: message.contentType)
-		}
-		let authenticated = try MLS.RFC9420.authenticate(
-			provider, opened.body, of: message, senderData: opened.senderData,
-			groupContext: opened.groupContext,
-			// The verified key IS the returned key, by construction: verification
-			// uses the exact key surfaced on `Unprotected`, so the vouched-for key
-			// and the one that authenticated the frame cannot decouple.
-			verificationKey: opened.senderSignatureKey)
-		return OpenedPrivate(
-			authenticated: authenticated, senderLeaf: opened.senderData.leafIndex,
-			epoch: message.epoch, senderSignatureKey: opened.senderSignatureKey,
-			pending: opened.pending)
-	}
-
-	/// Build the `Unprotected` view of an opened frame (D17). `authenticatedData`
-	/// comes from the wire message; the epoch-bound `sender`/`senderSignatureKey`
-	/// come from `opened`.
-	static func makeUnprotected(
-		_ opened: OpenedPrivate, authenticatedData: Data
-	) -> Unprotected {
-		let content: UnprotectedContent
-		switch opened.authenticated.content.content {
-		case .application(let data):
-			content = .application(data)
-		case .proposal:
-			content = .proposal(
-				MLS.RFC9420.VerifiedProposal(verified: opened.authenticated))
-		case .commit:
-			content = .commit(opened.authenticated)
-		}
-		return Unprotected(
-			sender: opened.senderLeaf, epoch: opened.epoch,
-			senderSignatureKey: opened.senderSignatureKey,
-			authenticatedData: authenticatedData, content: content)
+			localLeaves: memberships.map(\.leafIndex), provider,
+			decode: {
+				try MLS.RFC9420.PrivateMessageContent.decodeBody(
+					from: &$0, contentType: message.contentType)
+			},
+			verify: { opened in
+				OpenedPrivate(
+					authenticated: try MLS.RFC9420.authenticate(
+						provider, opened.body, of: message,
+						senderData: opened.senderData,
+						groupContext: opened.groupContext,
+						// The verified key IS the returned key, by construction: verification
+						// uses the exact key surfaced on `Unprotected`, so the vouched-for key
+						// and the one that authenticated the frame cannot decouple.
+						verificationKey: opened.senderSignatureKey),
+					senderLeaf: opened.senderData.leafIndex,
+					epoch: message.epoch,
+					senderSignatureKey: opened.senderSignatureKey)
+			})
 	}
 
 	/// Receive a `PrivateMessage` as a transition (D17 §1.1). Decrypting a
 	/// private message advances a ratchet — a consumption §9.2 requires be
 	/// deleted — so this is a `Transition`: the `group` is the post-consumption
 	/// live state to adopt (and persist), the `output` is the decrypted
-	/// `Unprotected`. For a commit or proposal, route to `validating(commit:)` /
-	/// `verifying(proposal:)` to also get the delta / `VerifiedProposal`; this
-	/// entry decrypts every content type but hands the commit back as inspection
-	/// data (M5 — `.commit` is not applicable). A failed decrypt returns nothing
-	/// and consumes nothing.
+	/// `Unprotected`. A failed decrypt returns nothing and consumes nothing.
 	public func unprotecting(
 		_ provider: any MLS.CipherSuiteProvider,
 		_ message: MLS.RFC9420.PrivateMessage
 	) throws -> MLS.RFC9420.Transition<Unprotected> {
-		var group = self
-		let opened = try group.openPrivate(provider, message)
-		group.commitConsumption(opened.pending)
-		return MLS.RFC9420.Transition(
-			group: group,
-			output: Self.makeUnprotected(
-				opened, authenticatedData: message.authenticatedData))
-	}
-
-	/// Read-only decrypt (#31): recover a `PrivateMessage`'s content **without**
-	/// advancing any ratchet — nothing to adopt, so it returns a plain
-	/// `Unprotected`, never a `Transition`. Application content only: a handshake
-	/// is refused (`wrongContentType`), so a peek can never yield an applicable
-	/// commit (M5). The consumption the decrypt would make is discarded, so the
-	/// same generation still opens for real via `unprotecting` afterward.
-	public func peeking(
-		_ provider: any MLS.CipherSuiteProvider,
-		_ message: MLS.RFC9420.PrivateMessage
-	) throws -> Unprotected {
 		guard message.contentType == .application else {
 			throw MLS.RFC9420.GroupError.wrongContentType(message.contentType)
 		}
-		var group = self  // consumption + bootstrap land here and are discarded
+		var group = self
 		let opened = try group.openPrivate(provider, message)
-		return Self.makeUnprotected(
-			opened, authenticatedData: message.authenticatedData)
+		guard case .application(let applicationData) = opened.authenticated.content.content
+		else {
+			throw MLS.RFC9420.GroupError.wrongContentType(message.contentType)
+		}
+		return MLS.RFC9420.Transition(
+			group: group,
+			output: Unprotected(
+				sender: opened.senderLeaf, epoch: opened.epoch,
+				senderSignatureKey: opened.senderSignatureKey,
+				authenticatedData: message.authenticatedData,
+				applicationData: applicationData))
 	}
 
 	/// Mutating convenience over `unprotecting` for the application-message receive

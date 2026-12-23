@@ -68,10 +68,7 @@ struct RetainedEpochAttributionTests {
 		// attribution on `output`, and a `group` to adopt — this test only reads
 		// the attribution, so it never adopts.
 		let opened = try aliceGroup.unprotecting(provider, message).output
-		guard case .application(let data) = opened.content else {
-			Issue.record("expected application content")
-			return
-		}
+		let data = opened.applicationData
 		#expect(data == Data("it is I, the new member".utf8))
 
 		// The bare leaf index is Mallory's old leaf — the very index Xavier now

@@ -80,10 +80,7 @@ struct PendingJoinTests {
 			signingKey: f.alice.signingKey)
 		var bob = joined
 		let opened = try bob.unprotect(provider, message: message)
-		guard case .application(let data) = opened.content else {
-			Issue.record("expected application content")
-			return
-		}
+		let data = opened.applicationData
 		#expect(data == Data("hi bob".utf8))
 	}
 
