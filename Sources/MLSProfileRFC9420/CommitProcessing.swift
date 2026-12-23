@@ -221,6 +221,10 @@ extension MLS.RFC9420 {
 	}
 }
 
+private struct MissingProposals: Error {
+	let references: Set<MLS.HashReference>
+}
+
 extension MLS.RFC9420.Group {
 	/// A by-reference proposal must have been framed in the group and epoch of
 	/// the commit referencing it. Proposals are epoch-scoped (RFC 9420 §12.4:
@@ -355,13 +359,20 @@ extension MLS.RFC9420.Group {
 		else {
 			throw MLS.CryptoError.signatureVerificationFailed
 		}
-		return try validatedDelta(
-			provider,
-			commit: MLS.RFC9420.VerifiedCommit(
-				verified: MLS.RFC9420.AuthenticatedContent(
-					wireFormat: .publicMessage, content: message.content,
-					auth: message.auth)),
-			proposals: proposals, psk: psk, lifetimeCheck: lifetimeCheck)
+		var resolution = MLS.PreSharedKeyResolution()
+		do {
+			return try validatedDelta(
+				provider,
+				commit: MLS.RFC9420.VerifiedCommit(
+					verified: MLS.RFC9420.AuthenticatedContent(
+						wireFormat: .publicMessage,
+						content: message.content,
+						auth: message.auth)),
+				proposals: proposals, resolution: &resolution, psk: psk,
+				lifetimeCheck: lifetimeCheck)
+		} catch is MissingProposals {
+			throw MLS.RFC9420.GroupError.unknownProposalReference
+		}
 	}
 
 	/// Decrypts and validates a `PrivateMessage`-framed commit
@@ -388,20 +399,9 @@ extension MLS.RFC9420.Group {
 		}
 		let opened = try openPrivate(provider, message)
 		// Opened and verified: the generation is spent. Never throw past this point.
-		do {
-			return .pending(
-				try validatedDelta(
-					provider,
-					commit: MLS.RFC9420.VerifiedCommit(
-						verified: opened.authenticated),
-					proposals: proposals, psk: psk, lifetimeCheck: lifetimeCheck
-				))
-		} catch {
-			return .rejected(
-				MLS.RFC9420.CommitRejection(
-					sender: opened.senderLeaf, epoch: opened.epoch,
-					reason: error))
-		}
+		return commitOutcome(
+			provider, content: opened.authenticated, sender: opened.senderLeaf,
+			proposals: proposals, psk: psk, lifetimeCheck: lifetimeCheck)
 	}
 
 	public func validating(
@@ -410,7 +410,53 @@ extension MLS.RFC9420.Group {
 		proposals: MLS.RFC9420.ProposalStore,
 		psk: (MLS.RFC9420.PreSharedKeyIdentifier) throws -> SecretBytes?
 	) throws -> MLS.RFC9420.CommitValidation {
-		fatalError("unimplemented")
+		guard commit.epoch == context.epoch else {
+			throw MLS.RFC9420.GroupError.wrongEpoch(
+				expected: context.epoch, actual: commit.epoch)
+		}
+		guard commit.content.content.groupID == context.groupID else {
+			throw MLS.RFC9420.GroupError.wrongGroup
+		}
+		guard commit.base == context else {
+			throw MLS.RFC9420.GroupError.staleBase
+		}
+		return commitOutcome(
+			provider, content: commit.content, sender: commit.sender,
+			proposals: proposals, psk: psk, lifetimeCheck: commit.lifetimeCheck)
+	}
+
+	private func commitOutcome(
+		_ provider: any MLS.CipherSuiteProvider,
+		content: MLS.RFC9420.AuthenticatedContent, sender: MLS.LeafIndex,
+		proposals: MLS.RFC9420.ProposalStore,
+		psk: (MLS.RFC9420.PreSharedKeyIdentifier) throws -> SecretBytes?,
+		lifetimeCheck: MLS.RFC9420.LifetimeCheck
+	) -> MLS.RFC9420.CommitValidation {
+		var resolution = MLS.PreSharedKeyResolution()
+		func held(_ missing: Set<MLS.HashReference>) -> MLS.RFC9420.CommitValidation {
+			.unresolved(
+				MLS.RFC9420.UnresolvedCommit(
+					missingProposals: missing,
+					preSharedKeyFailures: resolution.failures, sender: sender,
+					content: content, base: context,
+					lifetimeCheck: lifetimeCheck))
+		}
+		do {
+			return .pending(
+				try validatedDelta(
+					provider,
+					commit: MLS.RFC9420.VerifiedCommit(verified: content),
+					proposals: proposals, resolution: &resolution, psk: psk,
+					lifetimeCheck: lifetimeCheck))
+		} catch let error as MissingProposals {
+			return held(error.references)
+		} catch {
+			guard resolution.failures.isEmpty else { return held([]) }
+			return .rejected(
+				MLS.RFC9420.CommitRejection(
+					sender: sender, epoch: content.content.epoch, reason: error)
+			)
+		}
 	}
 
 	/// The core of commit processing, on an *already authenticated* frame,
@@ -429,6 +475,7 @@ extension MLS.RFC9420.Group {
 		_ provider: any MLS.CipherSuiteProvider,
 		commit verified: consuming MLS.RFC9420.VerifiedCommit,
 		proposals: MLS.RFC9420.ProposalStore,
+		resolution: inout MLS.PreSharedKeyResolution,
 		psk: (MLS.RFC9420.PreSharedKeyIdentifier) throws -> SecretBytes?,
 		lifetimeCheck: MLS.RFC9420.LifetimeCheck = .unchecked
 	) throws -> MLS.RFC9420.PendingCommit {
@@ -471,6 +518,7 @@ extension MLS.RFC9420.Group {
 		// is an error, never a skip -- applying a commit with a shorter list
 		// than its sender used would silently diverge state.
 		var resolved: [MLS.RFC9420.StoredProposal] = []
+		var missing: Set<MLS.HashReference> = []
 		for entry in commit.proposals {
 			switch entry {
 			case .proposal(let proposal):
@@ -481,12 +529,14 @@ extension MLS.RFC9420.Group {
 						epoch: context.epoch, groupID: context.groupID))
 			case .reference(let ref):
 				guard let stored = proposals[ref] else {
-					throw MLS.RFC9420.GroupError.unknownProposalReference
+					missing.insert(ref)
+					continue
 				}
 				try requireCurrentContext(stored)
 				resolved.append(stored)
 			}
 		}
+		guard missing.isEmpty else { throw MissingProposals(references: missing) }
 
 		let enginePath = commit.path.map { path in
 			(
@@ -507,7 +557,8 @@ extension MLS.RFC9420.Group {
 			confirmationTag: confirmationTag,
 			migratedUpdateSecrets: Self.migratedUpdateSecrets(resolved))
 		let validated = try core.state.validatedCommit(
-			input, memberships: memberships, psk: psk,
+			input, memberships: memberships,
+			psk: { try resolution.resolve($0, with: psk) },
 			currentTime: lifetimeCheck.unixSeconds, provider: provider)
 		return MLS.RFC9420.PendingCommit(validated)
 	}
