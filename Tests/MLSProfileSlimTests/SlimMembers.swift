@@ -41,6 +41,15 @@ extension Fixture {
 				let key = Curve25519.Signing.PrivateKey()
 				secretKey = try MLS.SignatureSecretKey(key.rawRepresentation)
 				publicKey = MLS.SignaturePublicKey(key.publicKey.rawRepresentation)
+			case 0x0021:
+				guard
+					#available(macOS 26, iOS 26, tvOS 26, watchOS 26,
+					visionOS 26,
+					*)
+				else { preconditionFailure("suite 0x0021 is unavailable") }
+				let key = try MLDSA65.PrivateKey()
+				secretKey = try MLS.SignatureSecretKey(key.seedRepresentation)
+				publicKey = MLS.SignaturePublicKey(key.publicKey.rawRepresentation)
 			default:
 				preconditionFailure(
 					"no signature key generator for suite \(suite.id)")

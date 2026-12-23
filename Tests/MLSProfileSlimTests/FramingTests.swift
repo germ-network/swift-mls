@@ -860,7 +860,8 @@ struct FramingTests {
 			switch suite.id {
 			case 0x0001:
 				"ae3159e038fe304ae05ce36a1ce238afc877cce1e914363a827a6ac7ee686f7c"
-			case 0x0007:
+			// Both hash with SHA-384, and the input does not name the suite.
+			case 0x0007, 0x0021:
 				"36161add2afd35b1f644d75b0c7b76b1939f739113a733f1af96789abf40442d2b8131c69ca15b56495438cf35430931"
 			case 0x0005:
 				"0e7f5e328702b8bbb3d34ad19dcc6f3768709696ff738309bf4b4452efa54f8c5a28772fd67cd66d9e48a117f2364432836694e1a6b7a4f4907123e760b34a7d"
