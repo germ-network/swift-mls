@@ -364,10 +364,9 @@ struct SelfInteropTests {
 		).message
 
 		// Alice receives and verifies it -> a ProposalStore entry.
-		let verified = try groupA.verifying(provider, proposal: framed)
-		groupA = verified.group
+		let verified = try groupA.verify(provider, decryptingProposal: framed)
 		var store = MLS.RFC9420.ProposalStore()
-		let ref = try store.insert(verified.output, provider)
+		let ref = try store.insert(verified, provider)
 
 		// Alice commits it by reference; both existing members converge,
 		// and Carol joins from the Welcome.
@@ -418,10 +417,9 @@ struct SelfInteropTests {
 		// inserted ref matching what `proposeUpdate` already returned
 		// confirms the same signature sealed the message and computed the
 		// ref -- `protectContent`'s split sign-then-seal, not two.
-		let verified = try groupA.verifying(provider, proposal: framedProposal)
-		groupA = verified.group
+		let verified = try groupA.verify(provider, decryptingProposal: framedProposal)
 		var store = MLS.RFC9420.ProposalStore()
-		let insertedRef = try store.insert(verified.output, provider)
+		let insertedRef = try store.insert(verified, provider)
 		#expect(insertedRef == ref)
 
 		// Alice commits it by reference.
@@ -515,10 +513,9 @@ struct SelfInteropTests {
 		}
 
 		// Alice references only the earlier proposal, A.
-		let verified = try groupA.verifying(provider, proposal: framedA)
-		groupA = verified.group
+		let verified = try groupA.verify(provider, decryptingProposal: framedA)
 		var store = MLS.RFC9420.ProposalStore()
-		let insertedRef = try store.insert(verified.output, provider)
+		let insertedRef = try store.insert(verified, provider)
 		#expect(insertedRef == refA)
 
 		let commit = try groupA.commit(

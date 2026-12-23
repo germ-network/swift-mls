@@ -18,6 +18,19 @@ import Testing
 		return proposal
 	}
 
+	private func receive(
+		_ group: inout Slim.Group, _ member: Fixture.Member, _ sent: Slim.SentProposal
+	) throws -> Slim.VerifiedProposal {
+		if case .publicMessage(let message) = sent.message {
+			return try group.verifying(
+				member.provider, proposal: message, carrier: sent.carrier)
+		}
+		return try verified(
+			group.verify(
+				member.provider, decryptingProposal: try sent.message.asPrivate,
+				carrier: sent.carrier))
+	}
+
 	/// bob's Update by reference, committed by alice in a three-member group.
 	private struct Updated {
 		let alice: Fixture.Member
@@ -42,11 +55,9 @@ import Testing
 		let transition = try bobAt2.proposingUpdate(
 			bob.provider, encryptionKey: keys, sign: bob.sign, framing: .clear)
 		let proposed = transition.output
-		let seen = try verified(
-			adding.after.verifying(
-				alice.provider, proposal: proposed.message,
-				carrier: proposed.carrier
-			).output)
+		let seen = try adding.after.verifying(
+			alice.provider, proposal: try proposed.message.asPublic,
+			carrier: proposed.carrier)
 		let commit = try Fixture.commit(
 			adding.after, alice, proposals: [.reference(seen.ref)],
 			verifiedProposals: [seen])
@@ -66,14 +77,20 @@ import Testing
 			let sent = try a.proposing(
 				alice.provider, proposal, sign: alice.sign, framing: framing
 			).output
-			let seen = try verified(
-				b.verifying(
-					bob.provider, proposal: sent.message, carrier: sent.carrier
-				).output)
+			var receiver = b
+			let seen = try receive(&receiver, bob, sent)
 			#expect(seen.ref == sent.verified.ref)
 			#expect(seen.sender == MLS.LeafIndex(value: 0))
 			#expect(seen.epoch == 1)
 			#expect(seen.proposal == proposal)
+			if framing == .encrypted {
+				#expect(
+					throws: MLS.GroupError.generationAlreadyConsumed(
+						generation: 0)
+				) {
+					try receive(&receiver, bob, sent)
+				}
+			}
 		}
 	}
 
@@ -82,11 +99,10 @@ import Testing
 	)
 	func updateProposalByReferenceLifecycle() throws {
 		let scenario = try updateScenario()
-		let seenByCarol = try verified(
-			scenario.carolAt2.verifying(
-				scenario.carol.provider, proposal: scenario.proposed.message,
-				carrier: scenario.proposed.carrier
-			).output)
+		let seenByCarol = try scenario.carolAt2.verifying(
+			scenario.carol.provider,
+			proposal: try scenario.proposed.message.asPublic,
+			carrier: scenario.proposed.carrier)
 		let bobAt3 = try Fixture.receive(
 			scenario.bobProposing, scenario.bob, scenario.commit.message,
 			carrier: scenario.commit.carrier,
@@ -180,9 +196,10 @@ import Testing
 			content: .proposal(.remove(MLS.LeafIndex(value: 1))))
 		let publicForged = try Fixture.publicMessage(
 			from: a, alice, framed, signatureBytes: garbage)
+		var receiver = b
 		#expect(throws: MLS.CryptoError.self) {
-			try b.verifying(
-				bob.provider, proposal: publicForged.message,
+			try receiver.verifying(
+				bob.provider, proposal: try publicForged.message.asPublic,
 				carrier: publicForged.carrier)
 		}
 		var sender = a
@@ -194,8 +211,8 @@ import Testing
 		).encode(paddingLength: 0)
 		let message = try Fixture.seal(&sender, alice, body, .proposal)
 		#expect(throws: MLS.CryptoError.self) {
-			try b.verifying(
-				bob.provider, proposal: .privateMessage(message), carrier: .init())
+			try receiver.verify(
+				bob.provider, decryptingProposal: message, carrier: .init())
 		}
 	}
 
@@ -203,20 +220,26 @@ import Testing
 		"verifying a commit or application message throws notAProposal")
 	func verifyingRejectsNonProposal() throws {
 		let (alice, bob, a, b) = try Fixture.pair()
-		for framing in [Slim.Envelope.clear, .encrypted] {
-			let commit = try Fixture.commit(a, alice, framing: framing)
-			#expect(throws: MLS.GroupError.notAProposal) {
-				try b.verifying(
-					bob.provider, proposal: commit.message,
-					carrier: commit.carrier)
-			}
+		var receiver = b
+		let publicCommit = try Fixture.commit(a, alice)
+		#expect(throws: MLS.GroupError.notAProposal) {
+			try receiver.verifying(
+				bob.provider, proposal: try publicCommit.message.asPublic,
+				carrier: publicCommit.carrier)
+		}
+		let privateCommit = try Fixture.commit(a, alice, framing: .encrypted)
+		#expect(throws: MLS.GroupError.notAProposal) {
+			try receiver.verify(
+				bob.provider,
+				decryptingProposal: try privateCommit.message.asPrivate,
+				carrier: privateCommit.carrier)
 		}
 		var sender = a
 		let application = try sender.protect(
 			alice.provider, applicationData: Data("x".utf8), sign: alice.sign)
 		#expect(throws: MLS.GroupError.notAProposal) {
-			try b.verifying(
-				bob.provider, proposal: .privateMessage(application),
+			try receiver.verify(
+				bob.provider, decryptingProposal: application,
 				carrier: .init())
 		}
 	}
@@ -231,9 +254,10 @@ import Testing
 			alice.provider, .add(carol.keyPackage), carrier: carol.carrier,
 			sign: alice.sign, framing: .encrypted
 		).output
-		let transition = try b.verifying(
-			bob.provider, proposal: sent.message, carrier: Slim.LargeObjectCarrier())
-		guard case .unresolved(let held) = transition.output else {
+		var live = b
+		let verification = try live.verify(
+			bob.provider, decryptingProposal: try sent.message.asPrivate)
+		guard case .unresolved(let held) = verification else {
 			throw Fixture.Failure("not unresolved")
 		}
 		let leaf = carol.keyPackage.leafNode
@@ -244,12 +268,11 @@ import Testing
 				Slim.ReferenceID(leaf.signatureRef),
 			])
 		#expect(throws: MLS.GroupError.generationAlreadyConsumed(generation: 0)) {
-			try transition.group.verifying(
-				bob.provider, proposal: sent.message,
-				carrier: Slim.LargeObjectCarrier())
+			try live.verify(
+				bob.provider, decryptingProposal: try sent.message.asPrivate)
 		}
 		let retried = try verified(
-			transition.group.verifying(bob.provider, held: held, carrier: sent.carrier))
+			live.verifying(bob.provider, held: held, carrier: sent.carrier))
 		#expect(retried.ref == sent.verified.ref)
 
 		let commit = try Fixture.commit(a, alice, framing: .encrypted)
@@ -453,10 +476,9 @@ import Testing
 			provider, encryptionKey: try provider.hpkeGenerateKeyPair(), sign: sign,
 			framing: .clear, newIdentity: identity)
 		let sent = transition.output
-		let seen = try verified(
-			adding.after.verifying(
-				alice.provider, proposal: sent.message, carrier: sent.carrier
-			).output)
+		let seen = try adding.after.verifying(
+			alice.provider, proposal: try sent.message.asPublic,
+			carrier: sent.carrier)
 		let commit = try Fixture.commit(
 			adding.after, alice, proposals: [.reference(seen.ref)],
 			verifiedProposals: [seen])
@@ -491,11 +513,9 @@ import Testing
 		let second = try first.group.proposingUpdate(
 			provider, encryptionKey: try provider.hpkeGenerateKeyPair(), sign: bob.sign,
 			framing: .clear)
-		let seen = try verified(
-			a.verifying(
-				alice.provider, proposal: first.output.message,
-				carrier: first.output.carrier
-			).output)
+		let seen = try a.verifying(
+			alice.provider, proposal: try first.output.message.asPublic,
+			carrier: first.output.carrier)
 		let commit = try Fixture.commit(
 			a, alice, proposals: [.reference(seen.ref)], verifiedProposals: [seen])
 		let bobAt2 = try Fixture.receive(
@@ -552,9 +572,10 @@ import Testing
 		).encode(paddingLength: 0)
 		let message = try Fixture.seal(&sender, alice, body, .proposal)
 		let hashSize = alice.provider.hashSize
-		let transition = try b.verifying(
-			bob.provider, proposal: .privateMessage(message), carrier: .init())
-		guard case .rejected(let rejection) = transition.output else {
+		var receiver = b
+		let verification = try receiver.verify(
+			bob.provider, decryptingProposal: message, carrier: .init())
+		guard case .rejected(let rejection) = verification else {
 			throw Fixture.Failure("an invalid private proposal was not rejected")
 		}
 		#expect(
@@ -563,8 +584,8 @@ import Testing
 		#expect(rejection.sender == a.myLeafIndex)
 		#expect(rejection.epoch == 1)
 		#expect(throws: MLS.GroupError.generationAlreadyConsumed(generation: 0)) {
-			try transition.group.verifying(
-				bob.provider, proposal: .privateMessage(message), carrier: .init())
+			try receiver.verify(
+				bob.provider, decryptingProposal: message, carrier: .init())
 		}
 	}
 

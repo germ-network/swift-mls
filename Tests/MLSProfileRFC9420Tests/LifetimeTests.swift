@@ -219,10 +219,12 @@ struct LifetimeTests {
 		guard case .privateMessage(let message) = setup.message else {
 			throw Failure.framing
 		}
-		let transition = try setup.bob.validating(
-			Self.provider, commit: message, proposals: .init(), psk: { _ in nil },
+		var bob = setup.bob
+		let validation = try bob.validate(
+			Self.provider, decryptingCommit: message, proposals: .init(),
+			psk: { _ in nil },
 			lifetimeCheck: .at(unixSeconds: 201))
-		guard case .rejected(let rejection) = transition.takeOutput() else {
+		guard case .rejected(let rejection) = validation else {
 			Issue.record("expected .rejected")
 			return
 		}

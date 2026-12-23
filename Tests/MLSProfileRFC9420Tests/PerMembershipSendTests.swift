@@ -153,9 +153,10 @@ struct PerMembershipSendTests {
 			Issue.record("expected a privateMessage-framed proposal")
 			return
 		}
-		let opened = try f.aliceView.verifying(provider, proposal: framed)
+		var aliceView = f.aliceView
+		let opened = try aliceView.verify(provider, decryptingProposal: framed)
 		var store = MLS.RFC9420.ProposalStore()
-		#expect(try store.insert(opened.output, provider) == proposed.ref)
+		#expect(try store.insert(opened, provider) == proposed.ref)
 	}
 
 	@Test("an N > 1 composite round-trips its per-membership send state through a snapshot")

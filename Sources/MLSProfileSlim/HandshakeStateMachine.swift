@@ -48,27 +48,27 @@ extension MLS.Slim {
 		}
 	}
 
-	/// The outcome of receiving an authentic commit.
+	/// The outcome of receiving an authentic private commit.
 	public enum CommitValidation: ~Copyable, Sendable {
 		/// Authentic and valid: inspect `effects`, then `apply(onto:)`.
 		case pending(PendingCommit)
-		/// Authentic but invalid. Nothing to apply; for a private commit the
-		/// spent generation stays spent in the transition's `group`.
+		/// Authentic but invalid. Nothing to apply; the spent generation stays
+		/// spent in the group.
 		case rejected(CommitRejection)
-		/// A private commit that decrypted and verified but references objects
-		/// this member cannot resolve yet. Its message key is spent, as RFC 9420
-		/// §9.2 requires once a message decrypts; retry with the held message
-		/// and a carrier holding `missing`.
+		/// Decrypted and verified, but the commit references objects this member
+		/// cannot resolve yet. Its message key is spent, as RFC 9420 §9.2
+		/// requires once a message decrypts; retry with the held message and a
+		/// carrier holding `missing`.
 		case unresolved(UnresolvedMessage)
 	}
 
-	/// The outcome of receiving an authentic proposal.
+	/// The outcome of receiving an authentic private proposal.
 	public enum ProposalVerification: Sendable {
 		case verified(VerifiedProposal)
-		/// A private proposal that opened but failed verification. Nothing to
-		/// hold; the spent generation stays spent in the transition's `group`.
+		/// Opened but failed verification. Nothing to hold; the spent generation
+		/// stays spent in the group.
 		case rejected(CommitRejection)
-		/// As ``CommitValidation/unresolved(_:)``, for a private proposal.
+		/// As ``CommitValidation/unresolved(_:)``, for a proposal.
 		case unresolved(UnresolvedMessage)
 	}
 

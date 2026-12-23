@@ -460,11 +460,10 @@ struct SlimVectorTests {
 		#expect(try group.context.mlsEncoded() == record.groupContext.bytes)
 
 		for epoch in record.epochs {
-			let transition = try group.validating(
-				provider, commit: try Slim.Message(mlsEncoded: epoch.commit.bytes),
-				carrier: try carrier(epoch.carrier), lifetimeCheck: .unchecked)
-			let live = transition.group
-			group = try Fixture.outcome(transition.takeOutput(), live).applied
+			group = try Fixture.receive(
+				group, provider, try Slim.Message(mlsEncoded: epoch.commit.bytes),
+				carrier: try carrier(epoch.carrier)
+			).applied
 			#expect(try group.context.mlsEncoded() == epoch.groupContext.bytes)
 			for application in epoch.applicationMessages {
 				guard

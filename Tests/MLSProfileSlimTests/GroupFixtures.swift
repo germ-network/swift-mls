@@ -151,7 +151,7 @@ extension Fixture {
 		.proposal(.add(joiner.keyPackage))
 	}
 
-	/// What receiving a commit produced, with the transition's group.
+	/// What receiving a commit produced, with the group after receiving it.
 	struct Received {
 		let group: MLS.Slim.Group
 		let result: Result
@@ -188,7 +188,8 @@ extension Fixture {
 		init(_ reason: String) { self.reason = reason }
 	}
 
-	/// `member` receiving `message` in `group`, applying it when valid.
+	/// `member` receiving `message` in `group`, applying it when valid. An
+	/// invalid public commit throws.
 	static func receive(
 		_ group: MLS.Slim.Group, _ member: Member, _ message: MLS.Slim.Message,
 		carrier: MLS.Slim.LargeObjectCarrier,
@@ -196,12 +197,33 @@ extension Fixture {
 		psk: (MLS.PreSharedKeyIdentifier) throws -> SecretBytes? = { _ in nil },
 		lifetimeCheck: MLS.LifetimeCheck = .unchecked
 	) throws -> Received {
-		let transition = try group.validating(
-			member.provider, commit: message, carrier: carrier,
+		try receive(
+			group, member.provider, message, carrier: carrier,
 			verifiedProposals: verifiedProposals, psk: psk, lifetimeCheck: lifetimeCheck
 		)
-		let live = transition.group
-		return try outcome(transition.takeOutput(), live)
+	}
+
+	static func receive(
+		_ group: MLS.Slim.Group, _ provider: any MLS.CipherSuiteProvider,
+		_ message: MLS.Slim.Message, carrier: MLS.Slim.LargeObjectCarrier,
+		verifiedProposals: [MLS.Slim.VerifiedProposal] = [],
+		psk: (MLS.PreSharedKeyIdentifier) throws -> SecretBytes? = { _ in nil },
+		lifetimeCheck: MLS.LifetimeCheck = .unchecked
+	) throws -> Received {
+		if case .publicMessage(let message) = message {
+			let applied = try group.validating(
+				provider, commit: message, carrier: carrier,
+				verifiedProposals: verifiedProposals, psk: psk,
+				lifetimeCheck: lifetimeCheck
+			).apply(onto: group)
+			return Received(group: applied.group, result: .applied(applied.output))
+		}
+		var live = group
+		let validation = try live.validate(
+			provider, decryptingCommit: try message.asPrivate, carrier: carrier,
+			verifiedProposals: verifiedProposals, psk: psk, lifetimeCheck: lifetimeCheck
+		)
+		return try outcome(validation, live)
 	}
 
 	static func outcome(
@@ -242,5 +264,25 @@ extension Fixture {
 			alice, bob, sent.after,
 			try join(bob, sent, at: 1, postCommitCheck: postCommitCheck)
 		)
+	}
+}
+
+extension MLS.Slim.Message {
+	var asPublic: MLS.Slim.PublicMessage {
+		get throws {
+			guard case .publicMessage(let message) = self else {
+				throw Fixture.Failure("not a PublicMessage")
+			}
+			return message
+		}
+	}
+
+	var asPrivate: MLS.PrivateMessage {
+		get throws {
+			guard case .privateMessage(let message) = self else {
+				throw Fixture.Failure("not a PrivateMessage")
+			}
+			return message
+		}
 	}
 }

@@ -89,7 +89,7 @@ extension MLS.RFC9420.Group {
 		// A rotation self-signs the new leaf with the NEW key — receivers verify
 		// it against the leaf's own embedded `signatureKey` (§7.3) — while the
 		// enclosing proposal stays framed under the CALLER's CURRENT key below,
-		// which is what `verifying(proposal:)` checks against the pre-commit
+		// which is what a receiver checks against the pre-commit
 		// sender leaf.
 		updateLeaf.signature = try MLS.sign(
 			sign, role: .leafNode, label: "LeafNodeTBS",
@@ -98,7 +98,7 @@ extension MLS.RFC9420.Group {
 					groupID: context.groupID, leafIndex: leaf)))
 		// S2: self-verify, the same guard `committing`'s path leaf gets --
 		// without it, a closure that mis-routes `.leafNode` to the wrong key
-		// passes `verifying(proposal:)` (which checks the ENCLOSING proposal
+		// passes a receiver's proposal verification (which checks the ENCLOSING proposal
 		// against the pre-commit sender leaf, a different key when rotating)
 		// and only detonates in every peer's `applyProposals` at commit time.
 		try updateLeaf.verifySignature(
@@ -138,8 +138,8 @@ extension MLS.RFC9420.Group {
 		}
 
 		// SC-1: self-verify the enclosing proposal's envelope signature against
-		// the PROPOSER'S CURRENT leaf key -- the key `verifying(proposal:)`
-		// checks it against on the receive side (never the `newIdentity` leaf a
+		// the PROPOSER'S CURRENT leaf key -- the key a
+		// receiver checks it against (never the `newIdentity` leaf a
 		// rotation embeds: that key is what the leaf's OWN `.leafNode` signature
 		// routes to, not the enclosing `.framedContent`). Catches a closure that
 		// mis-routes `.framedContent` before ever sending a proposal every peer

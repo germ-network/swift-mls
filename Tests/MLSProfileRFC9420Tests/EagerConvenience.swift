@@ -154,21 +154,18 @@ extension MLS.RFC9420.Group {
 	}
 
 	/// Eager private-framed receive. Unlike the public overload, a throw here may
-	/// still have advanced `self`'s own message-secret ratchet: `validating`
-	/// consumes the sender's generation on a successful AEAD open (§9.2), and that
-	/// consumption is unrelated to whether the commit goes on to validate. The
-	/// `Transition.group` carries that consumption, so it is adopted before the
-	/// `.pending` / `.rejected` split.
+	/// still have advanced `self`'s own message-secret ratchet: `validate`
+	/// consumes the sender's generation on a successful AEAD open (§9.2), whether
+	/// or not the commit goes on to validate.
 	mutating func process(
 		_ provider: any MLS.CipherSuiteProvider,
 		privateCommit message: MLS.RFC9420.PrivateMessage,
 		proposals: MLS.RFC9420.ProposalStore,
 		psk: (MLS.RFC9420.PreSharedKeyIdentifier) throws -> SecretBytes?
 	) throws {
-		let transition = try validating(
-			provider, commit: message, proposals: proposals, psk: psk)
-		self = transition.group
-		switch transition.takeOutput() {
+		let validation = try validate(
+			provider, decryptingCommit: message, proposals: proposals, psk: psk)
+		switch consume validation {
 		case .pending(let pending):
 			try adopt(pending)
 		case .rejected(let rejection):

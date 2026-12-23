@@ -122,12 +122,9 @@ import Testing
 		let transition = try b.proposingUpdate(
 			bob.provider, encryptionKey: keys, sign: bob.sign, framing: .clear)
 		let proposed = transition.output
-		guard
-			case .verified(let seen) = try a.verifying(
-				alice.provider, proposal: proposed.message,
-				carrier: proposed.carrier
-			).output
-		else { throw Fixture.Failure("proposal not verified") }
+		let seen = try a.verifying(
+			alice.provider, proposal: try proposed.message.asPublic,
+			carrier: proposed.carrier)
 		let commit = try Fixture.commit(
 			a, alice, proposals: [.reference(seen.ref)], verifiedProposals: [seen])
 		return Updating(
@@ -483,9 +480,7 @@ import Testing
 			from: try b.archive(), bob.provider, leafAuthentication: rejecting,
 			classifier: .opaque, postCommitCheck: nil)
 		let sent = try Fixture.commit(a, alice)
-		guard case .rejected(let error) = try Fixture.receive(restored, bob, sent).result
-		else { throw Fixture.Failure("commit accepted") }
-		#expect(error is Marker)
+		#expect(throws: Marker.self) { try Fixture.receive(restored, bob, sent) }
 	}
 
 	// MARK: Rejection

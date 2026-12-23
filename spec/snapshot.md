@@ -473,8 +473,10 @@ without its outputs drops messages (their chain keys are consumed and gone);
 persisting outputs without the new state retains consumed keys, which is
 both a replay window and a forward-secrecy failure.
 
-A **Transition** arises only where state actually advances. Three operation
-shapes, three obligations:
+A **Transition** is a new state together with the outputs produced in reaching
+it. It arises only where state actually advances. An implementation either
+returns both, or changes the group in place and returns only the outputs; the
+obligations below are the same. Three operation shapes, three obligations:
 
 - **Application-message decryption** advances the ratchet and yields a
   Transition.
@@ -490,7 +492,7 @@ shapes, three obligations:
 - **Decryption without persisting** — by a process that displays messages but
   does not own the persisted state, such as a notification extension — yields
   the same Transition. That process holds a fork of the stored group. While it
-  runs, it MUST continue from the group each Transition returns, so that it
+  runs, it MUST continue from the resulting group of each Transition, so that it
   never reuses a key it has consumed, and it MUST NOT write the fork over the
   stored Snapshot. It MUST decrypt application messages only. The stored group
   has not consumed those keys, so its owner still processes the same messages;
@@ -498,15 +500,17 @@ shapes, three obligations:
 
 Therefore:
 
-1. Every state-advancing operation yields a Transition — its outputs paired
-   with the Snapshot of the resulting state.
+1. Every state-advancing operation yields a Transition: its outputs belong
+   with the Snapshot of the resulting state, whether that state is returned or
+   the group is changed in place.
 2. For inbound processing: the application MUST persist the transition's
    outputs and snapshot in **one atomic write**, and MUST NOT act on the
    outputs before that write commits. Processing a batch of N messages and
    atomically persisting N outputs with only the final snapshot satisfies
    this — intermediate snapshots need never be encoded. This rule binds the
    process that owns the persisted state; one that never persists may act on
-   the outputs without a write.
+   the outputs without a write. A commit awaiting `apply` is the exception,
+   described at the end of this section.
 3. **A commit's epoch advance is applied only once it is canonical.** RFC
    9420 gives the Delivery Service the role of determining which commit
    begins the next epoch; a member MUST NOT apply a commit's epoch advance —
@@ -547,13 +551,26 @@ Therefore:
    exactly as a rollback would (§7), without any storage-level rollback having
    occurred.
 
-An implementation may offer **in-place** send and receive conveniences that
-apply their ratchet consumption to the live group directly, without a deferred
-pending — a mutating `protect` on the send side, a mutating `unprotect` for the
-application-message receive path. Each is a consumption point: it carries rule 4
-(send) or rule 2 (receive) in full — persist before transmitting or before
-acting on the plaintext — and a security review treats both as such, exactly as
-it treats the two-step forms.
+An implementation may apply ratchet consumption to the live group **in place**:
+a mutating `protect` on the send side, a mutating `unprotect` for application
+messages, and a mutating `validate` or `verify` for a privately-framed commit or
+proposal. In this library, in place is the only form for private handshakes.
+Each is a consumption point: it carries rule 4 (send) or rule 2 (receive), and a
+security review treats it as such, exactly as it treats the forms that return
+the new state.
+
+**A commit awaiting `apply` can't be persisted yet.** Validating a
+privately-framed commit spends its key immediately, but the pending commit, or a
+message held for missing objects, exists only in memory. Once a stored Snapshot
+records the key as spent, the message can't be opened again. So for now:
+
+- The application SHOULD persist the group only once it has finished with the
+  message: after applying the commit, or after deciding not to. Inspecting the
+  commit's effects to decide is not acting on them (rule 2). After a restart
+  before that point, the stored Snapshot can still open the message.
+- Persisting for another reason in the meantime, such as before sending a
+  message (rule 4), also records the key as spent. A restart after that loses
+  the waiting commit.
 
 ## 7. Security considerations
 
