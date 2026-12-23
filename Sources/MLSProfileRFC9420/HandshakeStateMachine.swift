@@ -10,29 +10,27 @@ import MLSTreeMath
 import MLSVocabulary
 import SecretBytes
 
-// D17 — the handshake state machine expressed in types. The
+// The handshake state machine expressed in types. The
 // `Transition`/`PendingCommit` foundation (the interleaved-consumption fix); the
 // public two-step entry point for a public-framed commit is `validating(commit:)`
 // (see `CommitProcessing.swift`), and for a join `Group.joining` → `PendingJoin`
-// (see `Group.swift`). Private framing, the send side, the per-membership key
-// install, eviction, the §5.3.1 credential effects, and the join-side seam were
-// added across the D17/D18 slices.
+// (see `Group.swift`).
 
 extension MLS.RFC9420 {
-	/// D12b made structural, with a **lazy** snapshot (D17 §2/H2): a state
-	/// advance hands back the live `group` to adopt and the `output` to act on,
-	/// and `snapshot()` computes the persisted form on demand — so a receive
-	/// path that produces many transitions does not pay the snapshot encoding
-	/// for each. The three are obtainable only together, which is what keeps
-	/// outputs from separating from the state that must be persisted with them.
+	/// The result of advancing the group: the live `group` to adopt and the
+	/// `output` to act on. `snapshot()` computes the persisted form on demand,
+	/// so a receive path that produces many transitions does not pay the
+	/// snapshot encoding for each. The three are obtainable only together,
+	/// which keeps outputs from separating from the state that must be
+	/// persisted with them.
 	///
-	/// `~Copyable` when `Output` is (a `PendingCommit` output makes the whole
+	/// `~Copyable` when `Output` is (a `SentCommit` output makes the whole
 	/// transition linear); an ordinary value when `Output` is copyable.
 	///
 	/// Read `group` first (it is `Copyable`); `takeOutput()` then consumes the
 	/// transition to hand back the `output` — a transition is consumed exactly
 	/// once. That accessor, not `@frozen`, is how a `~Copyable` `output` (e.g. a
-	/// `PendingCommit`) crosses a module boundary: a non-frozen public type's
+	/// `SentCommit`) crosses a module boundary: a non-frozen public type's
 	/// stored property cannot be partially consumed by another module, and this
 	/// type deliberately makes no `@frozen` layout promise.
 	public struct Transition<Output: ~Copyable & Sendable>: ~Copyable, Sendable {
@@ -54,7 +52,7 @@ extension MLS.RFC9420 {
 
 		/// Consume the transition, handing back its output
 		///
-		/// This is the supported way to move a `~Copyable` `Output` (e.g. `PendingCommit` / `CommitValidation`)
+		/// This is the supported way to move a `~Copyable` `Output` (e.g. `SentCommit`)
 		/// out of the transition.
 		/// For a `Copyable` `Output`, reading `.output` directly is equivalent.
 		public consuming func takeOutput() -> Output {

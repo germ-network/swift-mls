@@ -58,9 +58,9 @@ extension MLS.RFC9420.VerifiedProposal {
 }
 
 extension MLS.RFC9420.Group {
-	/// Decodes `archive`, checks it names this group and epoch and a member
-	/// sender, and re-verifies the framing signature under that sender's
-	/// current leaf key and this group's current context.
+	/// Decodes `archive`
+	/// * checks that it names this group and epoch and a member sender
+	/// * re-verifies the framing signature under that sender's current leaf key and this group's current context.
 	func loadedHandshake(
 		_ provider: any MLS.CipherSuiteProvider, _ archive: SecretArchive,
 		allowingLocalSender: Bool
