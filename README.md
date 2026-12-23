@@ -1,16 +1,14 @@
 # swift-mls
 
-A construction kit for [MLS](https://datatracker.ietf.org/doc/rfc9420/)-family
-protocols in Swift, built on [swift-crypto](https://github.com/apple/swift-crypto).
+A construction kit for [MLS](https://datatracker.ietf.org/doc/rfc9420/)-family protocols in Swift, built on [swift-crypto](https://github.com/apple/swift-crypto).
 
-MLS is specified as one protocol, but it is really several mechanisms that
-happen to be described together: a ratchet tree, an epoch key schedule, and a
-wire format. This repository separates them, so that a protocol which changes
-one of them can reuse the other two.
+MLS is specified as one protocol, but contains a complex composition of
+multiple components - principally, a ratchet tree, an epoch key schedule,
+and a family of wire formats. This repository provides building blocks of
+each component, to simplify implementing the many extensions to MLS.
 
-RFC 9420 is implemented here as a **profile** — the conformance reference and
-the interop target — rather than as a core with extension points. Other
-profiles sit beside it, not beneath it.
+RFC 9420 is implemented here as one **profile** built on these components,
+instead of a base with layered-on modifications.
 
 ## Motivation
 
@@ -24,8 +22,9 @@ There are two additional goals that come out of our experience with shipping
 MLS.
 
 **Reusable Components**
-The [MLS WG](https://datatracker.ietf.org/wg/mls/about/) continues to
-spawn new drafts and extensions as adoption continues and features grow.
+
+The [MLS WG](https://datatracker.ietf.org/wg/mls/about/) continues to produce new drafts and extensions
+as adoption continues and features grow.
 We've found it cumbersome to implement behaviors that diverge from RFC
 9420 either inline, or as a permanently maintained fork.
 
@@ -37,66 +36,73 @@ building blocks from which adopters can construct particular varieties of
 OAuth clients. Similarly, we want to extract the modular building blocks of
 MLS, so that we can more easily, expressively, and clearly define draft
 behavior (or combinatorics of draft behavior[^combinatorics]) without
-impacting the core RFC 9420 implementation. That core spec is one core
-profile, which this repo builds out of those components.
+impacting the core RFC 9420 implementation.
 
-**State Machine Persistence**
-We've found it helpful to model MLS as a state machine, so that the outcome of
-processing a message — both the decrypted message and the mutation of the
-epoch state(s) — is returned to the application to save atomically.
+**Functional Interface**
+
+We've preferred handling persistence outside of the MLS state machine.
+Rather than injecting persistence into the session and client objects,
+we opt to express the API so that the caller can handle side effects
+like mutation of the MLS state machine.
+
+This allows the caller to atomically persist state changes inside and
+outside the MLS state machine, e.g. as one operation:
+
+* consumption of the ciphertext
+* consumption of the decryption key in the secret tree
+* persistence of the decrypted message and its effects
+
+## Component Modules
+
+| Components | Scope | Specification | Depends on |
+|---|---|---|---|
+| `MLSExtensions` | Exporter tree, component IDs, application PSKs | draft-ietf-mls-extensions | `MLSSecretTree`, `MLSTreeMath`, `MLSCrypto`, `MLSCodec` |
+| `MLSTreeKEM` | Ratchet tree, update paths, tree and parent hashes | RFC 9420 §7 | `MLSTreeMath`, `MLSCrypto`, `MLSCodec` |
+| `MLSKeySchedule` | Epoch secrets, PSK mixing, message key ratchets | RFC 9420 §8–9 | `MLSTreeMath`, `MLSCrypto`, `MLSCodec` |
+| `MLSSecretTree` | Secret tree that deletes secrets as they're used | RFC 9420 §9 | `MLSTreeMath`, `MLSCrypto`, `MLSCodec` |
+| `MLSFraming` | Message framing, transcript hashes, membership and confirmation tags | RFC 9420 §6, §8.2 | `MLSTreeMath`, `MLSCrypto`, `MLSCodec` |
+| `MLSTreeMath` | Array-based tree indexing | RFC 9420 Appendix C | `MLSCodec` |
+| `MLSCrypto` | Cipher suites, HPKE, labeled operations | RFC 9420 §5 | `MLSCodec` |
+| `MLSCodec` | TLS-style encoding and decoding | RFC 9420 §2.1 | — |
 
 ## Status
 
-The component libraries — `MLSCodec`, `MLSCrypto`, `MLSTreeMath`,
-`MLSKeySchedule`, `MLSFraming`, `MLSTreeKEM` — and the `MLSProfileRFC9420`
-and `MLSProfileSlim` profiles built on them are implemented.
+| Module | Scope | Specification | Status |
+|---|---|---|---|
+| `MLSProfileRFC9420` | `MLS.RFC9420`, the base MLS protocol | RFC 9420 | **conformant** for the core group lifecycle |
+| `MLSProfileSlim` | `MLS.Slim`, MLS with large objects replaced by references | draft-robert-mls-slim-01 | **tracking**, one declared deviation — no wire or state stability across draft revisions; see [`spec/README.md`](spec/README.md) |
+| `MLSCombiner` | Pairs a classical and a post-quantum RFC 9420 group | draft-ietf-mls-combiner-02 | **deprecated**, not recommended for new use |
 
-| profile | status |
-|---|---|
-| `MLS.RFC9420` | **conformant** — core group lifecycle |
-| `MLS.Slim` | **tracking** draft-robert-mls-slim-01, one declared deviation — no wire or state stability across draft revisions; see [`spec/README.md`](spec/README.md) |
+`MLS.RFC9420` implements the core group lifecycle, but does not yet implement
+ReInit, Subgroup Branching, External Joins and Commits, or External Senders.
 
 `MLS.RFC9420` is verified against the official RFC 9420 test vectors and runs
 against mls-rs under the mlswg interop harness, agreeing in both directions on
-every feature both stacks implement. The qualifier is load-bearing: ReInit,
-branching, external join/commit, and external senders are deferred and refused
-explicitly, and persistence is not yet in the claim. See
-[`spec/conformance.md`](spec/conformance.md) for the per-vector accounting.
+every feature both stacks implement.
+See [`spec/conformance.md`](spec/conformance.md) for the per-vector accounting.
 
-Profiles that are not RFC 9420 will each carry their own maturity note. A
-profile that changes what a signature covers is **experimental until its
-security argument has been reviewed by someone who did not write it**, and will
-say so in its own words, in `spec/`.
-
-## The specification is the contract
-
-Where [`spec/`](spec/) and the code disagree, the specification is right and the
-code has a bug. Report it as one.
+As of December 2026, we favor pure PQ cipher suites, so `MLSCombiner` is no longer
+recommended for new adoption.
 
 ## Out of scope
 
-**This library implements no Authentication Service.** RFC 9420 §5.3.1 defines
-the AS as whichever part of the system validates credentials — that a credential
-legitimately presents its identifiers, that those identifiers are bound to the
-LeafNode's signature key, and that they match the application's reference
-identifiers. Here that part is the application. Credentials are opaque to this
-library: it holds no identity policy, interprets no identifiers, and never calls
-into the application.
+This library does not incorporate the Authentication Service's judgement
+within its own operations. The MLS architecture document describes
+the AS as an abstract layer. Rather than injecting it into our objects,
+we defer to the caller to interface with that layer.
 
-Because the application is the AS, the library *surfaces* every §5.3.1-relevant
-event rather than judging it. The two-step handshake API (issue #32) is that
-interface: validating a commit returns a pending value whose effects report each
-credential replacement — old and new credential together — alongside every add,
-update, and removal, before anything is applied; joining from a Welcome returns
-the roster it is about to trust, for the same adjudication. The application
-inspects the report, applies its identity policy, and only then adopts the
-pending — or declines it.
+For example, processing a commit is a two-step operation. This package
+exposes an API that validates MLS rules and returns a pending value that
+reports on the proposed effects of the commit.
+The application should then validate
+those effects with its AS, before applying those effects in a second step.
 
-Inspecting a pending changes nothing: the state-advancing Transition an
-application persists atomically arises only when it adopts the pending, never at
-validation. That persistence contract is normative in
-[`spec/snapshot.md`](spec/snapshot.md) §6 — the two-step API is what lets the
-spec state it structurally, and it is where future profiles and callers honor it.
+The first step has a small side-effect, in that a commit transmitted in
+a PrivateMessage will correctly consume a key from the sender's handshake ratchet
+on decryption.
+
+However, the significant epochal change is deferred until the caller can validate
+the effects against the AS.
 
 ## Licence
 
