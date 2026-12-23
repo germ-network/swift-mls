@@ -406,8 +406,9 @@ struct SelfInteropTests {
 		// Bob proposes an Update to himself. `proposeUpdate` stashes the
 		// new leaf secret in `groupB.pendingUpdates` -- no hand patch is
 		// needed before `process` below, unlike before this API existed.
-		let (proposalMessage, ref) = try groupB.proposeUpdate(
+		let proposed = try groupB.proposeUpdate(
 			provider, signingKey: bob.signingKey)
+		let (proposalMessage, ref) = (proposed.message, proposed.ref)
 		guard case .privateMessage(let framedProposal) = proposalMessage else {
 			Issue.record("expected a privateMessage-framed proposal")
 			return
@@ -428,7 +429,12 @@ struct SelfInteropTests {
 			provider, proposals: [.reference(ref)], proposalStore: store,
 			signingKey: alice.signingKey, randomness: .generate(provider))
 		groupA = commit.group
-		try Self.processPrivate(&groupB, provider, commit.commit, proposals: store)
+
+		// Bob resolves the reference from what proposing returned to him; he
+		// can't decrypt his own private message.
+		var bobStore = MLS.RFC9420.ProposalStore()
+		#expect(try bobStore.insert(proposed.verified, provider) == ref)
+		try Self.processPrivate(&groupB, provider, commit.commit, proposals: bobStore)
 		Self.assertConverged(groupA, groupB)
 
 		// Both sides keep working: Bob commits the next epoch.
@@ -497,9 +503,11 @@ struct SelfInteropTests {
 			credentials: bob.joinCredentials, psk: { _ in nil })
 
 		// Bob proposes A, then B, in the same epoch. B must not evict A.
-		let (msgA, refA) = try groupB.proposeUpdate(
+		let proposed = try groupB.proposeUpdate(
 			provider, signingKey: bob.signingKey)
-		_ = try groupB.proposeUpdate(provider, signingKey: bob.signingKey)
+		let (msgA, refA) = (proposed.message, proposed.ref)
+		let proposedB = try groupB.proposeUpdate(
+			provider, signingKey: bob.signingKey)
 		#expect(groupB.pendingUpdates?.updates.count == 2)
 		guard case .privateMessage(let framedA) = msgA else {
 			Issue.record("expected a privateMessage-framed proposal")
@@ -517,7 +525,10 @@ struct SelfInteropTests {
 			provider, proposals: [.reference(refA)], proposalStore: store,
 			signingKey: alice.signingKey, randomness: .generate(provider))
 		groupA = commit.group
-		try Self.processPrivate(&groupB, provider, commit.commit, proposals: store)
+		var bobStore = MLS.RFC9420.ProposalStore()
+		#expect(try bobStore.insert(proposed.verified, provider) == refA)
+		#expect(try bobStore.insert(proposedB.verified, provider) == proposedB.ref)
+		try Self.processPrivate(&groupB, provider, commit.commit, proposals: bobStore)
 		Self.assertConverged(groupA, groupB)
 
 		// Eviction: advancing the epoch cleared the whole retained set.

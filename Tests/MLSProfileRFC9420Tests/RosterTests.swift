@@ -51,8 +51,9 @@ struct RosterTests {
 		try assertRosterParity(bob)
 
 		// 3. Update (Bob proposes Update, Alice commits with Add Charlie + path)
-		let (proposalMessage, bobRef) = try bob.proposeUpdate(
+		let proposed = try bob.proposeUpdate(
 			suite, signingKey: bobMember.signingKey)
+		let (proposalMessage, bobRef) = (proposed.message, proposed.ref)
 		guard case .privateMessage(let framedProposal) = proposalMessage else {
 			Issue.record("expected privateMessage")
 			return
@@ -61,6 +62,8 @@ struct RosterTests {
 		alice = opened.group
 		var store = MLS.RFC9420.ProposalStore()
 		_ = try store.insert(opened.output, suite)
+		var bobStore = MLS.RFC9420.ProposalStore()
+		_ = try bobStore.insert(proposed.verified, suite)
 
 		let charlieMember = try SelfInteropTests.member("charlie")
 		let commitUpdateAndAdd = try alice.commit(
@@ -72,7 +75,7 @@ struct RosterTests {
 		try assertRosterParity(alice)
 
 		try SelfInteropTests.processPrivate(
-			&bob, suite, commitUpdateAndAdd.commit, proposals: store)
+			&bob, suite, commitUpdateAndAdd.commit, proposals: bobStore)
 		try assertRosterParity(bob)
 
 		// 4. Remove Charlie + Path

@@ -139,8 +139,9 @@ struct SignerSeamTests {
 		// The same check for `proposeUpdate`'s leaf, on a separate group.
 		let updateSigner = CapturingSigner(provider: provider, key: alice.signingKey)
 		var updateGroup = try SelfInteropTests.createGroup(alice)
-		let (updateMessage, _) = try updateGroup.proposeUpdate(
-			provider, sign: updateSigner.sign, framing: .publicMessage)
+		let updateMessage = try updateGroup.proposeUpdate(
+			provider, sign: updateSigner.sign, framing: .publicMessage
+		).message
 		guard case .publicMessage(let updatePub) = updateMessage else {
 			Issue.record("expected a public proposal")
 			return

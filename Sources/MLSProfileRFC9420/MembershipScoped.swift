@@ -108,7 +108,7 @@ extension MLS.RFC9420.Group {
 		framing: HandshakeFraming = .privateMessage,
 		newIdentity: MLS.RFC9420.NewSigningIdentity? = nil,
 		authenticatedData: Data = Data()
-	) throws -> (message: MLS.RFC9420.Message, ref: MLS.HashReference) {
+	) throws -> MLS.RFC9420.SentProposal {
 		try proposeUpdate(
 			membershipIndex: try membershipIndex(of: leaf), provider,
 			sign: sign, framing: framing, newIdentity: newIdentity,
@@ -124,7 +124,7 @@ extension MLS.RFC9420.Group {
 		framing: HandshakeFraming = .privateMessage,
 		newIdentity: MLS.RFC9420.NewSigningIdentity? = nil,
 		authenticatedData: Data = Data()
-	) throws -> (message: MLS.RFC9420.Message, ref: MLS.HashReference) {
+	) throws -> MLS.RFC9420.SentProposal {
 		try proposingUpdate(
 			as: leaf, provider, sign: MLS.RFC9420.signingClosure(provider, signingKey),
 			framing: framing, newIdentity: newIdentity,

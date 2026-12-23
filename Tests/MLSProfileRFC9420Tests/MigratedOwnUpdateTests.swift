@@ -69,8 +69,9 @@ struct MigratedOwnUpdateTests {
 		// Alice proposes her own Update (U1/R1) — publicMessage framing so the
 		// test can read the leaf straight off the wire content, exactly as
 		// another implementation's pre-migration export would have kept it.
-		let (message, ref) = try groupA.proposeUpdate(
+		let proposed = try groupA.proposeUpdate(
 			provider, signingKey: alice.signingKey, framing: .publicMessage)
+		let (message, ref) = (proposed.message, proposed.ref)
 		guard case .publicMessage(let framed) = message else { throw Failure.shape }
 		guard case .proposal(.update(let updateLeaf)) = framed.content.content else {
 			throw Failure.shape
@@ -85,8 +86,9 @@ struct MigratedOwnUpdateTests {
 
 		// An unrelated, genuinely-verified baseline entry — Bob's own proposed
 		// Update — so every rejection test can start from a non-empty store.
-		let (bobMessage, baselineRef) = try groupB.proposeUpdate(
+		let bobProposed = try groupB.proposeUpdate(
 			provider, signingKey: bob.signingKey, framing: .publicMessage)
+		let (bobMessage, baselineRef) = (bobProposed.message, bobProposed.ref)
 		guard case .publicMessage(let bobFramed) = bobMessage else { throw Failure.shape }
 		var baselineStore = MLS.RFC9420.ProposalStore()
 		let insertedBaselineRef = try baselineStore.insert(
@@ -546,8 +548,9 @@ struct MigratedOwnUpdateTests {
 	func noOverwriteOfMigratedEntry() throws {
 		let f = try Self.fixture()
 		var groupA = f.groupA
-		let (message2, _) = try groupA.proposeUpdate(
-			Self.provider, signingKey: f.alice.signingKey, framing: .publicMessage)
+		let message2 = try groupA.proposeUpdate(
+			Self.provider, signingKey: f.alice.signingKey, framing: .publicMessage
+		).message
 		guard case .publicMessage(let framed2) = message2 else { throw Failure.shape }
 		guard case .proposal(.update(let updateLeaf2)) = framed2.content.content else {
 			throw Failure.shape
@@ -621,8 +624,9 @@ struct MigratedOwnUpdateTests {
 		// Alice proposes a SECOND Update in the same epoch (U2) — retained
 		// alongside U1 (every self-Update in an epoch is kept, not just the
 		// latest: the committer, not the proposer, picks which lands).
-		let (message2, _) = try groupA.proposeUpdate(
-			Self.provider, signingKey: f.alice.signingKey, framing: .publicMessage)
+		let message2 = try groupA.proposeUpdate(
+			Self.provider, signingKey: f.alice.signingKey, framing: .publicMessage
+		).message
 		guard case .publicMessage(let framed2) = message2 else { throw Failure.shape }
 		guard case .proposal(.update(let updateLeaf2)) = framed2.content.content else {
 			throw Failure.shape
@@ -727,8 +731,9 @@ struct MigratedOwnUpdateTests {
 		// to restore.
 		let preProposalSnapshot = try groupWithHistory.makeSnapshot()
 
-		let (message, ref) = try groupWithHistory.proposeUpdate(
+		let proposed = try groupWithHistory.proposeUpdate(
 			provider, signingKey: alice.signingKey, framing: .publicMessage)
+		let (message, ref) = (proposed.message, proposed.ref)
 		guard case .publicMessage(let framed) = message else { throw Failure.shape }
 		guard case .proposal(.update(let updateLeaf)) = framed.content.content else {
 			throw Failure.shape
@@ -748,8 +753,9 @@ struct MigratedOwnUpdateTests {
 
 		// An unrelated, genuinely-verified baseline entry — Bob's own proposed
 		// Update — so every rejection test can start from a non-empty store.
-		let (bobMessage, baselineRef) = try groupB.proposeUpdate(
+		let bobProposed = try groupB.proposeUpdate(
 			provider, signingKey: bob.signingKey, framing: .publicMessage)
+		let (bobMessage, baselineRef) = (bobProposed.message, bobProposed.ref)
 		guard case .publicMessage(let bobFramed) = bobMessage else { throw Failure.shape }
 		var baselineStore = MLS.RFC9420.ProposalStore()
 		let insertedBaselineRef = try baselineStore.insert(
@@ -941,8 +947,9 @@ struct MigratedOwnUpdateTests {
 
 		// A SECOND self-Update, in the SAME epoch — `proposeUpdate` retains
 		// every proposed pair, so `pendingUpdate` now covers both keys.
-		let (message2, _) = try groupA.proposeUpdate(
-			Self.provider, signingKey: f.alice.signingKey, framing: .publicMessage)
+		let message2 = try groupA.proposeUpdate(
+			Self.provider, signingKey: f.alice.signingKey, framing: .publicMessage
+		).message
 		guard case .publicMessage(let framed2) = message2 else { throw Failure.shape }
 		guard case .proposal(.update) = framed2.content.content else {
 			throw Failure.shape
@@ -1359,8 +1366,9 @@ struct MigratedOwnUpdateTests {
 		// no `pendingUpdate` entry for the Update it's about to restore.
 		let preProposalSnapshot = try groupA.makeSnapshot()
 
-		let (message, ref) = try groupA.proposeUpdate(
+		let proposed = try groupA.proposeUpdate(
 			provider, signingKey: alice.signingKey, framing: .publicMessage)
+		let (message, ref) = (proposed.message, proposed.ref)
 		guard case .publicMessage(let framed) = message else { throw Failure.shape }
 		guard case .proposal(.update(let updateLeaf)) = framed.content.content else {
 			throw Failure.shape
@@ -1544,8 +1552,9 @@ struct MigratedOwnUpdateTests {
 
 		// Alice proposes a SECOND Update (U2/R2) — retained alongside U1, same as
 		// `noOverwriteOfMigratedEntry`.
-		let (message2, ref2) = try groupA.proposeUpdate(
+		let proposed = try groupA.proposeUpdate(
 			Self.provider, signingKey: f.alice.signingKey, framing: .publicMessage)
+		let (message2, ref2) = (proposed.message, proposed.ref)
 		guard case .publicMessage(let framed2) = message2 else { throw Failure.shape }
 		guard case .proposal(.update(let updateLeaf2)) = framed2.content.content else {
 			throw Failure.shape

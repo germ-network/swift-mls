@@ -166,6 +166,12 @@ extension MLS.RFC9420 {
 		}
 	}
 
+	public struct SentProposal: Sendable {
+		public let message: MLS.RFC9420.Message
+		public let ref: MLS.HashReference
+		public let verified: MLS.RFC9420.VerifiedProposal
+	}
+
 	/// Step 2 of a handshake: a validated epoch **delta**, never a successor
 	/// `Group`. `apply(onto:)` composes it onto the *live* group the
 	/// application has kept operating on, taking that group's (more-consumed)
