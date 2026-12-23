@@ -51,9 +51,12 @@ extension MLS.RFC9420 {
 			get { core.context }
 			set { core.context = newValue }
 		}
-		public internal(set) var tree: MLS.TreeKEM.RatchetTree {
-			get { core.tree }
-			set { core.tree = newValue }
+		package var tree: MLS.RFC9420.RatchetTree {
+			core.tree
+		}
+
+		package mutating func replaceTree(_ newTree: MLS.RFC9420.RatchetTree) throws {
+			try core.replaceTree(newTree)
 		}
 		public internal(set) var interimTranscriptHash: Data {
 			get { core.interimTranscriptHash }
@@ -131,7 +134,7 @@ extension MLS.RFC9420 {
 		/// `core` and a single `Membership`, so `create`/`join`/`restore` need no
 		/// change.
 		init(
-			context: GroupContext, tree: MLS.TreeKEM.RatchetTree,
+			context: GroupContext, tree: MLS.RFC9420.RatchetTree,
 			interimTranscriptHash: Data, myLeafIndex: MLS.LeafIndex,
 			epoch: EpochSecrets, retention: RetentionPolicy = RetentionPolicy(),
 			secretKeys: [UInt32: MLS.HpkeSecretKey],
@@ -142,8 +145,8 @@ extension MLS.RFC9420 {
 				epoch: UInt64, node: UInt32,
 				updates: [(publicKey: MLS.HpkePublicKey, secret: MLS.HpkeSecretKey)]
 			)? = nil
-		) {
-			self.core = GroupCore(
+		) throws {
+			self.core = try GroupCore(
 				context: context, tree: tree,
 				interimTranscriptHash: interimTranscriptHash, epoch: epoch,
 				retention: retention, resumptionPsks: resumptionPsks,
@@ -205,53 +208,20 @@ extension MLS.RFC9420.Group {
 	/// `create` caller discards it.
 	@discardableResult
 	static func validateLeaves(
-		_ tree: MLS.TreeKEM.RatchetTree, groupID: Data,
+		_ tree: MLS.RFC9420.RatchetTree, groupID: Data,
 		groupExtensions: [MLS.RFC9420.Extension],
 		_ provider: any MLS.CipherSuiteProvider
 	) throws -> [MLS.RFC9420.RosterEntry] {
 		let groupRequirements = try groupExtensions.requiredCapabilities()
-
-		// Decode every leaf once; the mutual-credential-support check is
-		// pairwise over the whole membership, so the collections must be
-		// complete before any leaf is judged.
-		var leaves: [(MLS.LeafIndex, MLS.RFC9420.LeafNode)] = []
-		var memberCapabilities: [MLS.RFC9420.Capabilities] = []
-		var memberCredentialTypes: Set<MLS.RFC9420.CredentialType> = []
-		for (leafIndex, record) in tree.nonBlankLeaves() {
-			let leafNode = try MLS.RFC9420.LeafNode(mlsEncoded: record.encoded)
-			leaves.append((leafIndex, leafNode))
-			memberCapabilities.append(leafNode.capabilities)
-			memberCredentialTypes.insert(leafNode.credential.credentialType)
+		let leaves = try tree.nonBlankLeaves().map {
+			(
+				index: $0.index,
+				leaf: try MLS.RFC9420.LeafNode(mlsEncoded: $0.record.encoded)
+			)
 		}
-
-		var seenSignatureKeys: Set<MLS.SignaturePublicKey> = []
-		var roster: [MLS.RFC9420.RosterEntry] = []
-		for (leafIndex, leafNode) in leaves {
-			try leafNode.verifySignature(
-				provider,
-				placement: .inGroup(groupID: groupID, leafIndex: leafIndex))
-			// §7.3's policy half, ending the deferral phase 5 documented.
-			// `.treeWalk` because a joiner legitimately meets all three
-			// sources; no `currentTime` because the receive-side lifetime
-			// check is RECOMMENDED-not-mandatory and hundreds of official
-			// vector leaves are already expired.
-			try leafNode.validatePolicy(
-				.treeWalk,
-				groupRequirements: groupRequirements,
-				memberCredentialTypes: memberCredentialTypes,
-				memberCapabilities: memberCapabilities)
-			guard seenSignatureKeys.insert(leafNode.signatureKey).inserted else {
-				throw MLS.RFC9420.GroupError.duplicateSignatureKey(leaf: leafIndex)
-			}
-			// Verified-by-construction: this entry's signature was just checked.
-			roster.append(
-				MLS.RFC9420.RosterEntry(
-					leaf: leafIndex,
-					presentation: MLS.RFC9420.CredentialPresentation(
-						credential: leafNode.credential,
-						signatureKey: leafNode.signatureKey)))
-		}
-		return roster
+		return try MLS.RFC9420.EngineProjection.validatedRoster(
+			leaves, groupID: groupID, groupRequirements: groupRequirements,
+			provider: provider)
 	}
 
 	/// RFC 9420 §12.4.3.1, reordered so every structural check on the tree
@@ -262,7 +232,9 @@ extension MLS.RFC9420.Group {
 	/// signature can be checked at all). Each step below names the RFC
 	/// bullet it corresponds to.
 	///
-	/// `externalTree` is the out-of-band ratchet tree; preferred over the
+	/// `externalTree` is the out-of-band TLS-encoded `ratchet_tree`, decoded
+	/// strictly (no trailing bytes; empty bytes are a malformed tree, not an
+	/// absent one); preferred over the
 	/// `ratchet_tree` extension when both are present, an error when
 	/// neither is.
 	///
@@ -289,7 +261,7 @@ extension MLS.RFC9420.Group {
 		_ provider: any MLS.CipherSuiteProvider,
 		welcome: MLS.RFC9420.Welcome,
 		credentials: JoinerCredentials,
-		externalTree: [MLS.RFC9420.Node?]? = nil,
+		externalTree: Data? = nil,
 		psk: (MLS.RFC9420.PreSharedKeyIdentifier) throws -> SecretBytes?
 	) throws -> MLS.RFC9420.PendingJoin {
 		// bullet 1
@@ -352,14 +324,14 @@ extension MLS.RFC9420.Group {
 		// tree decode, ahead of the RFC's own ordering (see doc comment)
 		let nodes: [MLS.RFC9420.Node?]
 		if let externalTree {
-			nodes = externalTree
+			nodes = try MLS.RFC9420.decodeRatchetTree(externalTree)
 		} else if let extensionTree = try groupInfo.ratchetTreeExtension() {
 			nodes = extensionTree
 		} else {
 			throw MLS.RFC9420.GroupError.missingRatchetTree
 		}
 		try MLS.RFC9420.validateNoTrailingBlank(nodes)
-		let tree = try MLS.TreeKEM.RatchetTree(nodes)
+		let tree = try MLS.RFC9420.RatchetTree(nodes)
 
 		// bullet 8 (tree-integrity sub-bullets, plus every non-blank
 		// leaf's own signature -- §7.3's authenticity half, plus, since
@@ -368,12 +340,9 @@ extension MLS.RFC9420.Group {
 		// bounds stay caller opt-ins -- unlike a signature, a lifetime
 		// judgement needs a clock,
 		// which aren't this function's job to adjudicate.
-		try tree.validateNodeKinds()
-		try tree.validateParentHashChain(provider)
-		try tree.validateNoDuplicateEncryptionKeys()
-		guard try tree.treeHash(provider) == groupInfo.groupContext.treeHash else {
-			throw MLS.TreeKEM.TreeError.treeHashMismatch
-		}
+		try MLS.GroupEngine.validateJoinedTree(
+			tree, nodeKeys: tree.nonBlankNodeKeys(),
+			treeHash: groupInfo.groupContext.treeHash, provider: provider)
 		// The roster the app adjudicates before adopting (slice 4c): every member's
 		// leaf and presentation, each a signature-verified binding by construction
 		// (this pass checks every leaf's own signature). Whether the app *trusts* a
@@ -419,42 +388,21 @@ extension MLS.RFC9420.Group {
 			throw MLS.RFC9420.GroupError.ownLeafNotFound
 		}
 
-		var secretKeys: [UInt32: MLS.HpkeSecretKey] = [
-			2 * myLeafIndex.value: credentials.encryptionKey
-		]
-
-		// bullet 10
-		if let pathSecret = groupSecrets.pathSecret {
-			let installed = try tree.installPathSecrets(
-				forLeaf: myLeafIndex, from: groupInfo.signer,
-				pathSecret: pathSecret,
-				provider)
-			for (node, secretKey) in installed { secretKeys[node] = secretKey }
-		}
-
-		// bullet 13
-		let expectedTag = try MLS.Framing.confirmationTag(
-			provider, confirmationKey: epoch.confirmationKey,
-			confirmedTranscriptHash: groupInfo.groupContext.confirmedTranscriptHash)
-		guard expectedTag == groupInfo.confirmationTag else {
-			throw MLS.RFC9420.GroupError.confirmationTagMismatch
-		}
-
-		let interimTranscriptHash = try MLS.Framing.interimTranscriptHash(
-			provider, confirmed: groupInfo.groupContext.confirmedTranscriptHash,
-			confirmationTag: groupInfo.confirmationTag)
-
-		var group = MLS.RFC9420.Group(
-			context: groupInfo.groupContext, tree: tree,
-			interimTranscriptHash: interimTranscriptHash, myLeafIndex: myLeafIndex,
-			epoch: EpochSecrets(retaining: epoch), secretKeys: secretKeys,
-			resumptionPsks: [groupInfo.groupContext.epoch: epoch.resumptionPsk])
-		try group.installMessageSecrets(
-			context: groupInfo.groupContext,
-			senderDataSecret: epoch.senderDataSecret,
-			encryptionSecret: epoch.encryptionSecret,
-			applicationExportSecret: epoch.applicationExportSecret, tree: tree, provider
-		)
+		// bullets 10, 13 and 14
+		let (core, membership) = try MLS.GroupEngine.Core<MLS.RFC9420.EngineProjection>
+			.makeJoined(
+				MLS.GroupEngine.JoinInput(
+					context: groupInfo.groupContext, tree: tree,
+					memberViews: try MLS.RFC9420.EngineProjection.memberViews(
+						of: tree),
+					signer: groupInfo.signer,
+					myLeafIndex: myLeafIndex,
+					leafSecretKey: credentials.encryptionKey,
+					pathSecret: groupSecrets.pathSecret, epoch: epoch,
+					confirmationTag: groupInfo.confirmationTag),
+				provider: provider)
+		let group = MLS.RFC9420.Group(
+			core: MLS.RFC9420.GroupCore(state: core), memberships: [membership])
 
 		return MLS.RFC9420.PendingJoin(
 			roster: roster, signer: groupInfo.signer,

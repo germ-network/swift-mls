@@ -9,13 +9,15 @@ import SecretBytes
 /// all, which is the actual proof that `MLSTreeKEM` doesn't secretly depend
 /// on `MLSProfileRFC9420`. The official tree vectors, which do need a real
 /// `LeafNode` decoder, run in `MLSProfileRFC9420Tests` instead.
-func syntheticLeaf(_ tag: UInt8) -> MLS.TreeKEM.LeafRecord {
-	MLS.TreeKEM.LeafRecord(
+func syntheticLeaf(_ tag: UInt8) -> MLS.TreeKEM.LeafRecord<MLS.HpkePublicKey> {
+	MLS.TreeKEM.LeafRecord<MLS.HpkePublicKey>(
 		encryptionKey: .init(Data([tag])), parentHash: nil, encoded: Data([tag, tag]))
 }
 
-func syntheticParent(_ tag: UInt8, unmerged: [UInt32] = []) -> MLS.TreeKEM.ParentNode {
-	MLS.TreeKEM.ParentNode(
+func syntheticParent(_ tag: UInt8, unmerged: [UInt32] = [])
+	-> MLS.TreeKEM.ParentNode<MLS.HpkePublicKey>
+{
+	MLS.TreeKEM.ParentNode<MLS.HpkePublicKey>(
 		encryptionKey: .init(Data([tag])), parentHash: Data(),
 		unmergedLeaves: unmerged.map { MLS.LeafIndex(value: $0) })
 }
@@ -27,10 +29,21 @@ final class HashCount: @unchecked Sendable {
 	func increment() { lock.withLock { value += 1 } }
 }
 
-/// Forwards every requirement to a real provider and counts `hash(_:)` calls.
-struct HashCountingProvider: MLS.CipherSuiteProvider {
+/// Every `hpkeSeal` a provider performed: the recipient key and what came back.
+final class SealRecord: @unchecked Sendable {
+	typealias Entry = (publicKey: MLS.HpkePublicKey, enc: Data, ciphertext: Data)
+	private let lock = NSLock()
+	private var value: [Entry] = []
+	var entries: [Entry] { lock.withLock { value } }
+	func append(_ entry: Entry) { lock.withLock { value.append(entry) } }
+}
+
+/// Forwards every requirement to a real provider, counting `hash(_:)` calls
+/// and recording each `hpkeSeal`.
+struct RecordingProvider: MLS.CipherSuiteProvider {
 	let inner: any MLS.CipherSuiteProvider
 	let counter = HashCount()
+	let seals = SealRecord()
 
 	init() {
 		inner = SwiftCryptoProvider().cipherSuiteProvider(for: .init(id: 1))!
@@ -85,7 +98,10 @@ struct HashCountingProvider: MLS.CipherSuiteProvider {
 	func hpkeSeal(publicKey: MLS.HpkePublicKey, info: Data, aad: Data?, plaintext: Data)
 		throws -> (enc: Data, ciphertext: Data)
 	{
-		try inner.hpkeSeal(publicKey: publicKey, info: info, aad: aad, plaintext: plaintext)
+		let sealed = try inner.hpkeSeal(
+			publicKey: publicKey, info: info, aad: aad, plaintext: plaintext)
+		seals.append((publicKey, sealed.enc, sealed.ciphertext))
+		return sealed
 	}
 	func hpkeOpen(
 		enc: Data, secretKey: MLS.HpkeSecretKey, info: Data, aad: Data?, ciphertext: Data

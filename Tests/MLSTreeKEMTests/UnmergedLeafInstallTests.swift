@@ -68,12 +68,13 @@ struct UnmergedLeafInstallTests {
 		let (_, bKey) = try provider.hpkeGenerateKeyPair()
 		let (_, staleNode3Key) = try provider.hpkeGenerateKeyPair()
 
-		var nodes: [MLS.TreeKEM.TreeNode?] = Array(repeating: nil, count: 15)
+		var nodes: [MLS.TreeKEM.TreeNode<MLS.HpkePublicKey>?] = Array(
+			repeating: nil, count: 15)
 		nodes[0] = .leaf(.init(encryptionKey: aKey, parentHash: nil, encoded: Data([0])))
 		nodes[6] = .leaf(.init(encryptionKey: bKey, parentHash: nil, encoded: Data([3])))
 		nodes[3] = .parent(
 			.init(encryptionKey: staleNode3Key, parentHash: Data(), unmergedLeaves: []))
-		var tree = try MLS.TreeKEM.RatchetTree(nodes: nodes)
+		var tree = try MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>(nodes: nodes)
 
 		let committer = MLS.LeafIndex(value: 0)
 

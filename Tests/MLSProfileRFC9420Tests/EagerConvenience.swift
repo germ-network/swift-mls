@@ -183,7 +183,7 @@ extension MLS.RFC9420.Group {
 		_ provider: any MLS.CipherSuiteProvider,
 		welcome: MLS.RFC9420.Welcome,
 		credentials: JoinerCredentials,
-		externalTree: [MLS.RFC9420.Node?]? = nil,
+		externalTree: Data? = nil,
 		psk: (MLS.RFC9420.PreSharedKeyIdentifier) throws -> SecretBytes?
 	) throws -> MLS.RFC9420.Group {
 		try joining(

@@ -2,6 +2,7 @@ import Foundation
 import MLSCodec
 import MLSCrypto
 import MLSFraming
+import MLSGroupEngine
 import MLSTreeMath
 import SecretBytes
 
@@ -19,28 +20,19 @@ extension MLS.RFC9420.Group {
 	/// Validates that `leaf` names one of this group's local memberships — the
 	/// precondition of every membership-scoped operation.
 	func requireLocalMembership(_ leaf: MLS.LeafIndex) throws {
-		guard memberships.contains(where: { $0.leafIndex == leaf }) else {
-			throw MLS.RFC9420.GroupError.ambiguousMembership(count: memberships.count)
-		}
+		try memberships.requireMember(occupying: leaf)
 	}
 
 	/// The sole local membership's index, or `ambiguousMembership` at N ≠ 1 — how
 	/// the bare (non-`as:`) send API resolves which membership acts.
 	func soleMembershipIndex() throws -> Int {
-		guard memberships.count == 1 else {
-			throw MLS.RFC9420.GroupError.ambiguousMembership(count: memberships.count)
-		}
-		return 0
+		try memberships.soleIndex()
 	}
 
 	/// The index of the local membership occupying `leaf`, or `ambiguousMembership`
 	/// if none does — how the `(as:)` send API resolves the named membership.
 	func membershipIndex(of leaf: MLS.LeafIndex) throws -> Int {
-		guard let index = memberships.firstIndex(where: { $0.leafIndex == leaf })
-		else {
-			throw MLS.RFC9420.GroupError.ambiguousMembership(count: memberships.count)
-		}
-		return index
+		try memberships.index(occupying: leaf)
 	}
 
 	/// Commit as the local membership occupying `leaf` (D18), in the D17

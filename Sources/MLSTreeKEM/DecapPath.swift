@@ -53,9 +53,9 @@ extension MLS.TreeKEM.RatchetTree {
 	/// position lookup below is computed identically, so an inconsistent
 	/// `excluding` fails structurally (`wrongCiphertextCount` or
 	/// `notAMember`) rather than producing a wrong secret.
-	public func decapCommitPath(
+	package func decapCommitPath(
 		heldSecretKeys: [UInt32: MLS.HpkeSecretKey], sender: MLS.LeafIndex,
-		pathNodes: [MLS.TreeKEM.PathNode], groupContext: Data,
+		pathNodes: [MLS.TreeKEM.PathNode<Slot>], groupContext: Data,
 		excluding: Set<MLS.LeafIndex> = [],
 		_ provider: any MLS.CipherSuiteProvider
 	) throws -> MLS.TreeKEM.DecapResult {
@@ -98,7 +98,11 @@ extension MLS.TreeKEM.RatchetTree {
 				pathIndex: decryptLevel, expected: position + 1,
 				actual: pathNodes[decryptLevel].encryptedPathSecrets.count)
 		}
-		let ciphertext = pathNodes[decryptLevel].encryptedPathSecrets[position]
+		guard let ciphertext = pathNodes[decryptLevel].encryptedPathSecrets[position]
+		else {
+			throw MLS.TreeKEM.TreeError.unresolvedPathSecretCiphertext(
+				pathIndex: decryptLevel, position: position)
+		}
 		// Custody ingress: the path secret arrives HPKE-opened from the wire
 		// as plaintext `Data` here — the terminal transient the HPKE-open
 		// boundary produces — and is copied into zeroizing storage
@@ -116,7 +120,10 @@ extension MLS.TreeKEM.RatchetTree {
 		for level in decryptLevel..<pathNodes.count {
 			let derivedKeyPair = try MLS.TreeKEM.nodeKeyPair(
 				provider, pathSecret: secret)
-			guard derivedKeyPair.publicKey == pathNodes[level].encryptionKey else {
+			guard
+				try Slot.commitment(to: derivedKeyPair.publicKey, provider)
+					== pathNodes[level].encryptionKey
+			else {
 				throw MLS.TreeKEM.TreeError.publicKeyMismatch
 			}
 			nodeSecretKeys.append(

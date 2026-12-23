@@ -1,12 +1,13 @@
 # Vendored test vectors
 
 Committed, not fetched at test time — `swift test` never needs network access.
-Refresh with `Scripts/fetch-vectors.sh` and commit the diff. The script fetches from commits pinned by `MLS_IMPL_REF` and `HPKE_REF` at its top; to update vectors, bump a ref deliberately, re-run, and review the diff.
+Refresh with `Scripts/fetch-vectors.sh` and commit the diff. The script fetches from commits pinned by `MLS_IMPL_REF`, `HPKE_REF` and `HPKE_PQ_REF` at its top; to update vectors, bump a ref deliberately, re-run, and review the diff.
 
 | file | source | official? |
 |---|---|---|
 | `crypto-basics.json` | `mlswg/mls-implementations` `test-vectors/crypto-basics.json` | yes |
-| `hpke-base-mode.json` | `cfrg/draft-irtf-cfrg-hpke` `test-vectors.json`, filtered to `mode=0`, `kem_id ∈ {16 P-256, 18 P-521, 32 X25519}` (the KEMs we implement — no Ed448/X448 support exists in swift-crypto, so kem_id 33/X448 is excluded), `kdf_id ∈ {1, 3}`; `encryptions`/`exports` capped at 3 entries per case | yes, trimmed |
+| `hpke-base-mode.json` | `cfrg/draft-irtf-cfrg-hpke` `test-vectors.json`, filtered to `mode=0`, `kem_id ∈ {16 P-256, 18 P-521, 32 X25519}` (the classical DHKEMs we implement — no Ed448/X448 support exists in swift-crypto, so kem_id 33/X448 is excluded), `kdf_id ∈ {1, 3}`; `encryptions`/`exports` capped at 3 entries per case | yes, trimmed |
+| `hpke-pq.json` | `hpkewg/hpke-pq` `test-vectors.json`, filtered to `mode=0` and `(kem_id, kdf_id, aead_id) ∈ {(65,1,1) ML-KEM-768, (66,2,2) ML-KEM-1024}`; `encryptions`/`exports` capped at 3 entries per case. Only the recipient side can be checked (`skRm`, `enc`, `shared_secret`): swift-crypto has no deterministic ML-KEM encapsulation | yes, trimmed |
 | `mls-rs-signatures.json` | mirrored from `mls-rs-pq/mls-rs/test_data/signatures.json` | **no** — not published under `mlswg/mls-implementations`; kept because it exercises `sign_with_label`/`verify_with_label` per cipher suite and cross-checks against an independent implementation, but treat it as supplementary, not normative |
 | `tree-math.json` | `mlswg/mls-implementations` `test-vectors/tree-math.json` | yes |
 | `key-schedule.json` | `mlswg/mls-implementations` `test-vectors/key-schedule.json` | yes |
@@ -27,6 +28,29 @@ Refresh with `Scripts/fetch-vectors.sh` and commit the diff. The script fetches 
 | `tree-validation.json` | `mlswg/mls-implementations` `test-vectors/tree-validation.json` | yes — 98 records × up to 7 suites; per-node-index `resolutions` (§4.2.2) and `tree_hashes` (§7.8) arrays, `2 * paddedLeafCount - 1` long — **not** the length of the (possibly trimmed) serialized `tree` field itself, see `tree-validation.json`'s own `tree` vs. these arrays' lengths. Vendored whole (1.3 MB), not suite-filtered at fetch time — filtered to `provider.supportedCipherSuites` at test-load time instead, matching `message-protection.json`'s own pattern; a fetch-time filter would permanently diverge the vendored bytes from upstream for a ~30% size saving smaller than what `messages.json` already declined to trim for |
 | `tree-operations.json` | `mlswg/mls-implementations` `test-vectors/tree-operations.json` | yes — 5 records, suite 1 only; the cheapest real (non-structural) signal in phase 4: applies one proposal to `tree_before` and checks `tree_after` byte-identical plus both tree hashes — trimming trailing blanks after every edit is load-bearing for this, not incidental |
 | `treekem.json` | `mlswg/mls-implementations` `test-vectors/treekem.json` | yes — 77 records × up to 7 suites; the strongest signal in phase 4 and the only one exercising real HPKE (decrypts each `update_paths` entry's path secrets, checks `commit_secret`, then re-derives a fresh `UpdatePath` from the same tree and checks every other leaf still recovers the same secret — the actual encap/decap round-trip). Vendored whole, same rationale as `tree-validation.json` above |
+
+## Emitted by this package: `slim-01/`
+
+draft-robert-mls-slim-01 has no official test vectors, so `MLS.Slim` emits its
+own. They are **not official**: they record what this package does, including
+its working interpretations of rules the draft leaves open (`spec/README.md`
+lists them), and the draft is the authority wherever they disagree. Each file
+is an array of records, one per cipher suite (0x0001 and 0x0005), with byte
+fields in hex:
+
+| file | what a record checks |
+|---|---|
+| `refs.json` | each of the six -01 §4 reference kinds: an object's TLS encoding and its RefHash under the kind's label |
+| `key-package-batch.json` | a 3-package SlimKeyPackage batch and its carrier: each package's `SlimKeyPackageRef`, `OuterKeyPackageHash` component, Merkle inclusion proof against `merkle_root`, and the batch signature (-01 §7) |
+| `tree-hashes.json` | a `slim_ratchet_tree` (-01 §13) and its tree hash over slim encodings (-01 §5); two trees per suite |
+| `passive-client.json` | a joiner's KeyPackage and private keys, a SlimWelcome with the carrier a DS delivers beside it, then a public-message Add commit, a private-message path commit and a private application message, with the expected GroupContext after each step |
+
+HPKE and AEAD outputs are random, so the messages in `passive-client.json` are
+checked by processing them, not by regenerating them. `SlimVectorTests`
+consumes these files, and on every run also emits a fresh set and consumes
+that. Regenerate with
+`MLS_EMIT_SLIM_VECTORS=Tests/MLSVectorSupport/Vectors/slim-01 swift test --filter SlimVectorTests`
+and commit the diff. Every file changes, because the keys are fresh.
 
 **Correction (phase 5 conformance audit):** the `deserialization.json` row said
 "consumed by `MLSCodecTests`" from phase 0 onward and **no test referenced the

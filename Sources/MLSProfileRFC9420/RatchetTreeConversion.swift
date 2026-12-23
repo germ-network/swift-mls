@@ -1,10 +1,11 @@
 import Foundation
 import MLSCodec
+import MLSCrypto
 import MLSTreeKEM
 import MLSTreeMath
 
 extension MLS.RFC9420.LeafNode {
-	var record: MLS.TreeKEM.LeafRecord {
+	var record: MLS.RFC9420.LeafRecord {
 		get throws {
 			let parentHash: Data?
 			if case .commit(let hash) = source {
@@ -12,7 +13,7 @@ extension MLS.RFC9420.LeafNode {
 			} else {
 				parentHash = nil
 			}
-			return MLS.TreeKEM.LeafRecord(
+			return MLS.RFC9420.LeafRecord(
 				encryptionKey: encryptionKey, parentHash: parentHash,
 				encoded: try mlsEncoded())
 		}
@@ -28,7 +29,7 @@ extension MLS.RFC9420 {
 	/// blank — the check has to run before construction. An empty array is
 	/// rejected too. Kept explicit rather than folded into decode so a
 	/// malformed tree is rejected, not silently normalized.
-	public static func validateNoTrailingBlank(_ nodes: [MLS.RFC9420.Node?]) throws {
+	package static func validateNoTrailingBlank(_ nodes: [MLS.RFC9420.Node?]) throws {
 		guard let last = nodes.last else { throw MLS.TreeKEM.TreeError.emptyTree }
 		guard last != nil else { throw MLS.TreeKEM.TreeError.trailingBlankLeaves }
 	}
@@ -43,7 +44,7 @@ extension MLS.RFC9420 {
 	/// the first node past ``maxRatchetTreeNodeCount``. Trailing bytes are
 	/// rejected; the trailing-blank rule stays with
 	/// ``validateNoTrailingBlank(_:)``.
-	public static func decodeRatchetTree(_ bytes: Data) throws -> [MLS.RFC9420.Node?] {
+	package static func decodeRatchetTree(_ bytes: Data) throws -> [MLS.RFC9420.Node?] {
 		var reader = MLS.Reader(bytes)
 		let nodes: [MLS.RFC9420.Node?] = try reader.decodeVector(
 			maxCount: maxRatchetTreeNodeCount)
@@ -52,7 +53,7 @@ extension MLS.RFC9420 {
 	}
 }
 
-extension MLS.TreeKEM.RatchetTree {
+extension MLS.TreeKEM.RatchetTree where Slot == MLS.HpkePublicKey {
 	/// `optional<Node> ratchet_tree<V>` decodes into this profile's `Node`
 	/// enum first (only it knows how to self-delimit a `LeafNode`, which
 	/// carries no length prefix on the wire), then converts to a
@@ -61,7 +62,7 @@ extension MLS.TreeKEM.RatchetTree {
 	/// before any node is converted, with the same rule and error as
 	/// `RatchetTree.init(nodes:)`, which checks it again on the converted
 	/// array.
-	public init(_ nodes: [MLS.RFC9420.Node?]) throws {
+	package init(_ nodes: [MLS.RFC9420.Node?]) throws {
 		_ = try MLS.LeafCount(nodeArrayCount: nodes.count)
 		try self.init(
 			nodes: try nodes.map { node in
@@ -80,7 +81,7 @@ extension MLS.TreeKEM.RatchetTree {
 	/// emitting `0..<serializedNodeCount` drops the padding, so the bytes match
 	/// what a well-formed peer sent (RFC 9420 §12.4.3.3, the byte-exact
 	/// `tree_after` gate).
-	public var nodes: [MLS.RFC9420.Node?] {
+	package var nodes: [MLS.RFC9420.Node?] {
 		get throws {
 			try (0..<serializedNodeCount).map { i in
 				if MLS.TreeMath.isLeaf(i) {
@@ -95,5 +96,12 @@ extension MLS.TreeKEM.RatchetTree {
 				return .parent(parentNode)
 			}
 		}
+	}
+
+	/// The TLS-encoded `optional<Node> ratchet_tree<V>`.
+	package func encodedRatchetTree() throws -> Data {
+		var writer = MLS.Writer()
+		try writer.encodeVector(try nodes)
+		return Data(writer.bytes)
 	}
 }
