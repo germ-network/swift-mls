@@ -81,7 +81,7 @@ extension MLS {
 		case wrongGroup
 		/// A message that isn't a commit was handed to commit processing.
 		case notACommit
-		/// `Group.verifying(proposal:)` was given a message whose framed content
+		/// Proposal verification was given a message whose framed content
 		/// isn't a proposal (also `ProposalStore.insert`'s defensive guard,
 		/// though a `VerifiedProposal` cannot carry non-proposal content).
 		case notAProposal

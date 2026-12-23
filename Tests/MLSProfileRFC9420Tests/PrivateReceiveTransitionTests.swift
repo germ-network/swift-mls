@@ -5,19 +5,17 @@ import Testing
 
 @testable import MLSProfileRFC9420
 
-/// D17 slice 2b — the private-receive transition family. Decrypting a
-/// `PrivateMessage` advances a ratchet (a §9.2 consumption), so the receive
-/// entries hand back a `Transition`: the `group` is the post-consumption state
-/// to adopt, the `output` is the decrypted content / `CommitValidation` /
-/// `VerifiedProposal`.
-@Suite("Private-receive transitions (D17 §1.1)")
+/// Decrypting a `PrivateMessage` advances a ratchet (a §9.2 consumption).
+/// `validate` and `verify` record it on the group in place; `unprotecting`
+/// returns it in a `Transition`.
+@Suite("Private receive (D17 §1.1)")
 struct PrivateReceiveTransitionTests {
 	static let provider = ConstructedRejectionTests.provider
 
 	/// The consumption-on-validate property, and its "decline keeps it consumed"
-	/// corollary: `validating(commit:)` advances the receiver's ratchet at
-	/// validation, so an application that adopts the transition's group but
-	/// declines to apply the delta still rejects a replay of the same commit.
+	/// corollary: `validate(decryptingCommit:)` advances the receiver's ratchet at
+	/// validation, so an application that declines to apply the delta still
+	/// rejects a replay of the same commit.
 	@Test(
 		"validate(decryptingCommit:) consumes at validation; declining still rejects a replay"
 	)
@@ -52,8 +50,7 @@ struct PrivateReceiveTransitionTests {
 		}
 	}
 
-	/// A `.pending` (valid) commit: adopt the group, then apply the delta to
-	/// advance the epoch.
+	/// A `.pending` (valid) commit: apply the delta to advance the epoch.
 	@Test("validate(decryptingCommit:) then apply advances the epoch")
 	func validatingPrivateCommitThenApply() throws {
 		let provider = Self.provider
@@ -206,7 +203,7 @@ struct PrivateReceiveTransitionTests {
 
 	/// The receive-side twin of the §4 interleaving invariant: a private commit's
 	/// consumption is applied at validation, and an application message consumed
-	/// on the adopted group afterward must survive the epoch advance too — the
+	/// on the same group afterward must survive the epoch advance too — the
 	/// delta reads no message-secret state, so `apply` composes onto the
 	/// more-consumed group.
 	@Test("consumption interleaved between validate and apply survives the advance")
@@ -252,8 +249,8 @@ struct PrivateReceiveTransitionTests {
 		}
 	}
 
-	/// `verifying(proposal:)` for a private-framed proposal is a transition too:
-	/// it consumes and hands back a `VerifiedProposal` for the store.
+	/// `verify(decryptingProposal:)` consumes on the group in place and returns a
+	/// `VerifiedProposal` for the store.
 	@Test("verify(decryptingProposal:) private consumes and yields a VerifiedProposal")
 	func verifyingPrivateProposal() throws {
 		let provider = Self.provider

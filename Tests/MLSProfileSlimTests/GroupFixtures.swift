@@ -151,7 +151,7 @@ extension Fixture {
 		.proposal(.add(joiner.keyPackage))
 	}
 
-	/// What receiving a commit produced, with the transition's group.
+	/// What receiving a commit produced, with the group after receiving it.
 	struct Received {
 		let group: MLS.Slim.Group
 		let result: Result
