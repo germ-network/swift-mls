@@ -91,7 +91,7 @@ from the suite named in `group_context`:
 - `Nh` — the suite's KDF output length (RFC 9420 §5.1).
 - `Nk`, `Nn` — the suite's AEAD key and nonce lengths (RFC 9180 §7.3, as
   selected by RFC 9420 §5.1).
-- `Nsk` — the suite's KEM private key length (RFC 9180 §7.1).
+- `Nsk` — the length of the suite's stored HPKE secret key: the KEM private key length (RFC 9180 §7.1) for the classical suites, 96 for suite 0x0021 (its 64-byte ML-KEM seed followed by a 32-byte SHA3-256 hash of the encapsulation key), as `CipherSuiteProvider.hpkeSecretKeySize` reports.
 
 Every byte string annotated with a length below MUST be exactly that length;
 a wrong-length value is a decode error. The canonical key ordering places
