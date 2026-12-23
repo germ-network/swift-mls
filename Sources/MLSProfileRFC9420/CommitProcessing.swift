@@ -289,18 +289,15 @@ extension MLS.RFC9420.Group {
 	/// there is no rejected arm — a non-proposal content type is refused on the
 	/// cleartext header before decrypting, and once the frame opens this never
 	/// throws.
-	public func verifying(
+	public mutating func verify(
 		_ provider: any MLS.CipherSuiteProvider,
 		proposal message: MLS.RFC9420.PrivateMessage
-	) throws -> MLS.RFC9420.Transition<MLS.RFC9420.VerifiedProposal> {
+	) throws -> MLS.RFC9420.VerifiedProposal {
 		guard message.contentType == .proposal else {
 			throw MLS.RFC9420.GroupError.wrongContentType(message.contentType)
 		}
-		var group = self
-		let opened = try group.openPrivate(provider, message)
-		return MLS.RFC9420.Transition(
-			group: group,
-			output: MLS.RFC9420.VerifiedProposal(verified: opened.authenticated))
+		let opened = try openPrivate(provider, message)
+		return MLS.RFC9420.VerifiedProposal(verified: opened.authenticated)
 	}
 
 	/// D17 step 1 (validate) for a `PublicMessage`-framed commit: run RFC 9420
@@ -371,35 +368,34 @@ extension MLS.RFC9420.Group {
 	/// Adopt the returned `group` even if the commit is `.rejected`: only it
 	/// records the spent generation. Then apply a `.pending` commit onto it.
 	/// If this throws, nothing was spent.
-	public func validating(
+	public mutating func validate(
 		_ provider: any MLS.CipherSuiteProvider,
 		commit message: MLS.RFC9420.PrivateMessage,
 		proposals: MLS.RFC9420.ProposalStore,
 		psk: (MLS.RFC9420.PreSharedKeyIdentifier) throws -> SecretBytes?,
 		lifetimeCheck: MLS.RFC9420.LifetimeCheck = .unchecked
-	) throws -> MLS.RFC9420.Transition<MLS.RFC9420.CommitValidation> {
+	) throws -> MLS.RFC9420.CommitValidation {
 		// Refuse a non-commit before decrypting (content type is in the cleartext
 		// header), so this throws with nothing consumed.
 		guard message.contentType == .commit else {
 			throw MLS.RFC9420.GroupError.wrongContentType(message.contentType)
 		}
-		var group = self
-		let opened = try group.openPrivate(provider, message)
+		let opened = try openPrivate(provider, message)
 		// Opened and verified: the generation is spent. Never throw past this point.
-		let output: MLS.RFC9420.CommitValidation
 		do {
-			let pending = try group.validatedDelta(
-				provider,
-				commit: MLS.RFC9420.VerifiedCommit(verified: opened.authenticated),
-				proposals: proposals, psk: psk, lifetimeCheck: lifetimeCheck)
-			output = .pending(pending)
+			return .pending(
+				try validatedDelta(
+					provider,
+					commit: MLS.RFC9420.VerifiedCommit(
+						verified: opened.authenticated),
+					proposals: proposals, psk: psk, lifetimeCheck: lifetimeCheck
+				))
 		} catch {
-			output = .rejected(
+			return .rejected(
 				MLS.RFC9420.CommitRejection(
 					sender: opened.senderLeaf, epoch: opened.epoch,
 					reason: error))
 		}
-		return MLS.RFC9420.Transition(group: group, output: output)
 	}
 
 	/// The core of commit processing, on an *already authenticated* frame,

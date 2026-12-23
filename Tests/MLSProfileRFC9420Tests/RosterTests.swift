@@ -57,10 +57,9 @@ struct RosterTests {
 			Issue.record("expected privateMessage")
 			return
 		}
-		let opened = try alice.verifying(suite, proposal: framedProposal)
-		alice = opened.group
+		let opened = try alice.verify(suite, proposal: framedProposal)
 		var store = MLS.RFC9420.ProposalStore()
-		_ = try store.insert(opened.output, suite)
+		_ = try store.insert(opened, suite)
 
 		let charlieMember = try SelfInteropTests.member("charlie")
 		let commitUpdateAndAdd = try alice.commit(

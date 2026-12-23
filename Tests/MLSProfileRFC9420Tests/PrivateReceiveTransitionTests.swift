@@ -18,12 +18,12 @@ struct PrivateReceiveTransitionTests {
 	/// corollary: `validating(commit:)` advances the receiver's ratchet at
 	/// validation, so an application that adopts the transition's group but
 	/// declines to apply the delta still rejects a replay of the same commit.
-	@Test("validating(commit:) consumes at validation; declining still rejects a replay")
+	@Test("validate(commit:) consumes at validation; declining still rejects a replay")
 	func validatingPrivateCommitConsumesOnValidate() throws {
 		let provider = Self.provider
 		let pair = try ConstructedRejectionTests.pair()
 		let alice = pair.groupA
-		let bob = pair.groupB
+		var bob = pair.groupB
 
 		let commitOut = try alice.committing(
 			provider, proposals: [], signingKey: pair.alice.signingKey,
@@ -34,17 +34,16 @@ struct PrivateReceiveTransitionTests {
 			return
 		}
 
-		// Decline: adopt the post-consumption group, drop the (valid) delta.
-		let declined = try bob.validating(
-			provider, commit: privateCommit, proposals: .init(), psk: { _ in nil }
-		).group
+		// Decline: keep the post-consumption group, drop the (valid) delta.
+		_ = try bob.validate(
+			provider, commit: privateCommit, proposals: .init(), psk: { _ in nil })
 
 		// The ratchet advanced at validation, so a replay of the same commit is
 		// rejected — the consumption survived the decline.
 		#expect(
 			throws: MLS.RFC9420.GroupError.generationAlreadyConsumed(generation: 0)
 		) {
-			_ = try declined.validating(
+			_ = try bob.validate(
 				provider, commit: privateCommit, proposals: .init(),
 				psk: { _ in nil })
 		}
@@ -52,12 +51,12 @@ struct PrivateReceiveTransitionTests {
 
 	/// A `.pending` (valid) commit: adopt the group, then apply the delta to
 	/// advance the epoch.
-	@Test("validating(commit:) then apply advances the epoch")
+	@Test("validate(commit:) then apply advances the epoch")
 	func validatingPrivateCommitThenApply() throws {
 		let provider = Self.provider
 		let pair = try ConstructedRejectionTests.pair()
 		let alice = pair.groupA
-		let bob = pair.groupB
+		var bob = pair.groupB
 		let baseEpoch = bob.context.epoch
 
 		let commitOut = try alice.committing(
@@ -69,12 +68,11 @@ struct PrivateReceiveTransitionTests {
 			return
 		}
 
-		let transition = try bob.validating(
+		let validation = try bob.validate(
 			provider, commit: privateCommit, proposals: .init(), psk: { _ in nil })
-		let consumed = transition.group
-		switch transition.takeOutput() {
+		switch consume validation {
 		case .pending(let pending):
-			let advanced = try pending.apply(onto: consumed).group
+			let advanced = try pending.apply(onto: bob).group
 			#expect(advanced.context.epoch == baseEpoch + 1)
 		case .rejected(let rejection):
 			Issue.record("expected .pending, got .rejected: \(rejection.reason)")
@@ -101,10 +99,9 @@ struct PrivateReceiveTransitionTests {
 			Issue.record("expected a privateMessage-framed proposal")
 			return
 		}
-		let verified = try alice.verifying(provider, proposal: framedProposal)
-		alice = verified.group
+		let verified = try alice.verify(provider, proposal: framedProposal)
 		var aliceStore = MLS.RFC9420.ProposalStore()
-		_ = try aliceStore.insert(verified.output, provider)
+		_ = try aliceStore.insert(verified, provider)
 		let commitOut = try alice.committing(
 			provider, proposals: [.reference(ref)], proposalStore: aliceStore,
 			signingKey: pair.alice.signingKey, randomness: .generate(provider),
@@ -117,10 +114,9 @@ struct PrivateReceiveTransitionTests {
 
 		// Bob validates with an EMPTY store — the reference cannot resolve, so the
 		// (authentically framed) commit is rejected AFTER its AEAD opened.
-		let transition = try bob.validating(
+		let validation = try bob.validate(
 			provider, commit: privateCommit, proposals: .init(), psk: { _ in nil })
-		let adopted = transition.group
-		switch transition.takeOutput() {
+		switch consume validation {
 		case .pending:
 			Issue.record("expected .rejected (Bob's store lacks the reference)")
 		case .rejected(let rejection):
@@ -128,11 +124,11 @@ struct PrivateReceiveTransitionTests {
 			#expect(rejection.epoch == epoch)
 		}
 
-		// The consumption was kept on the adopted group: a replay is rejected.
+		// The consumption was kept on Bob's group: a replay is rejected.
 		#expect(
 			throws: MLS.RFC9420.GroupError.generationAlreadyConsumed(generation: 0)
 		) {
-			_ = try adopted.validating(
+			_ = try bob.validate(
 				provider, commit: privateCommit, proposals: .init(),
 				psk: { _ in nil })
 		}
@@ -184,7 +180,7 @@ struct PrivateReceiveTransitionTests {
 		#expect(throws: MLS.RFC9420.GroupError.wrongContentType(.proposal)) {
 			_ = try bob.unprotect(provider, message: proposal)
 		}
-		bob = try bob.verifying(provider, proposal: proposal).group
+		_ = try bob.verify(provider, proposal: proposal)
 
 		let sent = try alice.committing(
 			provider, proposals: [], signingKey: pair.alice.signingKey,
@@ -197,7 +193,7 @@ struct PrivateReceiveTransitionTests {
 		#expect(throws: MLS.RFC9420.GroupError.wrongContentType(.commit)) {
 			_ = try bob.unprotect(provider, message: commit)
 		}
-		_ = try bob.validating(
+		_ = try bob.validate(
 			provider, commit: commit, proposals: .init(), psk: { _ in nil })
 	}
 
@@ -211,7 +207,8 @@ struct PrivateReceiveTransitionTests {
 		let provider = Self.provider
 		let pair = try ConstructedRejectionTests.pair()
 		var alice = pair.groupA
-		let bob = pair.groupB
+		var live = pair.groupB
+		let baseEpoch = live.context.epoch
 
 		let commitOut = try alice.committing(
 			provider, proposals: [], signingKey: pair.alice.signingKey,
@@ -222,10 +219,8 @@ struct PrivateReceiveTransitionTests {
 			return
 		}
 
-		let transition = try bob.validating(
+		let outcome = try live.validate(
 			provider, commit: privateCommit, proposals: .init(), psk: { _ in nil })
-		var live = transition.group  // adopt the commit's consumption
-		let outcome = transition.takeOutput()
 		guard case .pending(let pending) = outcome else {
 			Issue.record("expected .pending")
 			return
@@ -241,7 +236,7 @@ struct PrivateReceiveTransitionTests {
 		var advanced = try pending.apply(onto: live).group
 		// Both consumptions survived: the epoch advanced, and a replay of the
 		// application message is rejected from the retained epoch-N store.
-		#expect(advanced.context.epoch == bob.context.epoch + 1)
+		#expect(advanced.context.epoch == baseEpoch + 1)
 		#expect(
 			throws: MLS.RFC9420.GroupError.generationAlreadyConsumed(generation: 0)
 		) {
@@ -251,12 +246,12 @@ struct PrivateReceiveTransitionTests {
 
 	/// `verifying(proposal:)` for a private-framed proposal is a transition too:
 	/// it consumes and hands back a `VerifiedProposal` for the store.
-	@Test("verifying(proposal:) private consumes and yields a VerifiedProposal")
+	@Test("verify(proposal:) private consumes and yields a VerifiedProposal")
 	func verifyingPrivateProposal() throws {
 		let provider = Self.provider
 		let pair = try ProposalValidationTests.pair()
 		var bob = pair.groupB
-		let alice = pair.groupA
+		var alice = pair.groupA
 
 		let (proposalMessage, ref) = try bob.proposeUpdate(
 			provider, signingKey: pair.bob.signingKey)
@@ -265,17 +260,89 @@ struct PrivateReceiveTransitionTests {
 			return
 		}
 
-		let transition = try alice.verifying(provider, proposal: framedProposal)
+		let verified = try alice.verify(provider, proposal: framedProposal)
 		var store = MLS.RFC9420.ProposalStore()
-		let insertedRef = try store.insert(transition.output, provider)
+		let insertedRef = try store.insert(verified, provider)
 		#expect(insertedRef == ref)
 
-		// The transition's group consumed the generation: a replay is rejected.
-		let adopted = transition.group
+		// Alice's group consumed the generation: a replay is rejected.
 		#expect(
 			throws: MLS.RFC9420.GroupError.generationAlreadyConsumed(generation: 0)
 		) {
-			_ = try adopted.verifying(provider, proposal: framedProposal)
+			_ = try alice.verify(provider, proposal: framedProposal)
 		}
+	}
+
+	@Test("a private commit cannot be opened again after the group applies it")
+	func appliedPrivateCommitCannotBeReopened() throws {
+		let provider = Self.provider
+		let pair = try ConstructedRejectionTests.pair()
+		let alice = pair.groupA
+		var bob = pair.groupB
+
+		let commitOut = try alice.committing(
+			provider, proposals: [], signingKey: pair.alice.signingKey,
+			randomness: .generate(provider),
+			lifetimeCheck: .unchecked, framing: .privateMessage)
+		guard case .privateMessage(let privateCommit) = commitOut.output.message else {
+			Issue.record("expected a privateMessage-framed commit")
+			return
+		}
+
+		let validation = try bob.validate(
+			provider, commit: privateCommit, proposals: .init(), psk: { _ in nil })
+		guard case .pending(let pending) = validation else {
+			Issue.record("expected .pending")
+			return
+		}
+		let baseEpoch = bob.context.epoch
+		bob = try pending.apply(onto: bob).group
+		#expect(bob.context.epoch == baseEpoch + 1)
+		// A dropped consumption would come back as `.rejected(wrongEpoch)`, so
+		// only the thrown error shows the key was spent.
+		#expect(
+			throws: MLS.RFC9420.GroupError.generationAlreadyConsumed(generation: 0)
+		) {
+			_ = try bob.validate(
+				provider, commit: privateCommit, proposals: .init(),
+				psk: { _ in nil })
+		}
+	}
+
+	@Test("validate and verify refuse each other's messages and leave the group unchanged")
+	func refusedContentTypeLeavesGroupUnchanged() throws {
+		let provider = Self.provider
+		let pair = try ProposalValidationTests.pair()
+		var alice = pair.groupA
+		var bob = pair.groupB
+
+		let (proposalMessage, _) = try alice.proposeUpdate(
+			provider, signingKey: pair.alice.signingKey, framing: .privateMessage)
+		guard case .privateMessage(let proposal) = proposalMessage else {
+			Issue.record("expected a privateMessage-framed proposal")
+			return
+		}
+		let sent = try alice.committing(
+			provider, proposals: [], signingKey: pair.alice.signingKey,
+			randomness: .generate(provider),
+			lifetimeCheck: .unchecked, framing: .privateMessage)
+		guard case .privateMessage(let commit) = sent.output.message else {
+			Issue.record("expected a privateMessage-framed commit")
+			return
+		}
+
+		let before = try bob.makeSnapshot()
+		#expect(throws: MLS.RFC9420.GroupError.wrongContentType(.proposal)) {
+			_ = try bob.validate(
+				provider, commit: proposal, proposals: .init(), psk: { _ in nil })
+		}
+		#expect(throws: MLS.RFC9420.GroupError.wrongContentType(.commit)) {
+			_ = try bob.verify(provider, proposal: commit)
+		}
+		#expect(try bob.makeSnapshot() == before)
+
+		_ = try bob.verify(provider, proposal: proposal)
+		_ = try bob.validate(
+			provider, commit: commit, proposals: .init(), psk: { _ in nil })
 	}
 }

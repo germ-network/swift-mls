@@ -396,13 +396,12 @@ import Testing
 		guard case .privateMessage(let privateCommit) = message else {
 			throw MLS.Combiner.Error.commitShapeMismatch
 		}
-		let transition = try group.validating(
+		let validation = try group.validate(
 			Support.provider, commit: privateCommit, proposals: .init(),
 			psk: psk)
-		let adopted = transition.group
-		switch transition.takeOutput() {
+		switch consume validation {
 		case .pending(let pending):
-			let applied = try pending.apply(onto: adopted)
+			let applied = try pending.apply(onto: group)
 			group = applied.group
 			return applied.output
 		case .rejected(let rejection):

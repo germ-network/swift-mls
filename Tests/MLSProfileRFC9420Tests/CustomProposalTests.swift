@@ -229,10 +229,11 @@ struct CustomProposalTests {
 				case .privateMessage(let commit) = try MLS.RFC9420.Message(
 					mlsEncoded: bytes)
 			else { throw TestError.unexpectedFraming }
-			let transition = try pair.groupB.validating(
+			var groupB = pair.groupB
+			let validation = try groupB.validate(
 				Self.provider, commit: commit, proposals: .init(), psk: { _ in nil }
 			)
-			switch transition.takeOutput() {
+			switch consume validation {
 			case .pending(let pending): return pending.effects.events
 			case .rejected(let rejection): throw rejection.reason
 			}
@@ -291,8 +292,9 @@ struct CustomProposalTests {
 			pair, type: Self.typedPoint, body: Self.body, framing: .privateMessage)
 		guard case .privateMessage(let commit) = try MLS.RFC9420.Message(mlsEncoded: bytes)
 		else { throw TestError.unexpectedFraming }
+		var groupB = pair.groupB
 		#expect(throws: MLS.CodecError.unknownEnumValue(0xA1)) {
-			_ = try pair.groupB.validating(
+			_ = try groupB.validate(
 				Self.provider, commit: commit, proposals: .init(), psk: { _ in nil }
 			)
 		}

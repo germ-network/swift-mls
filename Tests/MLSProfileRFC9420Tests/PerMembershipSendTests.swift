@@ -149,7 +149,8 @@ struct PerMembershipSendTests {
 			Issue.record("expected a privateMessage-framed proposal")
 			return
 		}
-		_ = try f.aliceView.verifying(provider, proposal: framed)
+		var aliceView = f.aliceView
+		_ = try aliceView.verify(provider, proposal: framed)
 	}
 
 	@Test("an N > 1 composite round-trips its per-membership send state through a snapshot")
