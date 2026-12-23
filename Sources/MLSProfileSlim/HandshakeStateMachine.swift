@@ -53,7 +53,7 @@ extension MLS.Slim {
 		/// Authentic and valid: inspect `effects`, then `apply(onto:)`.
 		case pending(PendingCommit)
 		/// Authentic but invalid. Nothing to apply; for a private commit the
-		/// spent generation stays spent in the transition's `group`.
+		/// spent generation stays spent in the group.
 		case rejected(CommitRejection)
 		/// A private commit that decrypted and verified but references objects
 		/// this member cannot resolve yet. Its message key is spent, as RFC 9420
@@ -66,7 +66,7 @@ extension MLS.Slim {
 	public enum ProposalVerification: Sendable {
 		case verified(VerifiedProposal)
 		/// A private proposal that opened but failed verification. Nothing to
-		/// hold; the spent generation stays spent in the transition's `group`.
+		/// hold; the spent generation stays spent in the group.
 		case rejected(CommitRejection)
 		/// As ``CommitValidation/unresolved(_:)``, for a private proposal.
 		case unresolved(UnresolvedMessage)

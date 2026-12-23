@@ -27,7 +27,8 @@ _Avoid_: archive (an overloaded term elsewhere; here the container technology
 a Snapshot serializes into is not the Snapshot)
 
 **Transition**:
-The paired result of a state-advancing operation: the outputs plus the
-Snapshot that must be persisted with them. The pairing exists because neither
-half is safe to persist without the other.
+What a state-advancing operation produces: its outputs plus the new state,
+whose Snapshot must be persisted with them. Some operations return both; others
+change the group in place and return only the outputs. The two belong together
+because neither is safe to persist without the other.
 _Avoid_: result, update

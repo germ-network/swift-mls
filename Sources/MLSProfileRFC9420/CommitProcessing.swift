@@ -281,16 +281,15 @@ extension MLS.RFC9420.Group {
 				auth: message.auth))
 	}
 
-	/// Framing verification of a `PrivateMessage`-framed proposal (D17): the
-	/// private-framing counterpart of `verifying(proposal: PublicMessage)`.
-	/// Decrypting the message spends the sender's handshake generation (§9.2), so
-	/// this returns a `Transition`: `group` is the post-consumption state to
-	/// **adopt** (the consumption lives only there), the `output` is the
-	/// `VerifiedProposal` ready for `ProposalStore.insert`. Unlike a commit a
-	/// proposal has no deeper validity step here (§12.1 runs at commit time), so
-	/// there is no rejected arm — a non-proposal content type is refused on the
-	/// cleartext header before decrypting, and once the frame opens this never
-	/// throws.
+	/// Verify the framing of a `PrivateMessage`-framed proposal
+	///
+	/// The private-framing counterpart of `verifying(proposal: PublicMessage)`.
+	/// This decryption consumes the sender's handshake generation, mutating
+	/// the group in place.
+	///
+	/// Returns a `VerifiedProposal` ready for `ProposalStore.insert`.
+	/// This doesn't verify beyond the framing, which happens later
+	/// at commit time.
 	public mutating func verify(
 		_ provider: any MLS.CipherSuiteProvider,
 		decryptingProposal message: MLS.RFC9420.PrivateMessage
@@ -365,11 +364,16 @@ extension MLS.RFC9420.Group {
 			proposals: proposals, psk: psk, lifetimeCheck: lifetimeCheck)
 	}
 
-	/// Validates a `PrivateMessage`-framed commit without changing `self`.
+	/// Decrypts and validates a `PrivateMessage`-framed commit
 	///
-	/// Adopt the returned `group` even if the commit is `.rejected`: only it
-	/// records the spent generation. Then apply a `.pending` commit onto it.
+	/// The decryption mutates the group in place to consume the private message generation
 	/// If this throws, nothing was spent.
+	///
+	/// For now, save the group once you're finished with the message: either after
+	/// applying the commit, or after deciding not to.
+	///
+	/// `psk` runs while this group is being modified, so it must not access the
+	/// group. Look up anything it needs from the group before the call.
 	public mutating func validate(
 		_ provider: any MLS.CipherSuiteProvider,
 		decryptingCommit message: MLS.RFC9420.PrivateMessage,

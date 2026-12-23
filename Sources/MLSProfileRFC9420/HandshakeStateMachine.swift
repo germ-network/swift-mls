@@ -51,19 +51,18 @@ extension MLS.RFC9420 {
 			try group.makeSnapshot()
 		}
 
-		/// Consume the transition and hand back its `output` — the supported way
-		/// to move a `~Copyable` `Output` (e.g. `PendingCommit` / `CommitValidation`)
-		/// out to act on it, since a non-frozen public type's stored property
-		/// cannot be partially consumed across a module boundary. Read `group`
-		/// first; this consumes the transition, so it is called exactly once. For
-		/// a `Copyable` `Output`, reading `.output` directly is equivalent.
+		/// Consume the transition, handing back its output
+		///
+		/// This is the supported way to move a `~Copyable` `Output` (e.g. `PendingCommit` / `CommitValidation`)
+		/// out of the transition.
+		/// For a `Copyable` `Output`, reading `.output` directly is equivalent.
 		public consuming func takeOutput() -> Output {
 			output
 		}
 	}
 
-	/// What a successful join produced (slice 4c) — the join-side analogue of
-	/// `CommitEffects`: the joiner's own leaf, the Welcome's `signer`, and the
+	/// Result of a successful join, the analogue to `CommitEffects`:
+	/// the joiner's own leaf, the Welcome's `signer`, and the
 	/// group roster it just entered.
 	public struct JoinEffects: Sendable, Equatable {
 		public let myLeafIndex: MLS.LeafIndex
@@ -114,15 +113,10 @@ extension MLS.RFC9420 {
 		}
 	}
 
-	/// The outcome of `validating(commit: PrivateMessage)` (D17 §1.1). Decrypting
-	/// the frame spends the sender's handshake generation the moment its AEAD
-	/// opens (RFC 9420 §9.2), so **both** arms carry that consumption in the
-	/// enclosing `Transition.group` — the entry never throws after a successful
-	/// open, and adopting `group` keeps the generation spent whichever arm
-	/// results. `~Copyable` because `.pending` is.
+	/// The result of `validate(decryptingCommit:)`
 	public enum CommitValidation: ~Copyable, Sendable {
 		/// Authentic **and** valid: adjudicate `effects`, then `apply(onto:)` the
-		/// group you adopted.
+		/// same group.
 		case pending(PendingCommit)
 		/// Authentic (framing AEAD + signature) but **not** a valid commit — bad
 		/// confirmation tag, an invalid proposal list, and so on. There is nothing
