@@ -55,18 +55,18 @@ extension MLS.Slim {
 		/// Authentic but invalid. Nothing to apply; the spent generation stays
 		/// spent in the group.
 		case rejected(CommitRejection)
-		/// Decrypted and verified, but the commit references objects
-		/// this member cannot resolve yet. Its message key is spent, as RFC 9420
-		/// §9.2 requires once a message decrypts; retry with the held message
-		/// and a carrier holding `missing`.
+		/// Decrypted and verified, but the commit references objects this member
+		/// cannot resolve yet. Its message key is spent, as RFC 9420 §9.2
+		/// requires once a message decrypts; retry with the held message and a
+		/// carrier holding `missing`.
 		case unresolved(UnresolvedMessage)
 	}
 
 	/// The outcome of receiving an authentic private proposal.
 	public enum ProposalVerification: Sendable {
 		case verified(VerifiedProposal)
-		/// Opened but failed verification. Nothing to
-		/// hold; the spent generation stays spent in the group.
+		/// Opened but failed verification. Nothing to hold; the spent generation
+		/// stays spent in the group.
 		case rejected(CommitRejection)
 		/// As ``CommitValidation/unresolved(_:)``, for a proposal.
 		case unresolved(UnresolvedMessage)
