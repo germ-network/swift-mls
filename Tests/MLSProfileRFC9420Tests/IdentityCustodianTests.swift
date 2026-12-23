@@ -553,10 +553,7 @@ struct IdentityCustodianTests {
 		let protectResult = try await identity.protect(
 			provider, group: restored, applicationData: Data("hi bob".utf8))
 		let opened = try bobGroup.unprotect(provider, message: protectResult.message)
-		guard case .application(let data) = opened.content else {
-			Issue.record("expected application content")
-			return
-		}
+		let data = opened.applicationData
 		#expect(data == Data("hi bob".utf8))
 	}
 

@@ -196,10 +196,7 @@ struct SignerSeamTests {
 			sign: Self.plainClosure(provider, alice.signingKey),
 			reuseGuard: MLS.Framing.ReuseGuard(provider.randomBytes(4)))
 		let opened = try groupB.unprotect(provider, message: message)
-		guard case .application(let data) = opened.content else {
-			Issue.record("expected application content")
-			return
-		}
+		let data = opened.applicationData
 		#expect(data == Data("hello via closure".utf8))
 	}
 

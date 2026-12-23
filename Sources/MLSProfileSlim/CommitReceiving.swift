@@ -260,36 +260,37 @@ extension MLS.Slim.Group {
 		_ provider: any MLS.CipherSuiteProvider, _ message: MLS.PrivateMessage
 	) throws -> (group: Self, frame: Frame) {
 		var group = self
-		let opened = try group.core.openPrivate(
-			message, localLeaves: [membership.leafIndex], provider
-		) { reader in
-			try MLS.Slim.PrivateMessageContent.decode(
-				Data(try reader.readBytes(reader.bytesRemaining)),
-				contentType: message.contentType)
-		}
-		let framed = MLS.Slim.FramedContent(
-			groupID: message.groupID, epoch: message.epoch,
-			sender: .member(opened.senderData.leafIndex),
-			authenticatedData: message.authenticatedData, content: opened.body.content)
-		let wireFormat = MLS.Slim.Envelope.encrypted.wireFormat
-		guard case .signature(let signature) = opened.body.auth.signature,
-			try MLS.verifyWithLabel(
-				provider, publicKey: opened.senderSignatureKey,
-				label: "FramedContentTBS",
-				content: try framed.signedContent(
-					wireFormat: wireFormat, groupContext: opened.groupContext
-				).toBeSigned(), signature: signature.data)
-		else { throw MLS.CryptoError.signatureVerificationFailed }
-		group.core.commitConsumption(opened.pending)
-		return (
-			group,
-			Frame(
-				content: MLS.Slim.AuthenticatedContent(
-					wireFormat: wireFormat, content: framed,
-					auth: opened.body.auth),
-				sender: opened.senderData.leafIndex,
-				signatureKey: opened.senderSignatureKey)
-		)
+		let frame = try group.core.openPrivate(
+			message, localLeaves: [membership.leafIndex], provider,
+			decode: { reader in
+				try MLS.Slim.PrivateMessageContent.decode(
+					Data(try reader.readBytes(reader.bytesRemaining)),
+					contentType: message.contentType)
+			},
+			verify: { opened in
+				let framed = MLS.Slim.FramedContent(
+					groupID: message.groupID, epoch: message.epoch,
+					sender: .member(opened.senderData.leafIndex),
+					authenticatedData: message.authenticatedData,
+					content: opened.body.content)
+				let wireFormat = MLS.Slim.Envelope.encrypted.wireFormat
+				guard case .signature(let signature) = opened.body.auth.signature,
+					try MLS.verifyWithLabel(
+						provider, publicKey: opened.senderSignatureKey,
+						label: "FramedContentTBS",
+						content: try framed.signedContent(
+							wireFormat: wireFormat,
+							groupContext: opened.groupContext
+						).toBeSigned(), signature: signature.data)
+				else { throw MLS.CryptoError.signatureVerificationFailed }
+				return Frame(
+					content: MLS.Slim.AuthenticatedContent(
+						wireFormat: wireFormat, content: framed,
+						auth: opened.body.auth),
+					sender: opened.senderData.leafIndex,
+					signatureKey: opened.senderSignatureKey)
+			})
+		return (group, frame)
 	}
 
 	/// The outcome of a private commit whose key is spent: nothing throws.

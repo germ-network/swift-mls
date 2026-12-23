@@ -71,12 +71,8 @@ struct PerMembershipSendTests {
 		// Cross-decrypt on the pristine standalone views.
 		let openedByBob = try f.bobView.unprotect(provider, message: aMsg)
 		let openedByAlice = try f.aliceView.unprotect(provider, message: bMsg)
-		guard case .application(let da) = openedByBob.content,
-			case .application(let db) = openedByAlice.content
-		else {
-			Issue.record("expected application content")
-			return
-		}
+		let da = openedByBob.applicationData
+		let db = openedByAlice.applicationData
 		#expect(da == Data("from-alice".utf8))
 		#expect(db == Data("from-bob".utf8))
 	}
@@ -99,12 +95,8 @@ struct PerMembershipSendTests {
 		// Bob's view decrypts both — generation 0 then 1, no reuse.
 		let opened0 = try f.bobView.unprotect(provider, message: first)
 		let opened1 = try f.bobView.unprotect(provider, message: second)
-		guard case .application(let d0) = opened0.content,
-			case .application(let d1) = opened1.content
-		else {
-			Issue.record("expected application content")
-			return
-		}
+		let d0 = opened0.applicationData
+		let d1 = opened1.applicationData
 		#expect(d0 == Data("one".utf8))
 		#expect(d1 == Data("two".utf8))
 	}
@@ -161,13 +153,9 @@ struct PerMembershipSendTests {
 			Issue.record("expected a privateMessage-framed proposal")
 			return
 		}
-		let opened = try f.aliceView.unprotect(provider, message: framed)
-		guard case .proposal(let received) = opened.content else {
-			Issue.record("expected a proposal")
-			return
-		}
+		let opened = try f.aliceView.verifying(provider, proposal: framed)
 		var store = MLS.RFC9420.ProposalStore()
-		#expect(try store.insert(received, provider) == proposed.ref)
+		#expect(try store.insert(opened.output, provider) == proposed.ref)
 	}
 
 	@Test("an N > 1 composite round-trips its per-membership send state through a snapshot")
@@ -209,17 +197,11 @@ struct PerMembershipSendTests {
 		var bobView = f.bobView
 		for (message, expected) in [(a1, "a1"), (a2, "a2"), (a3, "a3")] {
 			let opened = try bobView.unprotect(provider, message: message)
-			guard case .application(let data) = opened.content else {
-				Issue.record("expected application content")
-				return
-			}
+			let data = opened.applicationData
 			#expect(data == Data(expected.utf8))
 		}
 		let openedBob = try f.aliceView.unprotect(provider, message: bobSend)
-		guard case .application(let db) = openedBob.content else {
-			Issue.record("expected application content")
-			return
-		}
+		let db = openedBob.applicationData
 		#expect(db == Data("b1".utf8))
 	}
 

@@ -608,11 +608,8 @@
 			else { throw invalid("ciphertext is not a private message") }
 			let opened = try state.group.unprotect(p, message: message)
 			entries[request.stateID] = .group(state)
-			guard case .application(let data) = opened.content else {
-				throw invalid("unprotected message was not application data")
-			}
 			var r = MlsClient_UnprotectResponse()
-			r.plaintext = data
+			r.plaintext = opened.applicationData
 			r.authenticatedData = opened.authenticatedData
 			return r
 		}

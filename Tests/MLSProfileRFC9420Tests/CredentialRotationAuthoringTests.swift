@@ -23,7 +23,6 @@ struct CredentialRotationAuthoringTests {
 
 	enum TestSetupError: Error {
 		case expectedProposalMessage
-		case expectedProposalContent
 		case expectedPublicCommit
 	}
 
@@ -85,11 +84,10 @@ struct CredentialRotationAuthoringTests {
 				provider, proposal: proposalMessage)
 			_ = try store.insert(verified, provider)
 		case .privateMessage(let proposalMessage):
-			let opened = try t.aliceView.unprotect(provider, message: proposalMessage)
-			guard case .proposal(let verified) = opened.content else {
-				throw TestSetupError.expectedProposalContent
-			}
-			_ = try store.insert(verified, provider)
+			let verified = try t.aliceView.verifying(
+				provider, proposal: proposalMessage)
+			t.aliceView = verified.group
+			_ = try store.insert(verified.output, provider)
 		default:
 			throw TestSetupError.expectedProposalMessage
 		}
@@ -164,10 +162,7 @@ struct CredentialRotationAuthoringTests {
 			provider, applicationData: plaintext,
 			signingKey: result.target.signingKey)
 		let opened = try t.aliceView.unprotect(provider, message: sealed)
-		guard case .application(let data) = opened.content else {
-			Issue.record("expected application content")
-			return
-		}
+		let data = opened.applicationData
 		#expect(data == plaintext)
 
 		let sealedOld = try t.bobView.protect(
@@ -273,10 +268,7 @@ struct CredentialRotationAuthoringTests {
 			provider, applicationData: plaintext,
 			signingKey: result.target.signingKey)
 		let opened = try t.bobView.unprotect(provider, message: sealed)
-		guard case .application(let data) = opened.content else {
-			Issue.record("expected application content")
-			return
-		}
+		let data = opened.applicationData
 		#expect(data == plaintext)
 
 		let sealedOld = try t.aliceView.protect(

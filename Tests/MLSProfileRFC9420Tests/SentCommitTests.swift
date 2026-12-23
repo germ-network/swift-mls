@@ -42,7 +42,9 @@ struct SentCommitTests {
 		// Bob decrypts the commit, consuming Alice's handshake generation 0 on his
 		// view of her chain.
 		var bob = pair.groupB
-		_ = try bob.unprotect(provider, message: commitMessage)
+		bob = try bob.validating(
+			provider, commit: commitMessage, proposals: .init(), psk: { _ in nil }
+		).group
 
 		// From the ADOPTED group, Alice's next private send is generation 1 — Bob
 		// decrypts it fine (distinct generation).
@@ -54,7 +56,7 @@ struct SentCommitTests {
 			Issue.record("expected a privateMessage-framed proposal")
 			return
 		}
-		_ = try bob.unprotect(provider, message: goodMessage)
+		bob = try bob.verifying(provider, proposal: goodMessage).group
 
 		// From the PRE-commit value — the generation-reuse bug: not adopting the
 		// consumption — Alice's next private send REUSES generation 0. Bob rejects
@@ -70,7 +72,7 @@ struct SentCommitTests {
 		#expect(
 			throws: MLS.RFC9420.GroupError.generationAlreadyConsumed(generation: 0)
 		) {
-			_ = try bob.unprotect(provider, message: reusedMessage)
+			_ = try bob.verifying(provider, proposal: reusedMessage)
 		}
 	}
 
@@ -137,7 +139,7 @@ struct SentCommitTests {
 		#expect(adopted.messageSecrets[baseEpoch] != nil)
 
 		// Applying the advance prunes to depth 0 — the old-epoch store is gone.
-		var advanced = try transition.takeOutput().takePending().apply(onto: adopted)
+		let advanced = try transition.takeOutput().takePending().apply(onto: adopted)
 			.group
 		#expect(advanced.context.epoch == baseEpoch + 1)
 		#expect(advanced.messageSecrets[baseEpoch] == nil)
@@ -145,7 +147,9 @@ struct SentCommitTests {
 		#expect(
 			throws: MLS.RFC9420.GroupError.messageFromUnretainedEpoch(epoch: baseEpoch)
 		) {
-			_ = try advanced.unprotect(provider, message: commitMessage)
+			_ = try advanced.validating(
+				provider, commit: commitMessage, proposals: .init(),
+				psk: { _ in nil })
 		}
 	}
 }

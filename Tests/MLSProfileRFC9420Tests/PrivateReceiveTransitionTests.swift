@@ -9,8 +9,7 @@ import Testing
 /// `PrivateMessage` advances a ratchet (a §9.2 consumption), so the receive
 /// entries hand back a `Transition`: the `group` is the post-consumption state
 /// to adopt, the `output` is the decrypted content / `CommitValidation` /
-/// `VerifiedProposal`. `peeking` is the one read-only exception (no consumption,
-/// application only).
+/// `VerifiedProposal`.
 @Suite("Private-receive transitions (D17 §1.1)")
 struct PrivateReceiveTransitionTests {
 	static let provider = ConstructedRejectionTests.provider
@@ -36,7 +35,7 @@ struct PrivateReceiveTransitionTests {
 		}
 
 		// Decline: adopt the post-consumption group, drop the (valid) delta.
-		var declined = try bob.validating(
+		let declined = try bob.validating(
 			provider, commit: privateCommit, proposals: .init(), psk: { _ in nil }
 		).group
 
@@ -45,7 +44,9 @@ struct PrivateReceiveTransitionTests {
 		#expect(
 			throws: MLS.RFC9420.GroupError.generationAlreadyConsumed(generation: 0)
 		) {
-			_ = try declined.unprotect(provider, message: privateCommit)
+			_ = try declined.validating(
+				provider, commit: privateCommit, proposals: .init(),
+				psk: { _ in nil })
 		}
 	}
 
@@ -119,7 +120,7 @@ struct PrivateReceiveTransitionTests {
 		// (authentically framed) commit is rejected AFTER its AEAD opened.
 		let transition = try bob.validating(
 			provider, commit: privateCommit, proposals: .init(), psk: { _ in nil })
-		var adopted = transition.group
+		let adopted = transition.group
 		switch transition.takeOutput() {
 		case .pending:
 			Issue.record("expected .rejected (Bob's store lacks the reference)")
@@ -132,7 +133,9 @@ struct PrivateReceiveTransitionTests {
 		#expect(
 			throws: MLS.RFC9420.GroupError.generationAlreadyConsumed(generation: 0)
 		) {
-			_ = try adopted.unprotect(provider, message: privateCommit)
+			_ = try adopted.validating(
+				provider, commit: privateCommit, proposals: .init(),
+				psk: { _ in nil })
 		}
 	}
 
@@ -153,10 +156,7 @@ struct PrivateReceiveTransitionTests {
 		let transition = try bob.unprotecting(provider, message)
 		#expect(transition.output.epoch == epoch)
 		#expect(transition.output.sender == alice.myLeafIndex)
-		guard case .application(let data) = transition.output.content else {
-			Issue.record("expected application content")
-			return
-		}
+		let data = transition.output.applicationData
 		#expect(data == Data("hi".utf8))
 
 		// The transition's group has the consumption: replaying the same message
@@ -167,6 +167,40 @@ struct PrivateReceiveTransitionTests {
 		) {
 			_ = try adopted.unprotect(provider, message: message)
 		}
+	}
+
+	@Test("unprotect refuses handshake messages without consuming them")
+	func unprotectRefusesHandshakes() throws {
+		let provider = Self.provider
+		let pair = try ProposalValidationTests.pair()
+		var alice = pair.groupA
+		var bob = pair.groupB
+
+		let proposalMessage = try alice.proposeUpdate(
+			provider, signingKey: pair.alice.signingKey, framing: .privateMessage
+		).message
+		guard case .privateMessage(let proposal) = proposalMessage else {
+			Issue.record("expected a privateMessage-framed proposal")
+			return
+		}
+		#expect(throws: MLS.RFC9420.GroupError.wrongContentType(.proposal)) {
+			_ = try bob.unprotect(provider, message: proposal)
+		}
+		bob = try bob.verifying(provider, proposal: proposal).group
+
+		let sent = try alice.committing(
+			provider, proposals: [], signingKey: pair.alice.signingKey,
+			randomness: .generate(provider),
+			lifetimeCheck: .unchecked, framing: .privateMessage)
+		guard case .privateMessage(let commit) = sent.output.message else {
+			Issue.record("expected a privateMessage-framed commit")
+			return
+		}
+		#expect(throws: MLS.RFC9420.GroupError.wrongContentType(.commit)) {
+			_ = try bob.unprotect(provider, message: commit)
+		}
+		_ = try bob.validating(
+			provider, commit: commit, proposals: .init(), psk: { _ in nil })
 	}
 
 	/// The receive-side twin of the §4 interleaving invariant: a private commit's
@@ -217,54 +251,6 @@ struct PrivateReceiveTransitionTests {
 		}
 	}
 
-	/// `peeking` is read-only: it recovers application content without advancing
-	/// the ratchet — `self`'s chains are untouched — so the same generation still
-	/// opens for real afterward, and it refuses handshake content.
-	@Test("peeking is read-only and refuses handshakes")
-	func peekingReadOnly() throws {
-		let provider = Self.provider
-		let pair = try ConstructedRejectionTests.pair()
-		var alice = pair.groupA
-		var bob = pair.groupB
-		let epoch = bob.context.epoch
-
-		let message = try alice.protect(
-			provider, applicationData: Data("peek".utf8),
-			signingKey: pair.alice.signingKey)
-
-		let peeked = try bob.peeking(provider, message)
-		guard case .application(let data) = peeked.content else {
-			Issue.record("expected application content")
-			return
-		}
-		#expect(data == Data("peek".utf8))
-
-		// Peeking touched nothing on `self`: the epoch's chains are still empty
-		// (no bootstrap, no consumption leaked onto the live group).
-		#expect(bob.messageSecrets[epoch]!.chains.isEmpty)
-
-		// And the same message still opens for real.
-		let opened = try bob.unprotect(provider, message: message)
-		guard case .application(let again) = opened.content else {
-			Issue.record("expected application content")
-			return
-		}
-		#expect(again == Data("peek".utf8))
-
-		// A handshake cannot be peeked (M5: no applicable handshake from a peek).
-		let commitOut = try alice.committing(
-			provider, proposals: [], signingKey: pair.alice.signingKey,
-			randomness: .generate(provider),
-			lifetimeCheck: .unchecked, framing: .privateMessage)
-		guard case .privateMessage(let privateCommit) = commitOut.output.message else {
-			Issue.record("expected a privateMessage-framed commit")
-			return
-		}
-		#expect(throws: MLS.RFC9420.GroupError.wrongContentType(.commit)) {
-			_ = try bob.peeking(provider, privateCommit)
-		}
-	}
-
 	/// `verifying(proposal:)` for a private-framed proposal is a transition too:
 	/// it consumes and hands back a `VerifiedProposal` for the store.
 	@Test("verifying(proposal:) private consumes and yields a VerifiedProposal")
@@ -288,11 +274,11 @@ struct PrivateReceiveTransitionTests {
 		#expect(insertedRef == ref)
 
 		// The transition's group consumed the generation: a replay is rejected.
-		var adopted = transition.group
+		let adopted = transition.group
 		#expect(
 			throws: MLS.RFC9420.GroupError.generationAlreadyConsumed(generation: 0)
 		) {
-			_ = try adopted.unprotect(provider, message: framedProposal)
+			_ = try adopted.verifying(provider, proposal: framedProposal)
 		}
 	}
 }

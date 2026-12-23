@@ -22,7 +22,6 @@ struct UpdateProposalAuthenticatedDataTests {
 	enum TestSetupError: Error {
 		case expectedPublicProposal
 		case expectedPrivateProposal
-		case expectedProposalContent
 		case expectedProposalMessage
 		case expectedPublicCommit
 	}
@@ -54,12 +53,10 @@ struct UpdateProposalAuthenticatedDataTests {
 			let verified = try t.aliceView.verifying(provider, proposal: sealed)
 			receivedRef = try store.insert(verified, provider)
 		case .privateMessage(let sealed):
-			let opened = try t.aliceView.unprotect(provider, message: sealed)
-			#expect(opened.authenticatedData == Self.ad)
-			guard case .proposal(let verified) = opened.content else {
-				throw TestSetupError.expectedProposalContent
-			}
-			receivedRef = try store.insert(verified, provider)
+			let verified = try t.aliceView.verifying(provider, proposal: sealed)
+			t.aliceView = verified.group
+			#expect(verified.output.content.content.authenticatedData == Self.ad)
+			receivedRef = try store.insert(verified.output, provider)
 		default:
 			throw TestSetupError.expectedProposalMessage
 		}
@@ -92,7 +89,7 @@ struct UpdateProposalAuthenticatedDataTests {
 	}
 
 	@Test(
-		"privateMessage: authenticatedData survives the wire, the receiver reads it back via unprotect, its ProposalRef matches, and a commit folding it by reference applies"
+		"privateMessage: authenticatedData survives the wire, the receiver reads it back via verifying, its ProposalRef matches, and a commit folding it by reference applies"
 	)
 	func roundTripsPrivate() throws {
 		try Self.roundTrips(framing: .privateMessage)
@@ -238,8 +235,8 @@ struct UpdateProposalAuthenticatedDataTests {
 	/// `PrivateMessage`'s own plaintext field (RFC 9420 §6.3) and only ever
 	/// binds the AEAD as associated data (§6.3.1's `PrivateContentAAD`), so a
 	/// wire-level tamper there is caught by the AEAD open, not a signature.
-	@Test("a flipped authenticatedData byte on a privateMessage's wire header fails unprotect")
-	func tamperedAuthenticatedDataFailsPrivateUnprotect() throws {
+	@Test("a flipped authenticatedData byte on a privateMessage's wire header fails verifying")
+	func tamperedAuthenticatedDataFailsPrivateVerifying() throws {
 		let provider = Self.provider
 		var t = try PerMembershipReceiveTests.trio()
 
@@ -253,7 +250,7 @@ struct UpdateProposalAuthenticatedDataTests {
 		sealed.authenticatedData[0] ^= 1
 
 		#expect {
-			_ = try t.aliceView.unprotect(provider, message: sealed)
+			_ = try t.aliceView.verifying(provider, proposal: sealed)
 		} throws: { error in
 			guard case MLS.CryptoError.aeadOpenFailed = error else {
 				return false

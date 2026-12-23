@@ -487,9 +487,14 @@ shapes, three obligations:
   `PublicMessage`-framed commit consumes nothing and yields no Transition
   until apply; receiving and authenticating short of the private AEAD open
   never advance state.
-- **Read-only decryption** (decrypting to display without owning the
-  persisted state) yields no Transition, and its derived state MUST be
-  discarded rather than persisted.
+- **Decryption without persisting** — by a process that displays messages but
+  does not own the persisted state, such as a notification extension — yields
+  the same Transition. That process holds a fork of the stored group. While it
+  runs, it MUST continue from the group each Transition returns, so that it
+  never reuses a key it has consumed, and it MUST NOT write the fork over the
+  stored Snapshot. It MUST decrypt application messages only. The stored group
+  has not consumed those keys, so its owner still processes the same messages;
+  reconciling the two is the application's responsibility.
 
 Therefore:
 
@@ -499,7 +504,9 @@ Therefore:
    outputs and snapshot in **one atomic write**, and MUST NOT act on the
    outputs before that write commits. Processing a batch of N messages and
    atomically persisting N outputs with only the final snapshot satisfies
-   this — intermediate snapshots need never be encoded.
+   this — intermediate snapshots need never be encoded. This rule binds the
+   process that owns the persisted state; one that never persists may act on
+   the outputs without a write.
 3. **A commit's epoch advance is applied only once it is canonical.** RFC
    9420 gives the Delivery Service the role of determining which commit
    begins the next epoch; a member MUST NOT apply a commit's epoch advance —
@@ -534,11 +541,11 @@ Therefore:
 7. **One writer per group.** At most one execution context may advance and
    persist a group's state at a time. Where a platform runs several
    processes against the same stored group — an application and a
-   notification extension, say — all but one MUST treat the group as
-   read-only and discard any state they derive. Two contexts each performing
-   a well-formed atomic write still lose one context's consumptions to the
-   other's, which re-arms consumed keys exactly as a rollback would (§7),
-   without any storage-level rollback having occurred.
+   notification extension, say — all but one MUST NOT persist the state they
+   derive. Two contexts each performing a well-formed atomic write still lose
+   one context's consumptions to the other's, which re-arms consumed keys
+   exactly as a rollback would (§7), without any storage-level rollback having
+   occurred.
 
 An implementation may offer **in-place** send and receive conveniences that
 apply their ratchet consumption to the live group directly, without a deferred
