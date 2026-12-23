@@ -81,8 +81,8 @@ extension MLS {
 		case wrongGroup
 		/// A message that isn't a commit was handed to commit processing.
 		case notACommit
-		/// A commit this member sent, or (in the RFC 9420 profile) one that
-		/// arrived in public framing, has no decrypted private message to save.
+		/// A commit this member sent, or one that arrived in public framing, has
+		/// no decrypted private message to save.
 		case notADecryptedCommit
 		/// Proposal verification was given a message whose framed content
 		/// isn't a proposal (also `ProposalStore.insert`'s defensive guard,

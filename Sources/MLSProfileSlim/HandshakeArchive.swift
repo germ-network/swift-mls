@@ -76,8 +76,8 @@ extension MLS.Slim.Group {
 	/// Decodes `archive`, checks it names this group and epoch and a member
 	/// sender, and for a private message re-verifies the inline framing
 	/// signature under that sender's current leaf key and this group's current
-	/// context. A public message's signature_ref is verified by the outcome
-	/// functions, which resolve it from the carrier.
+	/// context. A public proposal's signature_ref is verified by
+	/// `proposalOutcome`, which resolves it from the carrier.
 	func loadedHandshake(
 		_ provider: any MLS.CipherSuiteProvider, _ archive: SecretArchive,
 		allowingLocalSender: Bool

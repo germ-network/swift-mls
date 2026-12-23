@@ -118,6 +118,28 @@ struct CommitRetryTests {
 					committer: MLS.LeafIndex(value: 0))))
 	}
 
+	@Test("a path that fails at the decap is held before any PSK is asked for")
+	func aPathThatFailsAtTheDecapIsHeldBeforeAnyPSKIsAskedFor() throws {
+		let (alice, bob, a, b) = try Fixture.pair()
+		let id = Self.externalID("late", alice)
+		let sent = try Fixture.commit(
+			a, alice, proposals: [.proposal(.preSharedKey(id))], path: true,
+			framing: .encrypted, psk: Self.resolver([id], alice))
+		var withoutCiphertexts = sent.carrier
+		withoutCiphertexts.hpkeCiphertexts = []
+		var asked: [MLS.PreSharedKeyIdentifier] = []
+		let received = try Fixture.receive(
+			b, bob, sent.message, carrier: withoutCiphertexts,
+			psk: {
+				asked.append($0)
+				return nil
+			})
+		let held = try Self.held(received)
+		#expect(!held.missing.isEmpty)
+		#expect(held.preSharedKeyFailures.isEmpty)
+		#expect(asked.isEmpty)
+	}
+
 	@Test("two unavailable PSKs are both listed")
 	func twoUnavailablePSKsAreBothListed() throws {
 		let (alice, bob, a, b) = try Fixture.pair()

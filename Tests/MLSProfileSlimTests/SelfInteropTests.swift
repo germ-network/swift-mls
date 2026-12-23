@@ -196,7 +196,14 @@ import Testing
 		let sent = try Fixture.commit(
 			a, alice, proposals: [.proposal(.preSharedKey(identifier))], path: false,
 			framing: .encrypted, psk: { _ in secret })
-		let failure = MLS.Slim.UnresolvedReferences(missing: [])
+		let failure = MLS.Slim.UnresolvedReferences(
+			missing: [
+				MLS.Slim.ReferenceID(
+					MLS.Slim.HPKECiphertextRef(
+						Data(
+							repeating: 0x99,
+							count: alice.provider.hashSize)))
+			])
 		let received = try Fixture.receive(
 			b, bob, sent.message, carrier: sent.carrier, psk: { _ in throw failure })
 		let held = try #require(received.unresolved)
