@@ -157,13 +157,15 @@ extension Fixture {
 	static func openedContent(
 		_ group: MLS.Slim.Group, _ member: Member, _ message: MLS.PrivateMessage
 	) throws -> MLS.Slim.PrivateMessageContent {
-		try group.core.openPrivate(
-			message, localLeaves: [group.myLeafIndex], member.provider
-		) { reader in
-			try MLS.Slim.PrivateMessageContent.decode(
-				Data(try reader.readBytes(reader.bytesRemaining)),
-				contentType: message.contentType)
-		}.body
+		var copy = group
+		return try copy.core.openPrivate(
+			message, localLeaves: [copy.myLeafIndex], member.provider,
+			decode: { reader in
+				try MLS.Slim.PrivateMessageContent.decode(
+					Data(try reader.readBytes(reader.bytesRemaining)),
+					contentType: message.contentType)
+			},
+			verify: { $0.body })
 	}
 
 	/// An application message from `group`'s member with `signature` as its

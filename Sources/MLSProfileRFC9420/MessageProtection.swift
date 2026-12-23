@@ -10,9 +10,6 @@ import MLSTreeMath
 extension MLS.RFC9420.Group {
 
 	typealias MessageSecrets = MLS.GroupEngine.MessageSecrets
-
-	typealias PendingConsumption = MLS.GroupEngine.Core<MLS.RFC9420.EngineProjection>
-		.PendingConsumption
 }
 
 extension MLS.RFC9420.Group {
@@ -30,15 +27,6 @@ extension MLS.RFC9420.Group {
 			context: context, senderDataSecret: senderDataSecret,
 			encryptionSecret: encryptionSecret,
 			applicationExportSecret: applicationExportSecret)
-	}
-
-	func deriveMessageKey(
-		epoch: UInt64, leaf: MLS.LeafIndex, generation: UInt32,
-		isHandshake: Bool, _ provider: any MLS.CipherSuiteProvider
-	) throws -> (key: Data, nonce: Data, pending: PendingConsumption) {
-		try core.state.deriveReceiveKey(
-			epoch: epoch, leaf: leaf, generation: generation,
-			isHandshake: isHandshake, provider)
 	}
 }
 
@@ -262,24 +250,27 @@ extension MLS.RFC9420.Group {
 		_ provider: any MLS.CipherSuiteProvider,
 		_ message: MLS.RFC9420.PrivateMessage
 	) throws -> OpenedPrivate {
-		let opened = try core.state.openPrivate(
+		try core.state.openPrivate(
 			message,
-			localLeaves: memberships.map(\.leafIndex), provider
-		) {
-			try MLS.RFC9420.PrivateMessageContent.decodeBody(
-				from: &$0, contentType: message.contentType)
-		}
-		let authenticated = try MLS.RFC9420.authenticate(
-			provider, opened.body, of: message, senderData: opened.senderData,
-			groupContext: opened.groupContext,
-			// The verified key IS the returned key, by construction: verification
-			// uses the exact key surfaced on `Unprotected`, so the vouched-for key
-			// and the one that authenticated the frame cannot decouple.
-			verificationKey: opened.senderSignatureKey)
-		core.state.commitConsumption(opened.pending)
-		return OpenedPrivate(
-			authenticated: authenticated, senderLeaf: opened.senderData.leafIndex,
-			epoch: message.epoch, senderSignatureKey: opened.senderSignatureKey)
+			localLeaves: memberships.map(\.leafIndex), provider,
+			decode: {
+				try MLS.RFC9420.PrivateMessageContent.decodeBody(
+					from: &$0, contentType: message.contentType)
+			},
+			verify: { opened in
+				OpenedPrivate(
+					authenticated: try MLS.RFC9420.authenticate(
+						provider, opened.body, of: message,
+						senderData: opened.senderData,
+						groupContext: opened.groupContext,
+						// The verified key IS the returned key, by construction: verification
+						// uses the exact key surfaced on `Unprotected`, so the vouched-for key
+						// and the one that authenticated the frame cannot decouple.
+						verificationKey: opened.senderSignatureKey),
+					senderLeaf: opened.senderData.leafIndex,
+					epoch: message.epoch,
+					senderSignatureKey: opened.senderSignatureKey)
+			})
 	}
 
 	/// Receive a `PrivateMessage` as a transition (D17 §1.1). Decrypting a
