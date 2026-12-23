@@ -471,6 +471,11 @@ struct CommitArchiveTests {
 		}
 	}
 
+	@Test("the handshake archive format number is pinned")
+	func theHandshakeArchiveFormatNumberIsPinned() {
+		#expect(Slim.HandshakeArchive.currentFormat == 0x2_0002)
+	}
+
 	@Test("a sent commit has no archive")
 	func aSentCommitHasNoArchive() throws {
 		let (alice, _, a, _) = try Fixture.pair()

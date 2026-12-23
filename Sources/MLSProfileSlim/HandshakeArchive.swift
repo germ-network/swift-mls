@@ -23,8 +23,7 @@ extension MLS.Slim {
 			content: AuthenticatedContent, lifetimeCheck: MLS.LifetimeCheck
 		) {
 			let decoded = try MLS.GroupEngine.HandshakeArchive(
-				archive, format: currentFormat,
-				unsupported: { MLS.SnapshotError.unsupportedFormat($0) })
+				archive, format: currentFormat)
 			return (
 				try AuthenticatedContent(mlsEncoded: decoded.encodedContent),
 				decoded.lifetimeCheck

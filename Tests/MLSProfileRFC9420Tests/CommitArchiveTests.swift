@@ -410,6 +410,11 @@ struct CommitArchiveTests {
 		}
 	}
 
+	@Test("the handshake archive format number is pinned")
+	func theHandshakeArchiveFormatNumberIsPinned() {
+		#expect(MLS.RFC9420.HandshakeArchive.currentFormat == 0x2_0001)
+	}
+
 	@Test("a sent commit has no archive")
 	func aSentCommitHasNoArchive() throws {
 		let pair = try ProposalValidationTests.pair()

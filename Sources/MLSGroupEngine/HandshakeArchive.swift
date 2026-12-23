@@ -27,11 +27,12 @@ extension MLS.GroupEngine {
 		}
 
 		package init(
-			_ archive: SecretArchive, format expected: UInt64,
-			unsupported: (UInt64) -> any Error
+			_ archive: SecretArchive, format expected: UInt64
 		) throws {
 			let probe = try archive.decode(FormatProbe.self)
-			guard probe.format == expected else { throw unsupported(probe.format) }
+			guard probe.format == expected else {
+				throw MLS.SnapshotError.unsupportedFormat(probe.format)
+			}
 			self = try archive.decode(HandshakeArchive.self)
 		}
 
