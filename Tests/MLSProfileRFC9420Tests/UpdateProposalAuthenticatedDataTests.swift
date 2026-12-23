@@ -45,6 +45,8 @@ struct UpdateProposalAuthenticatedDataTests {
 		let received = try MLS.RFC9420.Message(mlsEncoded: try message.mlsEncoded())
 
 		var store = MLS.RFC9420.ProposalStore()
+		var bobStore = MLS.RFC9420.ProposalStore()
+		#expect(try bobStore.insert(proposed.verified, provider) == ref)
 		let receivedRef: MLS.HashReference
 		switch received {
 		case .publicMessage(let sealed):
@@ -79,7 +81,7 @@ struct UpdateProposalAuthenticatedDataTests {
 		t.aliceView = applied.group
 
 		try t.bobView.process(
-			provider, commit: commitMessage, proposals: store, psk: { _ in nil })
+			provider, commit: commitMessage, proposals: bobStore, psk: { _ in nil })
 	}
 
 	@Test(

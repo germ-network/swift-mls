@@ -517,7 +517,8 @@ struct SelfInteropTests {
 		let proposed = try groupB.proposeUpdate(
 			provider, signingKey: bob.signingKey)
 		let (msgA, refA) = (proposed.message, proposed.ref)
-		_ = try groupB.proposeUpdate(provider, signingKey: bob.signingKey)
+		let proposedB = try groupB.proposeUpdate(
+			provider, signingKey: bob.signingKey)
 		#expect(groupB.pendingUpdates?.updates.count == 2)
 		guard case .privateMessage(let framedA) = msgA else {
 			Issue.record("expected a privateMessage-framed proposal")
@@ -538,7 +539,10 @@ struct SelfInteropTests {
 			provider, proposals: [.reference(refA)], proposalStore: store,
 			signingKey: alice.signingKey, randomness: .generate(provider))
 		groupA = commit.group
-		try Self.processPrivate(&groupB, provider, commit.commit, proposals: store)
+		var bobStore = MLS.RFC9420.ProposalStore()
+		#expect(try bobStore.insert(proposed.verified, provider) == refA)
+		#expect(try bobStore.insert(proposedB.verified, provider) == proposedB.ref)
+		try Self.processPrivate(&groupB, provider, commit.commit, proposals: bobStore)
 		Self.assertConverged(groupA, groupB)
 
 		// Eviction: advancing the epoch cleared the whole retained set.

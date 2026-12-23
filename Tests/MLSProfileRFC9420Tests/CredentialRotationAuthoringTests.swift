@@ -77,6 +77,8 @@ struct CredentialRotationAuthoringTests {
 		let (message, ref) = (proposed.message, proposed.ref)
 
 		var store = MLS.RFC9420.ProposalStore()
+		var bobStore = MLS.RFC9420.ProposalStore()
+		_ = try bobStore.insert(proposed.verified, provider)
 		switch message {
 		case .publicMessage(let proposalMessage):
 			let verified = try t.aliceView.verifying(
@@ -108,7 +110,7 @@ struct CredentialRotationAuthoringTests {
 		t.aliceView = applied.group
 
 		try t.bobView.process(
-			provider, commit: commitMessage, proposals: store, psk: { _ in nil })
+			provider, commit: commitMessage, proposals: bobStore, psk: { _ in nil })
 
 		return (t, target, bobLeaf, oldPresentation, events)
 	}
@@ -520,9 +522,12 @@ struct CredentialRotationAuthoringTests {
 	}
 
 	@Test(
-		"SC-1: proposeUpdate -- a closure that mis-routes .framedContent to an unrelated key is caught at authoring, before the proposal is ever sent"
+		"SC-1: proposeUpdate -- a closure that mis-routes .framedContent to an unrelated key is caught at authoring, before the proposal is ever sent",
+		arguments: [MLS.RFC9420.Group.HandshakeFraming.publicMessage, .privateMessage]
 	)
-	func proposeUpdateMisroutedEnvelopeSignatureTripsSelfVerify() throws {
+	func proposeUpdateMisroutedEnvelopeSignatureTripsSelfVerify(
+		framing: MLS.RFC9420.Group.HandshakeFraming
+	) throws {
 		let provider = Self.provider
 		var t = try PerMembershipReceiveTests.trio()
 		// See the analogous S2 test above for why this is captured as a plain
@@ -542,7 +547,7 @@ struct CredentialRotationAuthoringTests {
 		}
 
 		#expect {
-			_ = try t.bobView.proposeUpdate(provider, sign: misrouted)
+			_ = try t.bobView.proposeUpdate(provider, sign: misrouted, framing: framing)
 		} throws: { error in
 			guard case MLS.CryptoError.signatureVerificationFailed = error else {
 				return false

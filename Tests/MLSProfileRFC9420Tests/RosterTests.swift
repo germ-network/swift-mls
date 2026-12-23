@@ -65,6 +65,8 @@ struct RosterTests {
 		}
 		var store = MLS.RFC9420.ProposalStore()
 		_ = try store.insert(framedContent, suite)
+		var bobStore = MLS.RFC9420.ProposalStore()
+		_ = try bobStore.insert(proposed.verified, suite)
 
 		let charlieMember = try SelfInteropTests.member("charlie")
 		let commitUpdateAndAdd = try alice.commit(
@@ -76,7 +78,7 @@ struct RosterTests {
 		try assertRosterParity(alice)
 
 		try SelfInteropTests.processPrivate(
-			&bob, suite, commitUpdateAndAdd.commit, proposals: store)
+			&bob, suite, commitUpdateAndAdd.commit, proposals: bobStore)
 		try assertRosterParity(bob)
 
 		// 4. Remove Charlie + Path
