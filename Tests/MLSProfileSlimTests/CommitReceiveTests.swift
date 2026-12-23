@@ -322,11 +322,11 @@ import Testing
 			a, alice, proposals: [Fixture.add(carol)], carrier: carol.carrier,
 			path: false,
 			framing: .encrypted)
-		let transition = try b.validating(
+		var live = b
+		let validation = try live.validate(
 			bob.provider, commit: sent.message, carrier: Slim.LargeObjectCarrier(),
 			lifetimeCheck: .unchecked)
-		let live = transition.group
-		let received = try Fixture.outcome(transition.takeOutput(), live)
+		let received = try Fixture.outcome(validation, live)
 		let held = try #require(received.unresolved)
 		#expect(held.missing == leafRefs(carol.keyPackage.leafNode))
 		#expect(held.sender == MLS.LeafIndex(value: 0))
@@ -451,9 +451,9 @@ import Testing
 			content: .proposal(.update(leaf.leaf)))
 		let sent = try Fixture.publicMessage(
 			from: group, bob, framed, carrier: leaf.objects)
-		let verification = try receiver.verifying(
-			receiverMember.provider, proposal: sent.message, carrier: sent.carrier
-		).output
+		var receiver = receiver
+		let verification = try receiver.verify(
+			receiverMember.provider, proposal: sent.message, carrier: sent.carrier)
 		guard case .verified(let proposal) = verification else {
 			throw Fixture.Failure("proposal not verified")
 		}
@@ -598,10 +598,11 @@ import Testing
 			a, alice, proposals: [Fixture.add(carol)], carrier: carol.carrier,
 			path: false)
 		let moved = try Fixture.receive(b, bob, other).applied
-		let transition = try b.validating(
+		var receiver = b
+		let validation = try receiver.validate(
 			bob.provider, commit: sent.message, carrier: sent.carrier,
 			lifetimeCheck: .unchecked)
-		switch transition.takeOutput() {
+		switch consume validation {
 		case .pending(let pending):
 			do {
 				_ = try pending.apply(onto: moved)
@@ -614,7 +615,7 @@ import Testing
 	}
 
 	@Test(
-		"after adopting a private commit's returned group, the committer's next handshake message opens at a peer, and one re-sealed from the old group value is rejected as a consumed generation"
+		"after validating a private commit, the committer's next handshake message opens at a peer, and one re-sealed from the old group value is rejected as a consumed generation"
 	)
 	func privateCommitSpendsHandshakeGeneration() throws {
 		let (alice, bob, a, b) = try Fixture.pair()
@@ -622,10 +623,10 @@ import Testing
 		let resealed = try Fixture.commit(a, alice, framing: .encrypted)
 		let second = try Fixture.commit(first.before, alice, framing: .encrypted)
 
-		let transition = try b.validating(
+		var spent = b
+		_ = try spent.validate(
 			bob.provider, commit: first.message, carrier: first.carrier,
 			lifetimeCheck: .unchecked)
-		let spent = transition.group
 		#expect(throws: MLS.GroupError.generationAlreadyConsumed(generation: 0)) {
 			try Fixture.receive(spent, bob, resealed)
 		}
@@ -734,5 +735,61 @@ import Testing
 		}
 		#expect(!kept.contains(carol.keyPackage.leafNode.signatureRef))
 		#expect(kept.contains(dave.keyPackage.leafNode.signatureRef))
+	}
+
+	@Test(
+		"receiving a public handshake message, or refusing a private one, leaves the group unchanged"
+	)
+	func messagesThatSpendNothingLeaveGroupUnchanged() throws {
+		let (alice, bob, a, b) = try Fixture.pair()
+		var receiver = b
+		let before = try receiver.makeSnapshot()
+
+		let publicCommit = try Fixture.commit(a, alice)
+		let validation = try receiver.validate(
+			bob.provider, commit: publicCommit.message, carrier: publicCommit.carrier,
+			lifetimeCheck: .unchecked)
+		guard case .pending = consume validation else {
+			throw Fixture.Failure("public commit not pending")
+		}
+		#expect(try receiver.makeSnapshot() == before)
+
+		let publicProposal = try a.proposing(
+			alice.provider, .remove(MLS.LeafIndex(value: 1)), sign: alice.sign,
+			framing: .clear
+		).output
+		let verification = try receiver.verify(
+			bob.provider, proposal: publicProposal.message,
+			carrier: publicProposal.carrier)
+		guard case .verified = verification else {
+			throw Fixture.Failure("public proposal not verified")
+		}
+		#expect(try receiver.makeSnapshot() == before)
+
+		let privateProposal = try a.proposing(
+			alice.provider, .remove(MLS.LeafIndex(value: 1)), sign: alice.sign,
+			framing: .encrypted
+		).output
+		#expect(throws: MLS.GroupError.notACommit) {
+			_ = try receiver.validate(
+				bob.provider, commit: privateProposal.message,
+				carrier: privateProposal.carrier, lifetimeCheck: .unchecked)
+		}
+		#expect(try receiver.makeSnapshot() == before)
+
+		let privateCommit = try Fixture.commit(a, alice, framing: .encrypted)
+		#expect(throws: MLS.GroupError.notAProposal) {
+			_ = try receiver.verify(
+				bob.provider, proposal: privateCommit.message,
+				carrier: privateCommit.carrier)
+		}
+		#expect(try receiver.makeSnapshot() == before)
+
+		let opened = try receiver.validate(
+			bob.provider, commit: privateCommit.message,
+			carrier: privateCommit.carrier, lifetimeCheck: .unchecked)
+		guard case .pending = consume opened else {
+			throw Fixture.Failure("private commit not pending")
+		}
 	}
 }

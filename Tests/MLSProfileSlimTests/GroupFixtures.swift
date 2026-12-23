@@ -196,12 +196,12 @@ extension Fixture {
 		psk: (MLS.PreSharedKeyIdentifier) throws -> SecretBytes? = { _ in nil },
 		lifetimeCheck: MLS.LifetimeCheck = .unchecked
 	) throws -> Received {
-		let transition = try group.validating(
+		var live = group
+		let validation = try live.validate(
 			member.provider, commit: message, carrier: carrier,
 			verifiedProposals: verifiedProposals, psk: psk, lifetimeCheck: lifetimeCheck
 		)
-		let live = transition.group
-		return try outcome(transition.takeOutput(), live)
+		return try outcome(validation, live)
 	}
 
 	static func outcome(

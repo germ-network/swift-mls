@@ -38,31 +38,27 @@ extension MLS.Slim.Group {
 	/// `referencedProposalWrongEpoch` or `wrongGroup`. The
 	/// group's post-commit check, if any, runs after the confirmation tag
 	/// verifies, on this entry and on the held retry.
-	public func validating(
+	public mutating func validate(
 		_ provider: any MLS.CipherSuiteProvider,
 		commit message: MLS.Slim.Message,
 		carrier: MLS.Slim.LargeObjectCarrier = .init(),
 		verifiedProposals: [MLS.Slim.VerifiedProposal] = [],
 		psk: (MLS.PreSharedKeyIdentifier) throws -> SecretBytes? = { _ in nil },
 		lifetimeCheck: MLS.LifetimeCheck
-	) throws -> MLS.Slim.Transition<MLS.Slim.CommitValidation> {
+	) throws -> MLS.Slim.CommitValidation {
 		switch message {
 		case .publicMessage(let message):
 			let frame = try publicFrame(provider, message, expecting: .commit)
-			return MLS.Slim.Transition(
-				group: self,
-				output: try commitOutcome(
-					provider, frame, carrier: carrier,
-					verifiedProposals: verifiedProposals, psk: psk,
-					lifetimeCheck: lifetimeCheck, verifying: message))
+			return try commitOutcome(
+				provider, frame, carrier: carrier,
+				verifiedProposals: verifiedProposals, psk: psk,
+				lifetimeCheck: lifetimeCheck, verifying: message)
 		case .privateMessage(let message):
-			let (group, frame) = try privateFrame(provider, message, expecting: .commit)
-			return MLS.Slim.Transition(
-				group: group,
-				output: group.privateCommitOutcome(
-					provider, frame, carrier: carrier,
-					verifiedProposals: verifiedProposals, psk: psk,
-					lifetimeCheck: lifetimeCheck))
+			let frame = try privateFrame(provider, message, expecting: .commit)
+			return privateCommitOutcome(
+				provider, frame, carrier: carrier,
+				verifiedProposals: verifiedProposals, psk: psk,
+				lifetimeCheck: lifetimeCheck)
 		default:
 			throw MLS.GroupError.notACommit
 		}
@@ -101,25 +97,19 @@ extension MLS.Slim.Group {
 	/// resolution or verification error otherwise. A message
 	/// that is not a proposal throws `notAProposal`. Whether the proposal is
 	/// valid to commit is decided when a commit names it.
-	public func verifying(
+	public mutating func verify(
 		_ provider: any MLS.CipherSuiteProvider,
 		proposal message: MLS.Slim.Message,
 		carrier: MLS.Slim.LargeObjectCarrier = .init()
-	) throws -> MLS.Slim.Transition<MLS.Slim.ProposalVerification> {
+	) throws -> MLS.Slim.ProposalVerification {
 		switch message {
 		case .publicMessage(let message):
 			let frame = try publicFrame(provider, message, expecting: .proposal)
-			return MLS.Slim.Transition(
-				group: self,
-				output: try proposalOutcome(
-					provider, frame, carrier: carrier, verifying: message))
+			return try proposalOutcome(
+				provider, frame, carrier: carrier, verifying: message)
 		case .privateMessage(let message):
-			let (group, frame) = try privateFrame(
-				provider, message, expecting: .proposal)
-			return MLS.Slim.Transition(
-				group: group,
-				output: group.privateProposalOutcome(
-					provider, frame, carrier: carrier))
+			let frame = try privateFrame(provider, message, expecting: .proposal)
+			return privateProposalOutcome(provider, frame, carrier: carrier)
 		default:
 			throw MLS.GroupError.notAProposal
 		}
@@ -152,7 +142,8 @@ extension MLS.Slim.Group {
 		guard message.contentType == .application else {
 			throw MLS.GroupError.wrongContentType(message.contentType)
 		}
-		let (group, frame) = try openedFrame(provider, message)
+		var group = self
+		let frame = try group.openedFrame(provider, message)
 		guard case .application(let data) = frame.content.content.content else {
 			throw MLS.GroupError.wrongContentType(message.contentType)
 		}
@@ -241,10 +232,10 @@ extension MLS.Slim.Group {
 
 	/// Group, epoch and content type, then the AEAD and the inline framing
 	/// signature. Returns the group with the opened key's generation spent.
-	func privateFrame(
+	mutating func privateFrame(
 		_ provider: any MLS.CipherSuiteProvider, _ message: MLS.PrivateMessage,
 		expecting kind: MLS.ContentType
-	) throws -> (group: Self, frame: Frame) {
+	) throws -> Frame {
 		guard message.epoch == context.epoch else {
 			throw MLS.GroupError.wrongEpoch(
 				expected: context.epoch, actual: message.epoch)
@@ -256,11 +247,10 @@ extension MLS.Slim.Group {
 	/// The AEAD and the inline framing signature of `message`, which may be
 	/// from a retained earlier epoch. Returns the group with the opened key's
 	/// generation spent.
-	func openedFrame(
+	mutating func openedFrame(
 		_ provider: any MLS.CipherSuiteProvider, _ message: MLS.PrivateMessage
-	) throws -> (group: Self, frame: Frame) {
-		var group = self
-		let frame = try group.core.openPrivate(
+	) throws -> Frame {
+		try core.openPrivate(
 			message, localLeaves: [membership.leafIndex], provider,
 			decode: { reader in
 				try MLS.Slim.PrivateMessageContent.decode(
@@ -290,7 +280,6 @@ extension MLS.Slim.Group {
 					sender: opened.senderData.leafIndex,
 					signatureKey: opened.senderSignatureKey)
 			})
-		return (group, frame)
 	}
 
 	/// The outcome of a private commit whose key is spent: nothing throws.

@@ -122,11 +122,12 @@ import Testing
 		let transition = try b.proposingUpdate(
 			bob.provider, encryptionKey: keys, sign: bob.sign, framing: .clear)
 		let proposed = transition.output
+		var aliceReceiving = a
 		guard
-			case .verified(let seen) = try a.verifying(
+			case .verified(let seen) = try aliceReceiving.verify(
 				alice.provider, proposal: proposed.message,
 				carrier: proposed.carrier
-			).output
+			)
 		else { throw Fixture.Failure("proposal not verified") }
 		let commit = try Fixture.commit(
 			a, alice, proposals: [.reference(seen.ref)], verifiedProposals: [seen])
