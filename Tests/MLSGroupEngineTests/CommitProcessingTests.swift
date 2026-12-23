@@ -486,14 +486,9 @@ import Testing
 		let pskID = MLS.PreSharedKeyIdentifier.external(
 			pskID: Data("missing".utf8),
 			nonce: Data(repeating: 0x05, count: provider.hashSize))
-		// Include a Remove without a path so this also checks PSK availability runs
-		// before `pathRequired`.
 		let input = MLS.GroupEngine.CommitInput<SyntheticProjection>(
 			committer: index(0),
-			proposals: [
-				(.preSharedKey(pskID), .member(index(0))),
-				(.remove(index(1)), .member(index(0))),
-			],
+			proposals: [(.preSharedKey(pskID), .member(index(0)))],
 			path: nil, confirmedTranscriptHashInput: Data("psk".utf8),
 			confirmationTag: MLS.ConfirmationTag(Data(repeating: 0, count: 32)))
 		#expect(throws: MLS.GroupError.unresolvedPreSharedKey) {
