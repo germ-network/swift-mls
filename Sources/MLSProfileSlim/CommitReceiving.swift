@@ -21,7 +21,7 @@ extension MLS.Slim.Group {
 	///   ``MLS/Slim/UnresolvedReferences``; resubmit it with more objects.
 	/// - A private commit with an unresolvable reference returns
 	///   `.unresolved`: its key is spent, so retry with
-	///   ``validating(_:held:carrier:verifiedProposals:psk:lifetimeCheck:)``.
+	///   ``validating(_:held:carrier:verifiedProposals:psk:)``.
 	///
 	/// A private commit that opens but isn't valid returns `.rejected`: its
 	/// key is spent. If this throws, nothing was spent.
@@ -68,8 +68,7 @@ extension MLS.Slim.Group {
 		held message: MLS.Slim.UnresolvedMessage,
 		carrier: MLS.Slim.LargeObjectCarrier,
 		verifiedProposals: [MLS.Slim.VerifiedProposal] = [],
-		psk: (MLS.PreSharedKeyIdentifier) throws -> SecretBytes? = { _ in nil },
-		lifetimeCheck: MLS.LifetimeCheck
+		psk: (MLS.PreSharedKeyIdentifier) throws -> SecretBytes? = { _ in nil }
 	) throws -> MLS.Slim.CommitValidation {
 		try requireCurrent(message)
 		guard case .commit = message.frame.content.content.content else {
@@ -78,7 +77,7 @@ extension MLS.Slim.Group {
 		return privateCommitOutcome(
 			provider, message.frame, carrier: carrier,
 			verifiedProposals: verifiedProposals, psk: psk,
-			lifetimeCheck: lifetimeCheck)
+			lifetimeCheck: message.lifetimeCheck)
 	}
 
 	/// Verifies a proposal message and resolves its slim references
@@ -284,7 +283,9 @@ extension MLS.Slim.Group {
 		} catch let error as MLS.Slim.UnresolvedReferences {
 			return .unresolved(
 				MLS.Slim.UnresolvedMessage(
-					missing: error.missing, frame: frame))
+					missing: error.missing, missingProposals: [],
+					preSharedKeyFailures: [], frame: frame, base: context,
+					lifetimeCheck: lifetimeCheck))
 		} catch {
 			return .rejected(
 				MLS.CommitRejection(
@@ -468,7 +469,9 @@ extension MLS.Slim.Group {
 		} catch let error as MLS.Slim.UnresolvedReferences {
 			return .unresolved(
 				MLS.Slim.UnresolvedMessage(
-					missing: error.missing, frame: frame))
+					missing: error.missing, missingProposals: [],
+					preSharedKeyFailures: [], frame: frame, base: context,
+					lifetimeCheck: .unchecked))
 		} catch {
 			return .rejected(
 				MLS.CommitRejection(

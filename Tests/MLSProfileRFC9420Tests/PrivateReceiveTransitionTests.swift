@@ -77,6 +77,8 @@ struct PrivateReceiveTransitionTests {
 			#expect(advanced.context.epoch == baseEpoch + 1)
 		case .rejected(let rejection):
 			Issue.record("expected .pending, got .rejected: \(rejection.reason)")
+		case .unresolved:
+			Issue.record("expected .pending, got .unresolved")
 		}
 	}
 
@@ -125,6 +127,8 @@ struct PrivateReceiveTransitionTests {
 		case .rejected(let rejection):
 			#expect(rejection.sender == aliceLeaf)
 			#expect(rejection.epoch == epoch)
+		case .unresolved:
+			Issue.record("expected .rejected, got .unresolved")
 		}
 
 		// The consumption was kept on Bob's group: a replay is rejected.

@@ -7,6 +7,7 @@ import MLSGroupEngine
 import MLSKeySchedule
 import MLSTreeKEM
 import MLSTreeMath
+import MLSVocabulary
 import SecretBytes
 
 // D17 — the handshake state machine expressed in types. The
@@ -125,6 +126,17 @@ extension MLS.RFC9420 {
 		/// it is committer misbehaviour the application (RFC 9420 §5.3.1's
 		/// Authentication Service) may act on.
 		case rejected(CommitRejection)
+		case unresolved(UnresolvedCommit)
+	}
+
+	public struct UnresolvedCommit: Sendable {
+		public let missingProposals: Set<MLS.HashReference>
+		public let preSharedKeyFailures: [MLS.PreSharedKeyFailure]
+		public let sender: MLS.LeafIndex
+		public var epoch: UInt64 { content.content.epoch }
+		let content: AuthenticatedContent
+		let base: GroupContext
+		let lifetimeCheck: LifetimeCheck
 	}
 
 	/// Sending a commit (D17 §1.1, table row 33). The committer seals the commit

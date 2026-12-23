@@ -235,6 +235,9 @@ struct CommitEffectsTests {
 		case .rejected(let rejection):
 			Issue.record("expected .pending, got .rejected: \(rejection.reason)")
 			return
+		case .unresolved:
+			Issue.record("expected .pending, got .unresolved")
+			return
 		}
 		// A replay of Alice's commit is rejected — the generation is spent.
 		#expect(throws: MLS.RFC9420.GroupError.self) {

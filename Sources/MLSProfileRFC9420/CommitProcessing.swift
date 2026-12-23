@@ -404,6 +404,15 @@ extension MLS.RFC9420.Group {
 		}
 	}
 
+	public func validating(
+		_ provider: any MLS.CipherSuiteProvider,
+		held commit: MLS.RFC9420.UnresolvedCommit,
+		proposals: MLS.RFC9420.ProposalStore,
+		psk: (MLS.RFC9420.PreSharedKeyIdentifier) throws -> SecretBytes?
+	) throws -> MLS.RFC9420.CommitValidation {
+		fatalError("unimplemented")
+	}
+
 	/// The core of commit processing, on an *already authenticated* frame,
 	/// as specified in RFC 9420 §12.4.2 from the proposal-validation bullet onward
 	///

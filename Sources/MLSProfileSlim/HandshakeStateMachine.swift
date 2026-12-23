@@ -80,9 +80,13 @@ extension MLS.Slim {
 	public struct UnresolvedMessage: Sendable {
 		/// What to fetch before retrying.
 		public let missing: Set<ReferenceID>
+		public let missingProposals: Set<MLS.HashReference>
+		public let preSharedKeyFailures: [MLS.PreSharedKeyFailure]
 		public var sender: MLS.LeafIndex { frame.sender }
 		public var epoch: UInt64 { frame.content.content.epoch }
 		let frame: Group.Frame
+		let base: MLS.GroupContext
+		let lifetimeCheck: MLS.LifetimeCheck
 	}
 
 	/// A validated epoch advance, applied onto the live group with

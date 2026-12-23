@@ -276,8 +276,7 @@ import Testing
 		}
 		#expect(throws: MLS.GroupError.notACommit) {
 			try b.validating(
-				bob.provider, held: held, carrier: sent.carrier,
-				lifetimeCheck: .unchecked)
+				bob.provider, held: held, carrier: sent.carrier)
 		}
 	}
 
