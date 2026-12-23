@@ -129,6 +129,11 @@ extension MLS.RFC9420 {
 		case unresolved(UnresolvedCommit)
 	}
 
+	struct OpenedCommit: Sendable {
+		let content: AuthenticatedContent
+		let lifetimeCheck: LifetimeCheck
+	}
+
 	public struct UnresolvedCommit: Sendable {
 		public let missingProposals: Set<MLS.HashReference>
 		public let preSharedKeyFailures: [MLS.PreSharedKeyFailure]
@@ -199,6 +204,9 @@ extension MLS.RFC9420 {
 	public struct PendingCommit: ~Copyable, Sendable {
 		public let effects: CommitEffects
 		let delta: MLS.GroupEngine.EpochDelta<EngineProjection>
+		/// The opened private commit this was validated from, kept so it can be
+		/// archived. `nil` for a commit this member sent and for a public one.
+		let opened: OpenedCommit?
 
 		/// The **entire** `GroupContext` this delta was validated against;
 		/// `apply(onto:)` requires `live.context == base` (D17 §4).
@@ -239,9 +247,13 @@ extension MLS.RFC9420 {
 		/// exactly these memberships from the composite, leaving the survivors.
 		var removedMemberships: Set<MLS.LeafIndex> { delta.removedMemberships }
 
-		init(_ validated: consuming MLS.GroupEngine.ValidatedCommit<EngineProjection>) {
+		init(
+			_ validated: consuming MLS.GroupEngine.ValidatedCommit<EngineProjection>,
+			opened: OpenedCommit? = nil
+		) {
 			self.effects = validated.effects
 			self.delta = validated.takeDelta()
+			self.opened = opened
 		}
 
 		/// Compose the epoch advance onto `live` (D17 §4). The new-epoch state

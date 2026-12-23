@@ -425,7 +425,7 @@ extension MLS.RFC9420.Group {
 			proposals: proposals, psk: psk, lifetimeCheck: commit.lifetimeCheck)
 	}
 
-	private func commitOutcome(
+	func commitOutcome(
 		_ provider: any MLS.CipherSuiteProvider,
 		content: MLS.RFC9420.AuthenticatedContent, sender: MLS.LeafIndex,
 		proposals: MLS.RFC9420.ProposalStore,
@@ -560,7 +560,12 @@ extension MLS.RFC9420.Group {
 			input, memberships: memberships,
 			psk: { try resolution.resolve($0, with: psk) },
 			currentTime: lifetimeCheck.unixSeconds, provider: provider)
-		return MLS.RFC9420.PendingCommit(validated)
+		return MLS.RFC9420.PendingCommit(
+			validated,
+			opened: message.wireFormat == .privateMessage
+				? MLS.RFC9420.OpenedCommit(
+					content: message, lifetimeCheck: lifetimeCheck)
+				: nil)
 	}
 
 	/// The current, pre-commit roster's capabilities and credential types:
