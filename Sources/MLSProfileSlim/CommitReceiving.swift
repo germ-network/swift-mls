@@ -9,22 +9,45 @@ import MLSVocabulary
 import SecretBytes
 
 extension MLS.Slim.Group {
-	/// Processes a commit.
+	/// Validates a public commit. Spends no key, so the group is unchanged.
 	///
-	/// First authenticity: group, epoch, membership tag (public commit) or AEAD and inline signature (private commit)
-	/// Then SlimMLS §9.5: resolve the references, verify a public commit's referenced signature
+	/// First authenticity: group, epoch, membership tag
+	/// Then SlimMLS §9.5: resolve the references, verify the referenced signature
 	/// Validate the proposals, decrypt the member's path secret,
 	/// check the derived keys against the path's references,
 	/// and verify the confirmation tag.
 	///
-	/// - A public commit with an unresolvable reference throws
-	///   ``MLS/Slim/UnresolvedReferences``; resubmit it with more objects.
-	/// - A private commit with an unresolvable reference returns
-	///   `.unresolved`: its key is spent, so retry with
-	///   ``validating(_:held:carrier:verifiedProposals:psk:lifetimeCheck:)``.
+	/// Throws if the commit isn't valid. An unresolvable reference throws
+	/// ``MLS/Slim/UnresolvedReferences``; resubmit the commit with more objects.
+	public func validating(
+		_ provider: any MLS.CipherSuiteProvider,
+		commit message: MLS.Slim.PublicMessage,
+		carrier: MLS.Slim.LargeObjectCarrier = .init(),
+		verifiedProposals: [MLS.Slim.VerifiedProposal] = [],
+		psk: (MLS.PreSharedKeyIdentifier) throws -> SecretBytes? = { _ in nil },
+		lifetimeCheck: MLS.LifetimeCheck
+	) throws -> MLS.Slim.PendingCommit {
+		let frame = try publicFrame(provider, message, expecting: .commit)
+		return try commitOutcome(
+			provider, frame, carrier: carrier,
+			verifiedProposals: verifiedProposals, psk: psk,
+			lifetimeCheck: lifetimeCheck, verifying: message
+		).get()
+	}
+
+	/// Decrypts and validates a private commit.
 	///
-	/// A private commit that opens but isn't valid returns `.rejected`: its
-	/// key is spent. If this throws, nothing was spent.
+	/// First authenticity: group, epoch, AEAD and inline signature
+	/// Then the same checks as
+	/// ``validating(_:commit:carrier:verifiedProposals:psk:lifetimeCheck:)``.
+	///
+	/// The decryption mutates the group in place to consume the private message generation
+	/// If this throws, nothing was spent.
+	///
+	/// - A commit with an unresolvable reference returns `.unresolved`: its key
+	///   is spent, so retry with
+	///   ``validating(_:held:carrier:verifiedProposals:psk:lifetimeCheck:)``.
+	/// - A commit that opens but isn't valid returns `.rejected`: its key is spent.
 	///
 	/// For now, save the group once you're finished with the message: either after
 	/// applying the commit, or after deciding not to.
@@ -33,28 +56,17 @@ extension MLS.Slim.Group {
 	/// group. Look up anything it needs from the group before the call.
 	public mutating func validate(
 		_ provider: any MLS.CipherSuiteProvider,
-		commit message: MLS.Slim.Message,
+		decryptingCommit message: MLS.PrivateMessage,
 		carrier: MLS.Slim.LargeObjectCarrier = .init(),
 		verifiedProposals: [MLS.Slim.VerifiedProposal] = [],
 		psk: (MLS.PreSharedKeyIdentifier) throws -> SecretBytes? = { _ in nil },
 		lifetimeCheck: MLS.LifetimeCheck
 	) throws -> MLS.Slim.CommitValidation {
-		switch message {
-		case .publicMessage(let message):
-			let frame = try publicFrame(provider, message, expecting: .commit)
-			return try commitOutcome(
-				provider, frame, carrier: carrier,
-				verifiedProposals: verifiedProposals, psk: psk,
-				lifetimeCheck: lifetimeCheck, verifying: message)
-		case .privateMessage(let message):
-			let frame = try privateFrame(provider, message, expecting: .commit)
-			return privateCommitOutcome(
-				provider, frame, carrier: carrier,
-				verifiedProposals: verifiedProposals, psk: psk,
-				lifetimeCheck: lifetimeCheck)
-		default:
-			throw MLS.GroupError.notACommit
-		}
+		let frame = try privateFrame(provider, message, expecting: .commit)
+		return privateCommitOutcome(
+			provider, frame, carrier: carrier,
+			verifiedProposals: verifiedProposals, psk: psk,
+			lifetimeCheck: lifetimeCheck)
 	}
 
 	/// Retries a private commit that returned `.unresolved`, with a carrier
@@ -81,25 +93,29 @@ extension MLS.Slim.Group {
 			lifetimeCheck: lifetimeCheck)
 	}
 
-	/// Verifies a proposal message and resolves its slim references
+	/// Verifies a public proposal and resolves its slim references. Spends no
+	/// key, so the group is unchanged.
+	public func verifying(
+		_ provider: any MLS.CipherSuiteProvider,
+		proposal message: MLS.Slim.PublicMessage,
+		carrier: MLS.Slim.LargeObjectCarrier = .init()
+	) throws -> MLS.Slim.VerifiedProposal {
+		let frame = try publicFrame(provider, message, expecting: .proposal)
+		return try proposalOutcome(
+			provider, frame, carrier: carrier, verifying: message)
+	}
+
+	/// Decrypts and verifies a private proposal, and resolves its slim references
 	///
-	/// A private proposal will consume a generation
+	/// This decryption consumes the sender's handshake generation, mutating
+	/// the group in place.
 	public mutating func verify(
 		_ provider: any MLS.CipherSuiteProvider,
-		proposal message: MLS.Slim.Message,
+		decryptingProposal message: MLS.PrivateMessage,
 		carrier: MLS.Slim.LargeObjectCarrier = .init()
 	) throws -> MLS.Slim.ProposalVerification {
-		switch message {
-		case .publicMessage(let message):
-			let frame = try publicFrame(provider, message, expecting: .proposal)
-			return try proposalOutcome(
-				provider, frame, carrier: carrier, verifying: message)
-		case .privateMessage(let message):
-			let frame = try privateFrame(provider, message, expecting: .proposal)
-			return privateProposalOutcome(provider, frame, carrier: carrier)
-		default:
-			throw MLS.GroupError.notAProposal
-		}
+		let frame = try privateFrame(provider, message, expecting: .proposal)
+		return privateProposalOutcome(provider, frame, carrier: carrier)
 	}
 
 	/// Retries a private proposal that returned `.unresolved`. Throws
@@ -120,8 +136,8 @@ extension MLS.Slim.Group {
 
 	/// Decrypts and verifies an application message. Throws
 	/// `wrongContentType` for a proposal or commit; route those to
-	/// ``verify(_:proposal:carrier:)`` and
-	/// ``validate(_:commit:carrier:verifiedProposals:psk:lifetimeCheck:)``.
+	/// ``verify(_:decryptingProposal:carrier:)`` and
+	/// ``validate(_:decryptingCommit:carrier:verifiedProposals:psk:lifetimeCheck:)``.
 	public func unprotecting(
 		_ provider: any MLS.CipherSuiteProvider,
 		_ message: MLS.PrivateMessage
@@ -276,20 +292,27 @@ extension MLS.Slim.Group {
 		psk: (MLS.PreSharedKeyIdentifier) throws -> SecretBytes?,
 		lifetimeCheck: MLS.LifetimeCheck
 	) -> MLS.Slim.CommitValidation {
+		func rejected(_ reason: any Error) -> MLS.Slim.CommitValidation {
+			.rejected(
+				MLS.CommitRejection(
+					sender: frame.sender, epoch: frame.content.content.epoch,
+					reason: reason))
+		}
 		do {
-			return try commitOutcome(
+			let outcome = try commitOutcome(
 				provider, frame, carrier: carrier,
 				verifiedProposals: verifiedProposals,
 				psk: psk, lifetimeCheck: lifetimeCheck, verifying: nil)
+			switch consume outcome {
+			case .success(let pending): return .pending(pending)
+			case .failure(let error): return rejected(error)
+			}
 		} catch let error as MLS.Slim.UnresolvedReferences {
 			return .unresolved(
 				MLS.Slim.UnresolvedMessage(
 					missing: error.missing, frame: frame))
 		} catch {
-			return .rejected(
-				MLS.CommitRejection(
-					sender: frame.sender, epoch: frame.content.content.epoch,
-					reason: error))
+			return rejected(error)
 		}
 	}
 
@@ -297,7 +320,8 @@ extension MLS.Slim.Group {
 	/// ciphertexts optional), verify a public commit's referenced signature,
 	/// then validate and derive the next epoch. Throws
 	/// ``MLS/Slim/UnresolvedReferences`` for anything unresolved, and the
-	/// resolution and signature errors; an engine failure is `.rejected`.
+	/// resolution and signature errors. An engine failure is returned, since
+	/// `psk` can itself throw `UnresolvedReferences`.
 	/// `publicMessage` is the public message whose signature_ref to verify.
 	func commitOutcome(
 		_ provider: any MLS.CipherSuiteProvider, _ frame: Frame,
@@ -305,7 +329,7 @@ extension MLS.Slim.Group {
 		verifiedProposals: [MLS.Slim.VerifiedProposal],
 		psk: (MLS.PreSharedKeyIdentifier) throws -> SecretBytes?,
 		lifetimeCheck: MLS.LifetimeCheck, verifying publicMessage: MLS.Slim.PublicMessage?
-	) throws -> MLS.Slim.CommitValidation {
+	) throws -> Result<MLS.Slim.PendingCommit, any Error> {
 		typealias Slim = MLS.Slim
 		guard case .commit(let commit) = frame.content.content.content else {
 			throw MLS.GroupError.notACommit
@@ -394,7 +418,7 @@ extension MLS.Slim.Group {
 				confirmedTranscriptHashInput: try frame.content
 					.confirmedTranscriptHashInput(),
 				confirmationTag: confirmationTag)
-			return .pending(
+			return .success(
 				Slim.PendingCommit(
 					try core.validatedCommit(
 						input, memberships: [membership], psk: psk,
@@ -414,10 +438,7 @@ extension MLS.Slim.Group {
 							.encryptedPathSecretRefs[position])
 				])
 		} catch {
-			return .rejected(
-				MLS.CommitRejection(
-					sender: frame.sender, epoch: frame.content.content.epoch,
-					reason: error))
+			return .failure(error)
 		}
 	}
 
@@ -463,8 +484,9 @@ extension MLS.Slim.Group {
 		carrier: MLS.Slim.LargeObjectCarrier
 	) -> MLS.Slim.ProposalVerification {
 		do {
-			return try proposalOutcome(
-				provider, frame, carrier: carrier, verifying: nil)
+			return .verified(
+				try proposalOutcome(
+					provider, frame, carrier: carrier, verifying: nil))
 		} catch let error as MLS.Slim.UnresolvedReferences {
 			return .unresolved(
 				MLS.Slim.UnresolvedMessage(
@@ -484,7 +506,7 @@ extension MLS.Slim.Group {
 		_ provider: any MLS.CipherSuiteProvider, _ frame: Frame,
 		carrier: MLS.Slim.LargeObjectCarrier,
 		verifying publicMessage: MLS.Slim.PublicMessage?
-	) throws -> MLS.Slim.ProposalVerification {
+	) throws -> MLS.Slim.VerifiedProposal {
 		guard case .proposal(let proposal) = frame.content.content.content else {
 			throw MLS.GroupError.notAProposal
 		}
@@ -506,10 +528,9 @@ extension MLS.Slim.Group {
 		if let publicMessage {
 			try verifyFraming(publicMessage, signature, frame, provider)
 		}
-		return .verified(
-			MLS.Slim.VerifiedProposal(
-				sender: frame.sender, epoch: frame.content.content.epoch,
-				groupID: context.groupID, proposal: proposal,
-				ref: try frame.content.proposalRef(provider), resolved: resolved))
+		return MLS.Slim.VerifiedProposal(
+			sender: frame.sender, epoch: frame.content.content.epoch,
+			groupID: context.groupID, proposal: proposal,
+			ref: try frame.content.proposalRef(provider), resolved: resolved)
 	}
 }
