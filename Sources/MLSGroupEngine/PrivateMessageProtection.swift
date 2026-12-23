@@ -105,18 +105,6 @@ extension MLS.GroupEngine {
 }
 
 extension MLS.GroupEngine.Core {
-	/// What a receive derivation wants to change, applied only after the
-	/// content AEAD opens (RFC 9420 §9.2 "(successfully) decrypt"). The
-	/// parenthetical is a security boundary, not pedantry: sender data is sealed
-	/// under a secret every member holds, so a malicious member can forge sender
-	/// data naming any (victim, generation) over garbage ciphertext. Consuming
-	/// on derivation would let that forgery permanently destroy the victim's real
-	/// message at that generation.
-	package struct PendingConsumption: Sendable {
-		package let epoch: UInt64
-		package let advanced: MLS.GroupEngine.MessageSecrets
-	}
-
 	/// What `openPrivate` recovers before the profile verifies the framing
 	/// signature over its own to-be-signed structure.
 	package struct OpenedPrivateMessage<Body> {
@@ -126,7 +114,6 @@ extension MLS.GroupEngine.Core {
 		/// `message.epoch`'s signing key for the sender's leaf.
 		package let senderSignatureKey: MLS.SignaturePublicKey
 		package let body: Body
-		package let pending: PendingConsumption
 	}
 
 	/// Receive-side key and nonce for `(leaf, generation, ratchet)` in `epoch`,
@@ -134,10 +121,10 @@ extension MLS.GroupEngine.Core {
 	/// (`retention.maxForwardJump`, `maxSkippedKeysPerSender`) run before any
 	/// derivation loop: the RFC's own DoS is a forged `generation = 0xffffffff`
 	/// forcing billions of derivations.
-	package func deriveReceiveKey(
+	func deriveReceiveKey(
 		epoch: UInt64, leaf: MLS.LeafIndex, generation: UInt32,
 		isHandshake: Bool, _ provider: any MLS.CipherSuiteProvider
-	) throws -> (key: Data, nonce: Data, pending: PendingConsumption) {
+	) throws -> (key: Data, nonce: Data, advanced: MLS.GroupEngine.MessageSecrets) {
 		guard var secrets = messageSecrets[epoch] else {
 			throw MLS.GroupError.messageFromUnretainedEpoch(epoch: epoch)
 		}
@@ -191,10 +178,7 @@ extension MLS.GroupEngine.Core {
 			}
 			chain.skipped[generation] = nil
 			secrets.chains[chainKey] = chain
-			return (
-				cached.key.withUnsafeBytes { Data($0) }, cached.nonce,
-				PendingConsumption(epoch: epoch, advanced: secrets)
-			)
+			return (cached.key.withUnsafeBytes { Data($0) }, cached.nonce, secrets)
 		}
 
 		guard let headSecret = chain.headSecret else {
@@ -233,17 +217,7 @@ extension MLS.GroupEngine.Core {
 				generation: generation)
 		}
 		secrets.chains[chainKey] = chain
-		return (
-			result.key, result.nonce,
-			PendingConsumption(epoch: epoch, advanced: secrets)
-		)
-	}
-
-	/// Applies a receive derivation's deferred consumption once the content
-	/// AEAD has opened; a no-op if the epoch is no longer retained.
-	package mutating func commitConsumption(_ pending: PendingConsumption) {
-		guard messageSecrets[pending.epoch] != nil else { return }
-		messageSecrets[pending.epoch] = pending.advanced
+		return (result.key, result.nonce, secrets)
 	}
 
 	/// Seals an already-signed, unpadded `body` as `membership`'s next own
@@ -276,13 +250,15 @@ extension MLS.GroupEngine.Core {
 	/// The shared private-receive order: route by group and content type,
 	/// require a retained epoch, open the sender data, refuse a local leaf,
 	/// refuse a sender leaf blank in that epoch, derive, then AEAD-open and
-	/// check padding. The consumption is returned, not committed.
-	package func openPrivate<Body>(
+	/// check padding. The group changes only once `verify`, the profile's
+	/// framing-signature check, returns.
+	package mutating func openPrivate<Body, Verified>(
 		_ message: MLS.PrivateMessage,
 		localLeaves: [MLS.LeafIndex],
 		_ provider: any MLS.CipherSuiteProvider,
-		decode: (inout MLS.Reader) throws -> Body
-	) throws -> OpenedPrivateMessage<Body> {
+		decode: (inout MLS.Reader) throws -> Body,
+		verify: (OpenedPrivateMessage<Body>) throws -> Verified
+	) throws -> Verified {
 		guard message.groupID == context.groupID else {
 			throw MLS.GroupError.wrongGroup
 		}
@@ -311,7 +287,7 @@ extension MLS.GroupEngine.Core {
 		else {
 			throw MLS.GroupError.blankSenderLeaf
 		}
-		let (key, nonce, pending) = try deriveReceiveKey(
+		let (key, nonce, advanced) = try deriveReceiveKey(
 			epoch: message.epoch, leaf: senderData.leafIndex,
 			generation: senderData.generation,
 			isHandshake: message.contentType != .application, provider)
@@ -319,9 +295,15 @@ extension MLS.GroupEngine.Core {
 		let body = try MLS.GroupEngine.openContent(
 			provider, from: message, senderData: senderData, key: key, nonce: nonce,
 			decode: decode)
-		return OpenedPrivateMessage(
-			senderData: senderData, groupContext: secrets.groupContext,
-			senderSignatureKey: senderSignatureKey, body: body, pending: pending)
+		let verified = try verify(
+			OpenedPrivateMessage(
+				senderData: senderData, groupContext: secrets.groupContext,
+				senderSignatureKey: senderSignatureKey, body: body))
+		// RFC 9420 §9.2 consumes a key once it "(successfully)" decrypts. Any
+		// member can forge sender data naming a victim's generation, so consuming
+		// before the AEAD and signature pass would destroy the real message.
+		messageSecrets[message.epoch] = advanced
+		return verified
 	}
 
 	/// Key, nonce and generation for `membership`'s next own send in `epoch`,
