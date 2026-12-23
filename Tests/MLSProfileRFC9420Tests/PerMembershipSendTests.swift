@@ -253,4 +253,9 @@ struct PerMembershipSendTests {
 		#expect(advanced.memberships.map(\.leafIndex) == [aliceLeaf])
 		#expect(advanced.context.epoch == baseEpoch + 1)
 	}
+
+	@Test(
+		"commit(as:) spends only the named membership's handshake generation",
+		.disabled("skeleton"))
+	func commitAsSpendsOnlyNamedMembership() throws {}
 }

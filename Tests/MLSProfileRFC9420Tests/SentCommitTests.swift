@@ -152,4 +152,36 @@ struct SentCommitTests {
 				psk: { _ in nil })
 		}
 	}
+
+	enum Failure: CaseIterable {
+		case signer, preSharedKey, seal
+	}
+
+	@Test("private sends in a row use different generations", .disabled("skeleton"))
+	func consecutivePrivateSendsUseDifferentGenerations() throws {}
+
+	@Test(
+		"a commit that throws leaves the group unchanged", .disabled("skeleton"),
+		arguments: Failure.allCases)
+	func throwingCommitLeavesGroupUnchanged(_ failure: Failure) throws {}
+
+	@Test(
+		"a public commit leaves the group unchanged until it is applied",
+		.disabled("skeleton"))
+	func publicCommitLeavesGroupUnchanged() throws {}
+
+	@Test(
+		"an unapplied commit doesn't stop the next one from applying on both sides",
+		.disabled("skeleton"))
+	func unappliedCommitOnlySkipsAGeneration() throws {}
+
+	@Test(
+		"an Update proposal whose seal fails leaves the group unchanged",
+		.disabled("skeleton"))
+	func updateWithFailingSealLeavesGroupUnchanged() throws {}
+
+	@Test(
+		"an Update proposal framed with the wrong key leaves the group unchanged",
+		.disabled("skeleton"))
+	func updateWithWrongFramingKeyLeavesGroupUnchanged() throws {}
 }
