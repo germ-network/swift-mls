@@ -92,10 +92,7 @@ struct SnapshotTests {
 			Self.provider, applicationData: Data("world".utf8),
 			signingKey: duo.alice.signingKey)
 		let opened = try restored.unprotect(Self.provider, message: next)
-		guard case .application(let data) = opened.content else {
-			Issue.record("expected application content")
-			return
-		}
+		let data = opened.applicationData
 		#expect(data == Data("world".utf8))
 	}
 
@@ -513,12 +510,8 @@ struct SnapshotTests {
 		// would reuse generation 0 and collide with `first` (already consumed).
 		let opened0 = try duo.groupB.unprotect(Self.provider, message: first)
 		let opened1 = try duo.groupB.unprotect(Self.provider, message: second)
-		guard case .application(let d0) = opened0.content,
-			case .application(let d1) = opened1.content
-		else {
-			Issue.record("expected application content")
-			return
-		}
+		let d0 = opened0.applicationData
+		let d1 = opened1.applicationData
 		#expect(d0 == Data("first".utf8))
 		#expect(d1 == Data("second".utf8))
 	}

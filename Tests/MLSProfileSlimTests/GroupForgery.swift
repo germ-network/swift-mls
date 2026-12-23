@@ -157,9 +157,8 @@ extension Fixture {
 	static func openedContent(
 		_ group: MLS.Slim.Group, _ member: Member, _ message: MLS.PrivateMessage
 	) throws -> MLS.Slim.PrivateMessageContent {
-		var copy = group
-		return try copy.core.openPrivate(
-			message, localLeaves: [copy.myLeafIndex], member.provider
+		try group.core.openPrivate(
+			message, localLeaves: [group.myLeafIndex], member.provider
 		) { reader in
 			try MLS.Slim.PrivateMessageContent.decode(
 				Data(try reader.readBytes(reader.bytesRemaining)),

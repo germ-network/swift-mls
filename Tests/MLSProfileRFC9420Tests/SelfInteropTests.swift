@@ -369,13 +369,10 @@ struct SelfInteropTests {
 		).message
 
 		// Alice receives and unprotects it -> a ProposalStore entry.
-		let opened = try groupA.unprotect(provider, message: framed)
-		guard case .proposal(let framedProposal) = opened.content else {
-			Issue.record("expected a proposal")
-			return
-		}
+		let verified = try groupA.verifying(provider, proposal: framed)
+		groupA = verified.group
 		var store = MLS.RFC9420.ProposalStore()
-		let ref = try store.insert(framedProposal, provider)
+		let ref = try store.insert(verified.output, provider)
 
 		// Alice commits it by reference; both existing members converge,
 		// and Carol joins from the Welcome.
@@ -425,13 +422,10 @@ struct SelfInteropTests {
 		// inserted ref matching what `proposeUpdate` already returned
 		// confirms the same signature sealed the message and computed the
 		// ref -- `protectContent`'s split sign-then-seal, not two.
-		let opened = try groupA.unprotect(provider, message: framedProposal)
-		guard case .proposal(let framedContent) = opened.content else {
-			Issue.record("expected a proposal")
-			return
-		}
+		let verified = try groupA.verifying(provider, proposal: framedProposal)
+		groupA = verified.group
 		var store = MLS.RFC9420.ProposalStore()
-		let insertedRef = try store.insert(framedContent, provider)
+		let insertedRef = try store.insert(verified.output, provider)
 		#expect(insertedRef == ref)
 
 		// Alice commits it by reference.
@@ -518,13 +512,10 @@ struct SelfInteropTests {
 		}
 
 		// Alice references only the earlier proposal, A.
-		let opened = try groupA.unprotect(provider, message: framedA)
-		guard case .proposal(let framedContent) = opened.content else {
-			Issue.record("expected a proposal")
-			return
-		}
+		let verified = try groupA.verifying(provider, proposal: framedA)
+		groupA = verified.group
 		var store = MLS.RFC9420.ProposalStore()
-		let insertedRef = try store.insert(framedContent, provider)
+		let insertedRef = try store.insert(verified.output, provider)
 		#expect(insertedRef == refA)
 
 		let commit = try groupA.commit(

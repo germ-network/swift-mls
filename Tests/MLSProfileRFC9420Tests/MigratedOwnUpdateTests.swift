@@ -837,10 +837,7 @@ struct MigratedOwnUpdateTests {
 			Self.provider, applicationData: Data("hello after migration".utf8),
 			signingKey: f.bob.signingKey)
 		let opened = try appliedGroupA.unprotect(Self.provider, message: sent)
-		guard case .application(let data) = opened.content else {
-			Issue.record("expected application content")
-			return
-		}
+		let data = opened.applicationData
 		#expect(data == Data("hello after migration".utf8))
 	}
 

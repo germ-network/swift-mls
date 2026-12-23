@@ -22,7 +22,6 @@ struct UpdateProposalAuthenticatedDataTests {
 	enum TestSetupError: Error {
 		case expectedPublicProposal
 		case expectedPrivateProposal
-		case expectedProposalContent
 		case expectedProposalMessage
 		case expectedPublicCommit
 	}
@@ -51,12 +50,10 @@ struct UpdateProposalAuthenticatedDataTests {
 			let verified = try t.aliceView.verifying(provider, proposal: sealed)
 			receivedRef = try store.insert(verified, provider)
 		case .privateMessage(let sealed):
-			let opened = try t.aliceView.unprotect(provider, message: sealed)
-			#expect(opened.authenticatedData == Self.ad)
-			guard case .proposal(let verified) = opened.content else {
-				throw TestSetupError.expectedProposalContent
-			}
-			receivedRef = try store.insert(verified, provider)
+			let verified = try t.aliceView.verifying(provider, proposal: sealed)
+			t.aliceView = verified.group
+			#expect(verified.output.content.content.authenticatedData == Self.ad)
+			receivedRef = try store.insert(verified.output, provider)
 		default:
 			throw TestSetupError.expectedProposalMessage
 		}
@@ -243,7 +240,7 @@ struct UpdateProposalAuthenticatedDataTests {
 		sealed.authenticatedData[0] ^= 1
 
 		#expect {
-			_ = try t.aliceView.unprotect(provider, message: sealed)
+			_ = try t.aliceView.verifying(provider, proposal: sealed)
 		} throws: { error in
 			guard case MLS.CryptoError.aeadOpenFailed = error else {
 				return false

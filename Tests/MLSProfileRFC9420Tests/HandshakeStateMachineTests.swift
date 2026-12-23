@@ -66,10 +66,7 @@ struct HandshakeStateMachineTests {
 		// apply, decrypts — proving apply preserved the live ratchet, not merely
 		// broke it.
 		let opened = try bob.unprotect(provider, message: gen1)
-		guard case .application(let data) = opened.content else {
-			Issue.record("expected application content")
-			return
-		}
+		let data = opened.applicationData
 		#expect(data == Data("world".utf8))
 	}
 

@@ -128,12 +128,8 @@ struct PerMembershipReceiveTests {
 			signingKey: t.bob.signingKey)
 		let openedA = try t.carolView.unprotect(provider, message: fromAlice)
 		let openedB = try t.carolView.unprotect(provider, message: fromBob)
-		guard case .application(let da) = openedA.content,
-			case .application(let db) = openedB.content
-		else {
-			Issue.record("expected application content")
-			return
-		}
+		let da = openedA.applicationData
+		let db = openedB.applicationData
 		#expect(da == Data("a".utf8))
 		#expect(db == Data("b".utf8))
 	}
@@ -178,10 +174,7 @@ struct PerMembershipReceiveTests {
 			as: aliceLeaf, provider, applicationData: Data("still-here".utf8),
 			signingKey: t.alice.signingKey)
 		let opened = try t.carolView.unprotect(provider, message: fromAlice)
-		guard case .application(let data) = opened.content else {
-			Issue.record("expected application content")
-			return
-		}
+		let data = opened.applicationData
 		#expect(data == Data("still-here".utf8))
 	}
 

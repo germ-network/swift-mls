@@ -345,7 +345,6 @@ extension MLS.RFC9420.Group {
 		}
 		var group = self
 		let opened = try group.openPrivate(provider, message)
-		group.commitConsumption(opened.pending)
 		return MLS.RFC9420.Transition(
 			group: group,
 			output: MLS.RFC9420.VerifiedProposal(verified: opened.authenticated))
@@ -442,9 +441,7 @@ extension MLS.RFC9420.Group {
 		}
 		var group = self
 		let opened = try group.openPrivate(provider, message)
-		// AEAD opened: the generation is spent. Commit it now so it survives every
-		// arm below, and never throw past this point.
-		group.commitConsumption(opened.pending)
+		// AEAD opened: the generation is spent. Never throw past this point.
 		let output: MLS.RFC9420.CommitValidation
 		do {
 			let pending = try group.validatedDelta(

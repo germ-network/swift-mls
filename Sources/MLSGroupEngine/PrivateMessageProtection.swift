@@ -114,11 +114,7 @@ extension MLS.GroupEngine.Core {
 	/// message at that generation.
 	package struct PendingConsumption: Sendable {
 		package let epoch: UInt64
-		package let chainKey: MLS.GroupEngine.MessageSecrets.ChainKey
-		/// nil: the key came from the skipped cache (remove it);
-		/// non-nil: the chain advances to this state.
-		package let advancedChain: MLS.KeySchedule.RatchetChain?
-		package let consumedGeneration: UInt32
+		package let advanced: MLS.GroupEngine.MessageSecrets
 	}
 
 	/// What `openPrivate` recovers before the profile verifies the framing
@@ -137,9 +133,8 @@ extension MLS.GroupEngine.Core {
 	/// with the consumption deferred. The RFC 9420 §15.3 bounds
 	/// (`retention.maxForwardJump`, `maxSkippedKeysPerSender`) run before any
 	/// derivation loop: the RFC's own DoS is a forged `generation = 0xffffffff`
-	/// forcing billions of derivations. A sender's first-touch chain bootstrap
-	/// persists even if the caller never commits the consumption.
-	package mutating func deriveReceiveKey(
+	/// forcing billions of derivations.
+	package func deriveReceiveKey(
 		epoch: UInt64, leaf: MLS.LeafIndex, generation: UInt32,
 		isHandshake: Bool, _ provider: any MLS.CipherSuiteProvider
 	) throws -> (key: Data, nonce: Data, pending: PendingConsumption) {
@@ -186,7 +181,6 @@ extension MLS.GroupEngine.Core {
 					leaf: leaf, isHandshake: false)] =
 				applicationChain
 			chain = isHandshake ? handshakeChain : applicationChain
-			messageSecrets[epoch] = secrets
 		}
 
 		// Below the head: either a retained skipped key, or consumed.
@@ -195,11 +189,11 @@ extension MLS.GroupEngine.Core {
 				throw MLS.GroupError.generationAlreadyConsumed(
 					generation: generation)
 			}
+			chain.skipped[generation] = nil
+			secrets.chains[chainKey] = chain
 			return (
 				cached.key.withUnsafeBytes { Data($0) }, cached.nonce,
-				PendingConsumption(
-					epoch: epoch, chainKey: chainKey, advancedChain: nil,
-					consumedGeneration: generation)
+				PendingConsumption(epoch: epoch, advanced: secrets)
 			)
 		}
 
@@ -216,7 +210,6 @@ extension MLS.GroupEngine.Core {
 		// Walk forward, caching skipped keys (bounded) and deleting the
 		// skipped ratchet secrets by construction — each loop iteration's
 		// secret exists only in this frame.
-		var advanced = chain
 		var secret = headSecret
 		var stepped: (key: Data, nonce: Data)?
 		for g in chain.headGeneration...generation {
@@ -225,38 +218,32 @@ extension MLS.GroupEngine.Core {
 			if g == generation {
 				stepped = (step.key, step.nonce)
 			} else {
-				advanced.skipped[g] = (try SecretBytes(bytes: step.key), step.nonce)
+				chain.skipped[g] = (try SecretBytes(bytes: step.key), step.nonce)
 			}
 			secret = step.nextSecret
 		}
-		guard advanced.skipped.count <= retention.maxSkippedKeysPerSender else {
+		guard chain.skipped.count <= retention.maxSkippedKeysPerSender else {
 			throw MLS.GroupError.tooManySkippedKeys(leaf: leaf)
 		}
-		advanced.headGeneration = generation &+ 1
-		advanced.headSecret = generation == .max ? nil : secret
+		chain.headGeneration = generation &+ 1
+		chain.headSecret = generation == .max ? nil : secret
 		guard let result = stepped else {
 			// Unreachable: the loop always executes its final iteration.
 			throw MLS.GroupError.generationAlreadyConsumed(
 				generation: generation)
 		}
+		secrets.chains[chainKey] = chain
 		return (
 			result.key, result.nonce,
-			PendingConsumption(
-				epoch: epoch, chainKey: chainKey, advancedChain: advanced,
-				consumedGeneration: generation)
+			PendingConsumption(epoch: epoch, advanced: secrets)
 		)
 	}
 
 	/// Applies a receive derivation's deferred consumption once the content
 	/// AEAD has opened; a no-op if the epoch is no longer retained.
 	package mutating func commitConsumption(_ pending: PendingConsumption) {
-		guard var secrets = messageSecrets[pending.epoch] else { return }
-		if let advanced = pending.advancedChain {
-			secrets.chains[pending.chainKey] = advanced
-		} else {
-			secrets.chains[pending.chainKey]?.skipped[pending.consumedGeneration] = nil
-		}
-		messageSecrets[pending.epoch] = secrets
+		guard messageSecrets[pending.epoch] != nil else { return }
+		messageSecrets[pending.epoch] = pending.advanced
 	}
 
 	/// Seals an already-signed, unpadded `body` as `membership`'s next own
@@ -289,10 +276,8 @@ extension MLS.GroupEngine.Core {
 	/// The shared private-receive order: route by group and content type,
 	/// require a retained epoch, open the sender data, refuse a local leaf,
 	/// refuse a sender leaf blank in that epoch, derive, then AEAD-open and
-	/// check padding. The consumption is returned, not committed, so a failure
-	/// consumes no generation; only a sender's first-touch chain bootstrap
-	/// persists.
-	package mutating func openPrivate<Body>(
+	/// check padding. The consumption is returned, not committed.
+	package func openPrivate<Body>(
 		_ message: MLS.PrivateMessage,
 		localLeaves: [MLS.LeafIndex],
 		_ provider: any MLS.CipherSuiteProvider,

@@ -239,7 +239,7 @@ import Testing
 		#expect(throws: (any Error).self) {
 			try Self.open(&receiver, try Self.forged(leaf: Self.remote, generation: 0))
 		}
-		#expect(Self.chain(receiver, leaf: Self.remote)?.headGeneration == 0)
+		#expect(Self.chain(receiver, leaf: Self.remote) == nil)
 
 		let opened = try Self.open(&receiver, real)
 		#expect(opened.body == Self.body)
@@ -283,7 +283,7 @@ import Testing
 		) {
 			try Self.derive(&receiver, generation: 5)
 		}
-		#expect(Self.chain(receiver, leaf: Self.remote)?.headGeneration == 0)
+		#expect(Self.chain(receiver, leaf: Self.remote) == nil)
 		_ = try Self.derive(&receiver, generation: 4)
 	}
 

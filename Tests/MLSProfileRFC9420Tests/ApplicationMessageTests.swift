@@ -48,10 +48,7 @@ struct ApplicationMessageTests {
 				authenticatedData: Data("aad \(i)".utf8),
 				signingKey: d.alice.signingKey)
 			let opened = try d.groupB.unprotect(Self.provider, message: msg)
-			guard case .application(let data) = opened.content else {
-				Issue.record("expected application content")
-				return
-			}
+			let data = opened.applicationData
 			#expect(data == Data("hello \(i)".utf8))
 			#expect(opened.authenticatedData == Data("aad \(i)".utf8))
 			#expect(opened.sender == d.groupA.myLeafIndex)
@@ -72,10 +69,7 @@ struct ApplicationMessageTests {
 			signingKey: d.alice.signingKey)
 		for (msg, expected) in [(m2, "two"), (m0, "zero"), (m1, "one")] {
 			let opened = try d.groupB.unprotect(Self.provider, message: msg)
-			guard case .application(let data) = opened.content else {
-				Issue.record("expected application content")
-				return
-			}
+			let data = opened.applicationData
 			#expect(data == Data(expected.utf8))
 		}
 	}
@@ -100,10 +94,7 @@ struct ApplicationMessageTests {
 			psk: { _ in nil })
 
 		let opened = try d.groupB.unprotect(Self.provider, message: old)
-		guard case .application(let data) = opened.content else {
-			Issue.record("expected application content")
-			return
-		}
+		let data = opened.applicationData
 		#expect(data == Data("from the old epoch".utf8))
 
 		// And the new epoch works too, in both directions.
@@ -111,10 +102,7 @@ struct ApplicationMessageTests {
 			Self.provider, applicationData: Data("new epoch".utf8),
 			signingKey: d.bob.signingKey)
 		let openedFresh = try d.groupA.unprotect(Self.provider, message: fresh)
-		guard case .application(let freshData) = openedFresh.content else {
-			Issue.record("expected application content")
-			return
-		}
+		let freshData = openedFresh.applicationData
 		#expect(freshData == Data("new epoch".utf8))
 	}
 
@@ -174,7 +162,7 @@ struct ApplicationMessageTests {
 	@Test("a huge generation jump is rejected before any derivation", .timeLimit(.minutes(1)))
 	func jumpBounded() throws {
 		var d = try Self.duo()
-		var group = d.groupB
+		let group = d.groupB
 		// Build a message whose *sender data* claims a huge generation:
 		// protect at generation 0, then re-seal the sender data by hand
 		// is heavy — instead drive the store directly, which is where the
@@ -217,11 +205,36 @@ struct ApplicationMessageTests {
 		}
 		// ...and the real message still decrypts: nothing was consumed.
 		let opened = try d.groupB.unprotect(Self.provider, message: real)
-		guard case .application(let data) = opened.content else {
-			Issue.record("expected application content")
-			return
-		}
+		let data = opened.applicationData
 		#expect(data == Data("the real message".utf8))
+	}
+
+	@Test("openPrivate advances the group on success and leaves it unchanged on failure")
+	func openPrivateIsAllOrNothing() throws {
+		var d = try Self.duo()
+		let epoch = d.groupB.context.epoch
+		let real = try d.groupA.protect(
+			Self.provider, applicationData: Data("first".utf8),
+			signingKey: d.alice.signingKey)
+		var forged = real
+		forged.ciphertext[forged.ciphertext.count - 1] ^= 0xFF
+
+		var group = d.groupB
+		let before = try #require(group.messageSecrets[epoch])
+		#expect(before.chains.isEmpty)
+		#expect(throws: MLS.CryptoError.self) {
+			_ = try group.openPrivate(Self.provider, forged)
+		}
+		let after = try #require(group.messageSecrets[epoch])
+		#expect(after.chains.isEmpty)
+		#expect(after.tree.nodeSecrets == before.tree.nodeSecrets)
+
+		_ = try group.openPrivate(Self.provider, real)
+		#expect(
+			throws: MLS.RFC9420.GroupError.generationAlreadyConsumed(generation: 0)
+		) {
+			_ = try group.openPrivate(Self.provider, real)
+		}
 	}
 
 	/// After the epoch's secret tree is fully consumed, a message from a leaf
