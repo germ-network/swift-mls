@@ -454,9 +454,11 @@ extension MLS.Slim.Group {
 					learnedKeys: learnedKeys,
 					learnedSignatures: learnedSignatures,
 					welcomeInputs: nil, confirmationTag: confirmationTag,
-					opened: Slim.PendingCommit.OpenedCommit(
-						content: frame.content, lifetimeCheck: lifetimeCheck
-					)))
+					opened: publicMessage == nil
+						? Slim.PendingCommit.OpenedCommit(
+							content: frame.content,
+							lifetimeCheck: lifetimeCheck)
+						: nil))
 		} catch MLS.TreeKEM.TreeError.unresolvedPathSecretCiphertext(
 			let pathIndex, let position)
 		{

@@ -454,7 +454,20 @@ struct CommitArchiveTests {
 				content: message.content,
 				auth: message.auth))
 		#expect(throws: MLS.GroupError.notADecryptedCommit) {
-			_ = try Self.load(b, bob, archive, carrier: .init())
+			_ = try Self.load(b, bob, archive, carrier: sent.carrier)
+		}
+	}
+
+	@Test("a public commit's validation has no archive")
+	func aPublicCommitsValidationHasNoArchive() throws {
+		let (alice, bob, a, b) = try Fixture.pair()
+		let sent = try Fixture.commit(a, alice, framing: .clear)
+		let pending = try b.validating(
+			bob.provider, commit: try sent.message.asPublic, carrier: sent.carrier,
+			lifetimeCheck: .unchecked)
+		let validation = Slim.CommitValidation.pending(pending)
+		#expect(throws: MLS.GroupError.notADecryptedCommit) {
+			_ = try validation.archive()
 		}
 	}
 
