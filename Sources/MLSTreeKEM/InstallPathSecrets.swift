@@ -28,7 +28,7 @@ extension MLS.TreeKEM.RatchetTree {
 	/// no key to check there (nobody encrypted to an empty resolution) and
 	/// no chain advance, exactly `beginCommitPath`/`decapCommitPath`'s own
 	/// unfiltered-entries-only semantics.
-	public func installPathSecrets(
+	package func installPathSecrets(
 		forLeaf leafIndex: MLS.LeafIndex, from signer: MLS.LeafIndex,
 		pathSecret: SecretBytes,
 		_ provider: any MLS.CipherSuiteProvider
@@ -52,7 +52,7 @@ extension MLS.TreeKEM.RatchetTree {
 			let (secretKey, publicKey) = try MLS.TreeKEM.nodeKeyPair(
 				provider, pathSecret: secret)
 			guard let treeKey = parent(at: step.path)?.encryptionKey,
-				treeKey == publicKey
+				treeKey == (try Slot.commitment(to: publicKey, provider))
 			else {
 				throw MLS.TreeKEM.TreeError.publicKeyMismatch
 			}

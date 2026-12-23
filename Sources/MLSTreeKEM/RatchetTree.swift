@@ -15,17 +15,17 @@ extension MLS.TreeKEM {
 	/// it is applied at encode time (`serializedNodeCount`) and undone at
 	/// decode (`init(nodes:)` pads), so the in-memory tree is always canonical
 	/// for its `leafCount`.
-	public struct RatchetTree: Sendable, Equatable {
+	package struct RatchetTree<Slot: NodeKeySlot>: Sendable, Equatable {
 		/// The tree's size, the single source of truth for its shape. Only
 		/// `init`, `insertLeaf`, and `truncate` change it, each in lockstep
 		/// with `nodes.count`.
-		public private(set) var leafCount: MLS.LeafCount
+		package private(set) var leafCount: MLS.LeafCount
 
 		/// Invariant: `nodes.count == nodeCount`. Interior blanks are stored
 		/// `nil`; there is no trimmed-or-overlong transient state.
-		private var nodes: [TreeNode?]
+		private var nodes: [TreeNode<Slot>?]
 
-		public var nodeCount: UInt32 { MLS.TreeMath.nodeCount(leafCount: leafCount) }
+		package var nodeCount: UInt32 { MLS.TreeMath.nodeCount(leafCount: leafCount) }
 
 		/// The number of leading slots up to and including the last non-blank
 		/// one — what the wire form carries (RFC 9420 §12.4.3.3 forbids blank
@@ -33,7 +33,7 @@ extension MLS.TreeKEM {
 		/// sweep over the tree's content. Scans from the end, so it costs only
 		/// the trailing-blank run. A well-formed tree always has ≥ 1 non-blank
 		/// node, so this is ≥ 1.
-		public var serializedNodeCount: UInt32 {
+		package var serializedNodeCount: UInt32 {
 			guard let last = nodes.lastIndex(where: { $0 != nil }) else { return 0 }
 			return UInt32(last + 1)
 		}
@@ -45,7 +45,7 @@ extension MLS.TreeKEM {
 		/// the caller's decode-time job (see the profile's
 		/// `validateNoTrailingBlank(_:)`), kept separate so a decoder rejects
 		/// rather than silently normalizes.
-		public init(nodes wireNodes: [TreeNode?]) throws {
+		package init(nodes wireNodes: [TreeNode<Slot>?]) throws {
 			let leafCount = try MLS.LeafCount(nodeArrayCount: wireNodes.count)
 			let fullCount = Int(MLS.TreeMath.nodeCount(leafCount: leafCount))
 			var padded = wireNodes
@@ -58,12 +58,12 @@ extension MLS.TreeKEM {
 			self.nodes = padded
 		}
 
-		public init(singleLeaf record: LeafRecord) {
+		package init(singleLeaf record: LeafRecord<Slot>) {
 			self.leafCount = .single
 			self.nodes = [.leaf(record)]
 		}
 
-		func node(at index: UInt32) -> TreeNode? {
+		func node(at index: UInt32) -> TreeNode<Slot>? {
 			guard let i = Int(exactly: index), i < nodes.count else { return nil }
 			return nodes[i]
 		}
@@ -74,7 +74,7 @@ extension MLS.TreeKEM {
 		/// calls later" (twice reopened, twice caught by review, under the old
 		/// length-is-truth storage) unrepresentable rather than guarded. An
 		/// out-of-range index throws; growth is `insertLeaf`'s job alone.
-		mutating func setNode(at index: UInt32, to value: TreeNode?) throws {
+		mutating func setNode(at index: UInt32, to value: TreeNode<Slot>?) throws {
 			guard index < nodeCount else {
 				throw MLS.TreeKEM.TreeError.nodeIndexOutOfBounds(
 					index: index, nodeCount: nodeCount)
@@ -82,31 +82,35 @@ extension MLS.TreeKEM {
 			nodes[Int(index)] = value
 		}
 
-		public func leaf(at index: MLS.LeafIndex) -> LeafRecord? {
+		package func leaf(at index: MLS.LeafIndex) -> LeafRecord<Slot>? {
 			guard case .leaf(let record) = node(at: 2 * index.value) else { return nil }
 			return record
 		}
 
-		public func parent(at nodeIndex: UInt32) -> ParentNode? {
+		package func parent(at nodeIndex: UInt32) -> ParentNode<Slot>? {
 			guard case .parent(let parentNode) = node(at: nodeIndex) else { return nil }
 			return parentNode
 		}
 
-		public func isBlank(at nodeIndex: UInt32) -> Bool { node(at: nodeIndex) == nil }
+		package func isBlank(at nodeIndex: UInt32) -> Bool { node(at: nodeIndex) == nil }
 
-		public mutating func setLeaf(_ index: MLS.LeafIndex, to record: LeafRecord?) throws
-		{
-			try setNode(at: 2 * index.value, to: record.map(TreeNode.leaf))
-		}
-
-		public mutating func setParent(_ nodeIndex: UInt32, to parentNode: ParentNode?)
+		package mutating func setLeaf(_ index: MLS.LeafIndex, to record: LeafRecord<Slot>?)
 			throws
 		{
-			try setNode(at: nodeIndex, to: parentNode.map(TreeNode.parent))
+			try setNode(at: 2 * index.value, to: record.map(TreeNode<Slot>.leaf))
+		}
+
+		package mutating func setParent(
+			_ nodeIndex: UInt32, to parentNode: ParentNode<Slot>?
+		)
+			throws
+		{
+			try setNode(at: nodeIndex, to: parentNode.map(TreeNode<Slot>.parent))
 		}
 
 		/// Every non-blank leaf, in ascending index order.
-		public func nonBlankLeaves() -> [(index: MLS.LeafIndex, record: LeafRecord)] {
+		package func nonBlankLeaves() -> [(index: MLS.LeafIndex, record: LeafRecord<Slot>)]
+		{
 			stride(from: 0, to: leafCount.value, by: 1).compactMap { i in
 				let index = MLS.LeafIndex(value: i)
 				return leaf(at: index).map { (index, $0) }
@@ -122,7 +126,7 @@ extension MLS.TreeKEM {
 		/// wrong tree hash, though the wire bytes still match), so it runs
 		/// after every applied proposal. The wire-byte trimming is separate —
 		/// `serializedNodeCount` at encode. Non-throwing, via `halved()`.
-		public mutating func truncate() {
+		package mutating func truncate() {
 			while let smaller = leafCount.halved() {
 				let leftNodeCount = Int(MLS.TreeMath.nodeCount(leafCount: smaller))
 				guard nodes[leftNodeCount...].allSatisfy({ $0 == nil }) else {
@@ -139,7 +143,7 @@ extension MLS.TreeKEM {
 		/// *new* `LeafNode` installed instead of going blank, since Update
 		/// changes a member's content without removing them. `throws` only
 		/// nominally: every direct-path index is in range by construction.
-		public mutating func blankDirectPath(of index: MLS.LeafIndex) throws {
+		package mutating func blankDirectPath(of index: MLS.LeafIndex) throws {
 			for step in MLS.TreeMath.directPath(
 				from: 2 * index.value, leafCount: leafCount)
 			{
@@ -150,7 +154,7 @@ extension MLS.TreeKEM {
 		/// Blanks a leaf and every node on its direct path — what Remove
 		/// does: the member is gone, so both the leaf and the ancestor
 		/// chain (which nobody can re-derive without them) go blank.
-		public mutating func blankLeafAndDirectPath(_ index: MLS.LeafIndex) throws {
+		package mutating func blankLeafAndDirectPath(_ index: MLS.LeafIndex) throws {
 			try setNode(at: 2 * index.value, to: nil)
 			try blankDirectPath(of: index)
 		}
@@ -159,7 +163,7 @@ extension MLS.TreeKEM {
 		/// RFC 9420 behavior — `hint` only ever narrows the *search start*,
 		/// mirroring mls-rs's `add_leaf`), or `nil` if the tree is full and
 		/// must grow instead.
-		public func leftmostBlankLeaf(
+		package func leftmostBlankLeaf(
 			atOrAfter hint: MLS.LeafIndex = MLS.LeafIndex(value: 0)
 		)
 			-> MLS.LeafIndex?
@@ -178,8 +182,8 @@ extension MLS.TreeKEM {
 		/// which doubling makes room for). The doubling guard is
 		/// `LeafCount.doubled()` returning `nil` at the ceiling — the single
 		/// place the tree grows, so the single place that guard lives.
-		public mutating func insertLeaf(
-			_ record: LeafRecord, hint: MLS.LeafIndex = MLS.LeafIndex(value: 0)
+		package mutating func insertLeaf(
+			_ record: LeafRecord<Slot>, hint: MLS.LeafIndex = MLS.LeafIndex(value: 0)
 		) throws -> MLS.LeafIndex {
 			if let blank = leftmostBlankLeaf(atOrAfter: hint) {
 				try setNode(at: 2 * blank.value, to: .leaf(record))
@@ -204,7 +208,7 @@ extension MLS.TreeKEM {
 		/// — the RFC states the MUST with no rationale. Throws rather than
 		/// silently deduplicating: a duplicate means the caller's own
 		/// bookkeeping is wrong, not a normal occurrence.
-		public mutating func addUnmergedLeaf(
+		package mutating func addUnmergedLeaf(
 			_ leafIndex: MLS.LeafIndex, to nodeIndex: UInt32
 		)
 			throws
@@ -228,7 +232,7 @@ extension MLS.TreeKEM {
 		/// malicious or corrupt tree can claim a `ParentNode` at an even
 		/// (leaf) index; left unchecked, `leaf(at:)` would just read it as
 		/// blank rather than surfacing the mismatch.
-		public func validateNodeKinds() throws {
+		package func validateNodeKinds() throws {
 			for i in 0..<serializedNodeCount {
 				guard let treeNode = node(at: i) else { continue }
 				switch (treeNode, MLS.TreeMath.isLeaf(i)) {

@@ -19,12 +19,12 @@ struct ParentHashReferenceTests {
 	static let provider = SwiftCryptoProvider()
 
 	private static func decodeTree(_ record: TreeValidationVector) throws
-		-> MLS.TreeKEM.RatchetTree
+		-> MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>
 	{
 		var reader = MLS.Reader(record.tree.bytes)
 		let nodes: [MLS.RFC9420.Node?] = try reader.decodeVector()
 		try reader.finish()
-		return try MLS.TreeKEM.RatchetTree(nodes)
+		return try MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>(nodes)
 	}
 
 	private static func cipherSuiteProvider(_ record: TreeValidationVector) throws
@@ -44,7 +44,8 @@ struct ParentHashReferenceTests {
 	}
 
 	private static func expectAgreement(
-		_ tree: MLS.TreeKEM.RatchetTree, _ provider: any MLS.CipherSuiteProvider,
+		_ tree: MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>,
+		_ provider: any MLS.CipherSuiteProvider,
 		_ context: @autoclosure () -> String,
 		_ location: SourceLocation = #_sourceLocation
 	) {
@@ -78,10 +79,12 @@ struct ParentHashReferenceTests {
 		#expect(mutations > 500)
 	}
 
-	private static func singleNodeMutations(of tree: MLS.TreeKEM.RatchetTree) throws
-		-> [(name: String, tree: MLS.TreeKEM.RatchetTree)]
+	private static func singleNodeMutations(of tree: MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>)
+		throws
+		-> [(name: String, tree: MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>)]
 	{
-		var variants: [(name: String, tree: MLS.TreeKEM.RatchetTree)] = []
+		var variants: [(name: String, tree: MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>)] =
+			[]
 		for index in 0..<tree.serializedNodeCount {
 			guard let node = tree.node(at: index) else { continue }
 			var blanked = tree
@@ -98,7 +101,7 @@ struct ParentHashReferenceTests {
 				var variant = tree
 				try variant.setLeaf(
 					MLS.LeafIndex(value: index / 2),
-					to: MLS.TreeKEM.LeafRecord(
+					to: MLS.TreeKEM.LeafRecord<MLS.HpkePublicKey>(
 						encryptionKey: record.encryptionKey,
 						parentHash: flipped,
 						encoded: record.encoded))
@@ -144,7 +147,8 @@ struct ParentHashReferenceTests {
 	/// `parent_hash` doesn't match.
 	private enum Reference {
 		static func validate(
-			_ tree: MLS.TreeKEM.RatchetTree, _ provider: any MLS.CipherSuiteProvider
+			_ tree: MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>,
+			_ provider: any MLS.CipherSuiteProvider
 		) throws {
 			try tree.validateUnmergedLeaves()
 			var toValidate = Set<UInt32>()
@@ -162,7 +166,7 @@ struct ParentHashReferenceTests {
 		}
 
 		private static func validateChain(
-			from origin: UInt32, _ tree: MLS.TreeKEM.RatchetTree,
+			from origin: UInt32, _ tree: MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>,
 			_ provider: any MLS.CipherSuiteProvider, _ toValidate: inout Set<UInt32>
 		) throws {
 			let leafCount = tree.leafCount
@@ -222,7 +226,7 @@ struct ParentHashReferenceTests {
 		/// RFC 9420 §7.8 over the tree as it was before `filter`'s leaves
 		/// were added: those leaves hash as blank and no parent lists them.
 		private static func treeHash(
-			_ tree: MLS.TreeKEM.RatchetTree, _ index: UInt32,
+			_ tree: MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>, _ index: UInt32,
 			filter: Set<MLS.LeafIndex>, _ provider: any MLS.CipherSuiteProvider
 		) throws -> Data {
 			var writer = MLS.Writer()

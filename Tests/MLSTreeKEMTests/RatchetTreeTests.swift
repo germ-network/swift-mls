@@ -10,14 +10,14 @@ import Testing
 struct RatchetTreeTests {
 	@Test("a fresh single-leaf tree has one leaf, no parents, and the right leaf count")
 	func singleLeaf() {
-		let tree = MLS.TreeKEM.RatchetTree(singleLeaf: syntheticLeaf(1))
+		let tree = MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>(singleLeaf: syntheticLeaf(1))
 		#expect(tree.leafCount.value == 1)
 		#expect(tree.leaf(at: .init(value: 0)) == syntheticLeaf(1))
 	}
 
 	@Test("out-of-physical-bounds indices read as blank, not a crash or a decode error")
 	func outOfBoundsReadsAsBlank() {
-		let tree = MLS.TreeKEM.RatchetTree(singleLeaf: syntheticLeaf(1))
+		let tree = MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>(singleLeaf: syntheticLeaf(1))
 		#expect(tree.leaf(at: .init(value: 5)) == nil)
 		#expect(tree.parent(at: 99) == nil)
 		#expect(tree.isBlank(at: 99))
@@ -25,7 +25,7 @@ struct RatchetTreeTests {
 
 	@Test("setLeaf/setParent round-trip, and blanking with nil clears the slot")
 	func setAndClear() throws {
-		var tree = try MLS.TreeKEM.RatchetTree(nodes: [
+		var tree = try MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>(nodes: [
 			.leaf(syntheticLeaf(1)), nil, .leaf(syntheticLeaf(2)),
 		])
 		try tree.setParent(1, to: syntheticParent(9))
@@ -36,7 +36,7 @@ struct RatchetTreeTests {
 
 	@Test("serializedNodeCount stops at the last non-blank node, keeping interior blanks")
 	func serializedNodeCountStopsAtLastNonBlank() throws {
-		var tree = try MLS.TreeKEM.RatchetTree(
+		var tree = try MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>(
 			nodes: [
 				.leaf(syntheticLeaf(1)), nil, nil, nil, .leaf(syntheticLeaf(2)),
 				nil, nil,
@@ -57,7 +57,7 @@ struct RatchetTreeTests {
 
 	@Test("insertLeaf fills the leftmost blank leaf before ever growing the tree")
 	func insertFillsBlankFirst() throws {
-		var tree = try MLS.TreeKEM.RatchetTree(
+		var tree = try MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>(
 			nodes: [.leaf(syntheticLeaf(1)), .parent(syntheticParent(9)), nil])
 		let index = try tree.insertLeaf(syntheticLeaf(3))
 		#expect(index == MLS.LeafIndex(value: 1))
@@ -67,7 +67,7 @@ struct RatchetTreeTests {
 
 	@Test("insertLeaf grows the tree (doubling the padded leaf count) once every leaf is full")
 	func insertGrowsWhenFull() throws {
-		var tree = try MLS.TreeKEM.RatchetTree(
+		var tree = try MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>(
 			nodes: [
 				.leaf(syntheticLeaf(1)), .parent(syntheticParent(9)),
 				.leaf(syntheticLeaf(2)),
@@ -85,7 +85,7 @@ struct RatchetTreeTests {
 	)
 	func blankClearsDirectPathOnly() throws {
 		// 4-leaf tree: leaves at 0,2,4,6; parents at 1,3,5.
-		var tree = try MLS.TreeKEM.RatchetTree(
+		var tree = try MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>(
 			nodes: [
 				.leaf(syntheticLeaf(0)), .parent(syntheticParent(1)),
 				.leaf(syntheticLeaf(2)), .parent(syntheticParent(3)),
@@ -103,7 +103,7 @@ struct RatchetTreeTests {
 
 	@Test("addUnmergedLeaf keeps the list sorted ascending, regardless of insertion order")
 	func unmergedLeavesStaySorted() throws {
-		var tree = try MLS.TreeKEM.RatchetTree(
+		var tree = try MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>(
 			nodes: [
 				.leaf(syntheticLeaf(0)), .parent(syntheticParent(1)),
 				.leaf(syntheticLeaf(2)),
@@ -116,7 +116,7 @@ struct RatchetTreeTests {
 
 	@Test("addUnmergedLeaf rejects a duplicate rather than silently ignoring it")
 	func unmergedLeavesRejectsDuplicate() throws {
-		var tree = try MLS.TreeKEM.RatchetTree(
+		var tree = try MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>(
 			nodes: [
 				.leaf(syntheticLeaf(0)), .parent(syntheticParent(1, unmerged: [2])),
 				.leaf(syntheticLeaf(2)),
@@ -128,7 +128,7 @@ struct RatchetTreeTests {
 
 	@Test("validateUnmergedLeaves accepts a tree with no unmerged leaves at all")
 	func validateUnmergedLeavesAcceptsEmpty() throws {
-		let tree = try MLS.TreeKEM.RatchetTree(
+		let tree = try MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>(
 			nodes: [
 				.leaf(syntheticLeaf(0)), .parent(syntheticParent(1)),
 				.leaf(syntheticLeaf(2)),
@@ -142,7 +142,7 @@ struct RatchetTreeTests {
 		// Two distinct leaves, same tag -- `syntheticLeaf` derives the
 		// encryption key from the tag, so this is the same key at two
 		// different nodes (index 0 and index 2).
-		let tree = try MLS.TreeKEM.RatchetTree(
+		let tree = try MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>(
 			nodes: [
 				.leaf(syntheticLeaf(9)), .parent(syntheticParent(1)),
 				.leaf(syntheticLeaf(9)),
@@ -167,8 +167,8 @@ struct ResolutionTests {
 	/// index 2) is blank; leaf 2 (node index 4) is blank but its parent
 	/// (index 5) carries it as an unmerged leaf. Parent 1 (covering
 	/// leaves 0-1) is non-blank. Root (index 3) is blank.
-	static func buildTree() throws -> MLS.TreeKEM.RatchetTree {
-		try MLS.TreeKEM.RatchetTree(
+	static func buildTree() throws -> MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey> {
+		try MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>(
 			nodes: [
 				.leaf(syntheticLeaf(0)), .parent(syntheticParent(1)),
 				nil, nil,
@@ -216,7 +216,7 @@ struct ResolutionTests {
 /// at smaller indices is minutes of allocation, not a thrown error.
 @Suite("RatchetTree growth bounds")
 struct RatchetTreeGrowthTests {
-	private func leaf(_ byte: UInt8) -> MLS.TreeKEM.LeafRecord {
+	private func leaf(_ byte: UInt8) -> MLS.TreeKEM.LeafRecord<MLS.HpkePublicKey> {
 		.init(
 			encryptionKey: MLS.HpkePublicKey(Data([byte])), parentHash: nil,
 			encoded: Data([byte]))
@@ -227,7 +227,7 @@ struct RatchetTreeGrowthTests {
 		.timeLimit(.minutes(1)),
 		arguments: [UInt32(1) << 20, UInt32(1) << 23])
 	func outOfBoundsThrows(_ index: UInt32) throws {
-		var tree = MLS.TreeKEM.RatchetTree(singleLeaf: leaf(1))
+		var tree = MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>(singleLeaf: leaf(1))
 		#expect(
 			throws: MLS.TreeKEM.TreeError.nodeIndexOutOfBounds(
 				index: 2 * index, nodeCount: 1)
@@ -240,7 +240,7 @@ struct RatchetTreeGrowthTests {
 
 	@Test("the doubling step still works: a full tree grows by exactly one leaf pair")
 	func doublingStepStillGrows() throws {
-		var tree = MLS.TreeKEM.RatchetTree(singleLeaf: leaf(1))
+		var tree = MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>(singleLeaf: leaf(1))
 		let index = try tree.insertLeaf(leaf(2))
 		#expect(index.value == 1)
 		#expect(tree.leafCount.value == 2)
@@ -253,7 +253,7 @@ struct RatchetTreeGrowthTests {
 	@Test("truncate shrinks leafCount once a Remove empties the rightmost subtree (§7.7)")
 	func truncateShrinksAfterRightRemove() throws {
 		// A full 4-leaf tree (leaves at node indices 0, 2, 4, 6).
-		var tree = try MLS.TreeKEM.RatchetTree(nodes: [
+		var tree = try MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>(nodes: [
 			.leaf(leaf(1)), nil, .leaf(leaf(2)), nil,
 			.leaf(leaf(3)), nil, .leaf(leaf(4)),
 		])
@@ -270,7 +270,7 @@ struct RatchetTreeGrowthTests {
 		#expect(tree.leaf(at: .init(value: 1)) == leaf(2))
 		// A leaf in the right half must not truncate: keep leaf 2, remove
 		// only leaf 3 — leaf 1 (right of the 2-leaf split) holds it open.
-		var kept = try MLS.TreeKEM.RatchetTree(nodes: [
+		var kept = try MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>(nodes: [
 			.leaf(leaf(1)), nil, .leaf(leaf(2)), nil,
 			.leaf(leaf(3)), nil, .leaf(leaf(4)),
 		])
@@ -286,7 +286,9 @@ struct RatchetTreeGrowthTests {
 		// Wire array of length 2 -> leafCount 2, padded to full width
 		// (nodeCount 3). Node 2 exists even though the trimmed wire array
 		// didn't carry it, so setLeaf(1) lands within the tree.
-		var tree = try MLS.TreeKEM.RatchetTree(nodes: [.leaf(leaf(1)), nil])
+		var tree = try MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>(nodes: [
+			.leaf(leaf(1)), nil,
+		])
 		#expect(tree.leafCount.value == 2)
 		#expect(tree.serializedNodeCount == 1)  // only node 0 is non-blank
 		try tree.setLeaf(MLS.LeafIndex(value: 1), to: leaf(2))

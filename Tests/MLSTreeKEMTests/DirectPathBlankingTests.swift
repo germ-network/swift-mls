@@ -15,14 +15,14 @@ struct DirectPathBlankingTests {
 	static let provider = SwiftCryptoProvider()
 
 	private static func leaf(_ tag: UInt8, _ provider: any MLS.CipherSuiteProvider) throws
-		-> MLS.TreeKEM.LeafRecord
+		-> MLS.TreeKEM.LeafRecord<MLS.HpkePublicKey>
 	{
 		let (_, publicKey) = try provider.hpkeGenerateKeyPair()
 		return .init(encryptionKey: publicKey, parentHash: nil, encoded: Data([tag]))
 	}
 
 	private static func staleParent(_ provider: any MLS.CipherSuiteProvider) throws
-		-> MLS.TreeKEM.ParentNode
+		-> MLS.TreeKEM.ParentNode<MLS.HpkePublicKey>
 	{
 		let (_, publicKey) = try provider.hpkeGenerateKeyPair()
 		return .init(encryptionKey: publicKey, parentHash: Data(), unmergedLeaves: [])
@@ -33,9 +33,12 @@ struct DirectPathBlankingTests {
 	/// Node 3 (root) is unfiltered.
 	private static func treeWithStaleFilteredNode(
 		_ provider: any MLS.CipherSuiteProvider, filteredNodeBlank: Bool = false
-	) throws -> (tree: MLS.TreeKEM.RatchetTree, stale: MLS.TreeKEM.ParentNode) {
+	) throws -> (
+		tree: MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>,
+		stale: MLS.TreeKEM.ParentNode<MLS.HpkePublicKey>
+	) {
 		let stale = try staleParent(provider)
-		let nodes: [MLS.TreeKEM.TreeNode?] = [
+		let nodes: [MLS.TreeKEM.TreeNode<MLS.HpkePublicKey>?] = [
 			.leaf(try leaf(0, provider)),
 			filteredNodeBlank ? nil : .parent(stale),
 			nil,
@@ -44,24 +47,28 @@ struct DirectPathBlankingTests {
 			nil,
 			.leaf(try leaf(3, provider)),
 		]
-		return (try MLS.TreeKEM.RatchetTree(nodes: nodes), stale)
+		return (try MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>(nodes: nodes), stale)
 	}
 
 	private static let sender = MLS.LeafIndex(value: 0)
 
 	private static func commit(
-		_ tree: inout MLS.TreeKEM.RatchetTree, _ provider: any MLS.CipherSuiteProvider
-	) throws -> (leaf: MLS.TreeKEM.LeafRecord, pathNodes: [MLS.TreeKEM.PathNode]) {
+		_ tree: inout MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>,
+		_ provider: any MLS.CipherSuiteProvider
+	) throws -> (
+		leaf: MLS.TreeKEM.LeafRecord<MLS.HpkePublicKey>,
+		pathNodes: [MLS.TreeKEM.PathNode<MLS.HpkePublicKey>]
+	) {
 		let seed = try SecretBytes(bytes: Data(repeating: 0xAB, count: provider.hashSize))
 		let stage = try tree.beginCommitPath(
 			sender: sender, firstPathSecret: seed, provider)
 		let (_, key) = try provider.hpkeGenerateKeyPair()
-		let newLeaf = MLS.TreeKEM.LeafRecord(
+		let newLeaf = MLS.TreeKEM.LeafRecord<MLS.HpkePublicKey>(
 			encryptionKey: key, parentHash: stage.leafParentHash, encoded: Data([0xFE]))
 		try tree.setLeaf(sender, to: newLeaf)
 		let context = try tree.treeHash(provider)
 		let (pathNodes, _) = try tree.finishCommitPath(
-			stage, groupContext: context, excluding: [], provider)
+			stage, groupContext: context, excluding: [], keyFor: { $1 }, provider)
 		return (newLeaf, pathNodes)
 	}
 

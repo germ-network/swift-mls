@@ -21,12 +21,12 @@ struct TreeValidationTests {
 	.filter { provider.supportedCipherSuites.map(\.id).contains($0.cipherSuite) }
 
 	private static func decodeTree(_ record: TreeValidationVector) throws
-		-> MLS.TreeKEM.RatchetTree
+		-> MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>
 	{
 		var reader = MLS.Reader(record.tree.bytes)
 		let nodes: [MLS.RFC9420.Node?] = try reader.decodeVector()
 		try reader.finish()
-		return try MLS.TreeKEM.RatchetTree(nodes)
+		return try MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>(nodes)
 	}
 
 	@Test("every node index's resolution matches the vector's own", arguments: records)
@@ -57,7 +57,7 @@ struct TreeValidationTests {
 		// No-trailing-blank is a property of the wire array, checked before
 		// decode; node-kind parity is a property of the decoded tree.
 		#expect(throws: Never.self) { try MLS.RFC9420.validateNoTrailingBlank(nodes) }
-		let tree = try MLS.TreeKEM.RatchetTree(nodes)
+		let tree = try MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>(nodes)
 		#expect(throws: Never.self) { try tree.validateNodeKinds() }
 	}
 
