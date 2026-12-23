@@ -4,18 +4,22 @@ import MLSVocabulary
 import SecretBytes
 
 extension MLS.GroupEngine {
-	/// A saved handshake message: the encoded `AuthenticatedContent` of a
-	/// commit or proposal, and the lifetime check a commit was first validated
-	/// under. Each profile supplies its own format number.
+	/// A saved commit or proposal:
+	/// * `content`: the encoded `AuthenticatedContent`. It holds no keys, but
+	///   may be decrypted from a private message, so it is kept confidential.
+	/// * `validationTime`: the time a commit's KeyPackage lifetimes were
+	///   checked against, reused on load. Nil if they weren't checked.
+	///
+	/// Each profile supplies its own format number.
 	package struct HandshakeArchive: Codable, Sendable {
 		package var format: UInt64
 		@SecretField package var content: SecretBytes
-		package var lifetime: UInt64?
+		package var validationTime: UInt64?
 
 		enum CodingKeys: Int, CodingKey, ArchiveIntegerCodingKey {
 			case format = 0
 			case content = 1
-			case lifetime = 2
+			case validationTime = 2
 		}
 
 		package init(
@@ -23,7 +27,7 @@ extension MLS.GroupEngine {
 		) throws {
 			self.format = format
 			self.content = try SecretBytes(bytes: content)
-			lifetime = lifetimeCheck?.unixSeconds
+			validationTime = lifetimeCheck?.unixSeconds
 		}
 
 		package init(
@@ -39,7 +43,7 @@ extension MLS.GroupEngine {
 		package var encodedContent: Data { content.withUnsafeBytes { Data($0) } }
 
 		package var lifetimeCheck: MLS.LifetimeCheck {
-			lifetime.map { .at(unixSeconds: $0) } ?? .unchecked
+			validationTime.map { .at(unixSeconds: $0) } ?? .unchecked
 		}
 	}
 }

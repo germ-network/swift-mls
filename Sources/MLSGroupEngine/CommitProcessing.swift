@@ -118,7 +118,7 @@ extension MLS.GroupEngine.Core {
 			currentTime: currentTime, provider: provider)
 
 		// 3: resumption PSKs and the checks below need no caller PSK, so they
-		// run before the caller is asked for any.
+		// run before asking the caller for PSKs.
 		try preflightResumptionPsks(kinds)
 
 		// 4: path-required. §12.4's pseudocode and §17.4's registry table give
@@ -320,8 +320,8 @@ extension MLS.GroupEngine.Core {
 				leafCount: provisionalTree.leafCount)
 		}
 
-		// Only the key schedule reads PSKs, so the caller is asked for them
-		// after every check that needs none, in proposal order.
+		// Ask for PSKs last: an invalid commit should be rejected earlier.
+		// If PSKs are missing, we can still retry.
 		let resolvedPsks = try resolvedPsks(for: kinds, external: psk)
 
 		// 10-12: confirmed transcript hash from the framed commit input bytes,
@@ -365,8 +365,7 @@ extension MLS.GroupEngine.Core {
 		return extensions
 	}
 
-	/// Throws if a resumption PSK among `kinds` is unusable, without asking
-	/// the caller for anything.
+	/// Throws if a resumption PSK among `kinds` is unusable.
 	func preflightResumptionPsks(
 		_ kinds: [MLS.GroupEngine.ProposalKind<P.Leaf, P.KeyPackage>]
 	) throws {
