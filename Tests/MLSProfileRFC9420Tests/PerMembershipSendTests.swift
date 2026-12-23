@@ -136,8 +136,12 @@ struct PerMembershipSendTests {
 		var f = try Self.multi()
 		let bobLeaf = f.bobView.myLeafIndex
 
-		let (message, _) = try f.multi.proposingUpdate(
+		let proposed = try f.multi.proposingUpdate(
 			as: bobLeaf, provider, signingKey: f.bob.signingKey)
+		let message = proposed.message
+		#expect(proposed.verified.sender == .member(bobLeaf))
+		var bobStore = MLS.RFC9420.ProposalStore()
+		#expect(try bobStore.insert(proposed.verified, provider) == proposed.ref)
 		let bIndex = try f.multi.membershipIndex(of: bobLeaf)
 		let aIndex = try f.multi.membershipIndex(of: f.aliceView.myLeafIndex)
 		// Only Bob's membership gained a pending self-Update.
@@ -150,7 +154,9 @@ struct PerMembershipSendTests {
 			return
 		}
 		var aliceView = f.aliceView
-		_ = try aliceView.verify(provider, proposal: framed)
+		let opened = try aliceView.verify(provider, proposal: framed)
+		var store = MLS.RFC9420.ProposalStore()
+		#expect(try store.insert(opened, provider) == proposed.ref)
 	}
 
 	@Test("an N > 1 composite round-trips its per-membership send state through a snapshot")

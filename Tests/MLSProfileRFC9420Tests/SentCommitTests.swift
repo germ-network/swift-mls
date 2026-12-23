@@ -48,8 +48,9 @@ struct SentCommitTests {
 		// From the ADOPTED group, Alice's next private send is generation 1 — Bob
 		// decrypts it fine (distinct generation).
 		var aliceAdopted = transition.group
-		let (goodProposal, _) = try aliceAdopted.proposeUpdate(
-			provider, signingKey: pair.alice.signingKey, framing: .privateMessage)
+		let goodProposal = try aliceAdopted.proposeUpdate(
+			provider, signingKey: pair.alice.signingKey, framing: .privateMessage
+		).message
 		guard case .privateMessage(let goodMessage) = goodProposal else {
 			Issue.record("expected a privateMessage-framed proposal")
 			return
@@ -60,8 +61,9 @@ struct SentCommitTests {
 		// consumption — Alice's next private send REUSES generation 0. Bob rejects
 		// it: that generation was already spent by the commit.
 		var alicePreCommit = pair.groupA
-		let (reusedProposal, _) = try alicePreCommit.proposeUpdate(
-			provider, signingKey: pair.alice.signingKey, framing: .privateMessage)
+		let reusedProposal = try alicePreCommit.proposeUpdate(
+			provider, signingKey: pair.alice.signingKey, framing: .privateMessage
+		).message
 		guard case .privateMessage(let reusedMessage) = reusedProposal else {
 			Issue.record("expected a privateMessage-framed proposal")
 			return

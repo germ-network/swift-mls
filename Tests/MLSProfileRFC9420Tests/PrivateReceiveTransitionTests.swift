@@ -93,8 +93,9 @@ struct PrivateReceiveTransitionTests {
 		let epoch = bob.context.epoch
 
 		// Bob proposes (private); Alice verifies it and commits it by reference.
-		let (proposalMessage, ref) = try bob.proposeUpdate(
+		let proposed = try bob.proposeUpdate(
 			provider, signingKey: pair.bob.signingKey)
+		let (proposalMessage, ref) = (proposed.message, proposed.ref)
 		guard case .privateMessage(let framedProposal) = proposalMessage else {
 			Issue.record("expected a privateMessage-framed proposal")
 			return
@@ -171,8 +172,9 @@ struct PrivateReceiveTransitionTests {
 		var alice = pair.groupA
 		var bob = pair.groupB
 
-		let (proposalMessage, _) = try alice.proposeUpdate(
-			provider, signingKey: pair.alice.signingKey, framing: .privateMessage)
+		let proposalMessage = try alice.proposeUpdate(
+			provider, signingKey: pair.alice.signingKey, framing: .privateMessage
+		).message
 		guard case .privateMessage(let proposal) = proposalMessage else {
 			Issue.record("expected a privateMessage-framed proposal")
 			return
@@ -253,8 +255,9 @@ struct PrivateReceiveTransitionTests {
 		var bob = pair.groupB
 		var alice = pair.groupA
 
-		let (proposalMessage, ref) = try bob.proposeUpdate(
+		let proposed = try bob.proposeUpdate(
 			provider, signingKey: pair.bob.signingKey)
+		let (proposalMessage, ref) = (proposed.message, proposed.ref)
 		guard case .privateMessage(let framedProposal) = proposalMessage else {
 			Issue.record("expected a privateMessage-framed proposal")
 			return
@@ -316,9 +319,9 @@ struct PrivateReceiveTransitionTests {
 		var alice = pair.groupA
 		var bob = pair.groupB
 
-		let (proposalMessage, _) = try alice.proposeUpdate(
+		let proposed = try alice.proposeUpdate(
 			provider, signingKey: pair.alice.signingKey, framing: .privateMessage)
-		guard case .privateMessage(let proposal) = proposalMessage else {
+		guard case .privateMessage(let proposal) = proposed.message else {
 			Issue.record("expected a privateMessage-framed proposal")
 			return
 		}

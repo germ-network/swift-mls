@@ -14,7 +14,7 @@ extension MLS.RFC9420.Group {
 		framing: HandshakeFraming = .privateMessage,
 		newIdentity: MLS.RFC9420.NewSigningIdentity? = nil,
 		authenticatedData: Data = Data()
-	) throws -> (message: MLS.RFC9420.Message, ref: MLS.HashReference) {
+	) throws -> MLS.RFC9420.SentProposal {
 		// Proposes for the sole local membership; `ambiguousMembership` at N ≠ 1,
 		// where `proposingUpdate(as:)` names it (slice 3b: the pending self-Update
 		// and the seal are both per-membership now, so this is N > 1-correct).
@@ -33,7 +33,7 @@ extension MLS.RFC9420.Group {
 		framing: HandshakeFraming = .privateMessage,
 		newIdentity: MLS.RFC9420.NewSigningIdentity? = nil,
 		authenticatedData: Data = Data()
-	) throws -> (message: MLS.RFC9420.Message, ref: MLS.HashReference) {
+	) throws -> MLS.RFC9420.SentProposal {
 		try proposeUpdate(
 			provider, sign: MLS.RFC9420.signingClosure(provider, signingKey),
 			framing: framing, newIdentity: newIdentity,
@@ -47,7 +47,7 @@ extension MLS.RFC9420.Group {
 		framing: HandshakeFraming = .privateMessage,
 		newIdentity: MLS.RFC9420.NewSigningIdentity? = nil,
 		authenticatedData: Data = Data()
-	) throws -> (message: MLS.RFC9420.Message, ref: MLS.HashReference) {
+	) throws -> MLS.RFC9420.SentProposal {
 		let leaf = memberships[membershipIndex].leafIndex
 		guard let currentRecord = tree.leaf(at: leaf) else {
 			throw MLS.RFC9420.GroupError.ownLeafNotFound
@@ -112,7 +112,6 @@ extension MLS.RFC9420.Group {
 
 		let message: MLS.RFC9420.Message
 		let authenticated: MLS.RFC9420.AuthenticatedContent
-		let envelopeSignature: MLS.Signature
 		switch framing {
 		case .publicMessage:
 			let (signedContent, signature) = try MLS.RFC9420.signPublic(
@@ -124,7 +123,6 @@ extension MLS.RFC9420.Group {
 			message = .publicMessage(sealed)
 			authenticated = .init(
 				wireFormat: .publicMessage, content: framed, auth: sealed.auth)
-			envelopeSignature = signature
 		case .privateMessage:
 			// `ref` must cover the signature that was sent, so reuse it.
 			let (sealed, signature) = try protectContent(
@@ -137,7 +135,6 @@ extension MLS.RFC9420.Group {
 			authenticated = .init(
 				wireFormat: .privateMessage, content: framed,
 				auth: .init(signature: signature, confirmationTag: nil))
-			envelopeSignature = signature
 		}
 
 		// SC-1: self-verify the enclosing proposal's envelope signature against
@@ -149,16 +146,16 @@ extension MLS.RFC9420.Group {
 		// would reject.
 		let envelopeSignedContent = MLS.Framing.SignedContent(
 			protocolVersion: .mls10,
-			wireFormat: framing == .publicMessage ? .publicMessage : .privateMessage,
-			encodedContent: try framed.mlsEncoded(),
-			encodedGroupContext: framed.sender.bindsGroupContext
+			wireFormat: authenticated.wireFormat,
+			encodedContent: try authenticated.content.mlsEncoded(),
+			encodedGroupContext: authenticated.content.sender.bindsGroupContext
 				? try context.mlsEncoded() : nil)
-		guard
+		guard let signature = authenticated.auth.signature,
 			try MLS.verifyWithLabel(
 				provider, publicKey: currentLeaf.signatureKey,
 				label: "FramedContentTBS",
 				content: envelopeSignedContent.toBeSigned(),
-				signature: envelopeSignature.data)
+				signature: signature.data)
 		else { throw MLS.CryptoError.signatureVerificationFailed }
 
 		let ref = try MLS.RFC9420.proposalRef(provider, authenticated)
@@ -171,6 +168,8 @@ extension MLS.RFC9420.Group {
 				updates: [(publicKey: newPublicKey, secret: newSecretKey)]
 			)
 		}
-		return (message, ref)
+		return MLS.RFC9420.SentProposal(
+			message: message, ref: ref,
+			verified: MLS.RFC9420.VerifiedProposal(verified: authenticated))
 	}
 }

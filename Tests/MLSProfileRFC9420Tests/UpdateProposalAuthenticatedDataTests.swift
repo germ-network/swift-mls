@@ -37,12 +37,15 @@ struct UpdateProposalAuthenticatedDataTests {
 		var t = try PerMembershipReceiveTests.trio()
 		let bobLeaf = t.bobView.myLeafIndex
 
-		let (message, ref) = try t.bobView.proposeUpdate(
+		let proposed = try t.bobView.proposeUpdate(
 			provider, signingKey: t.bob.signingKey, framing: framing,
 			authenticatedData: Self.ad)
+		let (message, ref) = (proposed.message, proposed.ref)
 		let received = try MLS.RFC9420.Message(mlsEncoded: try message.mlsEncoded())
 
 		var store = MLS.RFC9420.ProposalStore()
+		var bobStore = MLS.RFC9420.ProposalStore()
+		#expect(try bobStore.insert(proposed.verified, provider) == ref)
 		let receivedRef: MLS.HashReference
 		switch received {
 		case .publicMessage(let sealed):
@@ -74,7 +77,7 @@ struct UpdateProposalAuthenticatedDataTests {
 		t.aliceView = applied.group
 
 		try t.bobView.process(
-			provider, commit: commitMessage, proposals: store, psk: { _ in nil })
+			provider, commit: commitMessage, proposals: bobStore, psk: { _ in nil })
 	}
 
 	@Test(
@@ -98,8 +101,9 @@ struct UpdateProposalAuthenticatedDataTests {
 		let provider = Self.provider
 		var t = try PerMembershipReceiveTests.trio()
 
-		let (message, _) = try t.bobView.proposeUpdate(
-			provider, signingKey: t.bob.signingKey, framing: .publicMessage)
+		let message = try t.bobView.proposeUpdate(
+			provider, signingKey: t.bob.signingKey, framing: .publicMessage
+		).message
 		guard case .publicMessage(let sealed) = message else {
 			throw TestSetupError.expectedPublicProposal
 		}
@@ -116,9 +120,10 @@ struct UpdateProposalAuthenticatedDataTests {
 		let provider = Self.provider
 		var t = try PerMembershipReceiveTests.trio()
 
-		let (message, _) = try t.bobView.proposeUpdate(
+		let message = try t.bobView.proposeUpdate(
 			provider, sign: MLS.RFC9420.signingClosure(provider, t.bob.signingKey),
-			framing: .publicMessage, authenticatedData: Self.ad)
+			framing: .publicMessage, authenticatedData: Self.ad
+		).message
 		guard case .publicMessage(let sealed) = message else {
 			throw TestSetupError.expectedPublicProposal
 		}
@@ -131,10 +136,11 @@ struct UpdateProposalAuthenticatedDataTests {
 		var t = try PerMembershipReceiveTests.trio()
 		let bobLeaf = t.bobView.myLeafIndex
 
-		let (message, _) = try t.bobView.proposingUpdate(
+		let message = try t.bobView.proposingUpdate(
 			as: bobLeaf, provider,
 			sign: MLS.RFC9420.signingClosure(provider, t.bob.signingKey),
-			framing: .publicMessage, authenticatedData: Self.ad)
+			framing: .publicMessage, authenticatedData: Self.ad
+		).message
 		guard case .publicMessage(let sealed) = message else {
 			throw TestSetupError.expectedPublicProposal
 		}
@@ -147,9 +153,10 @@ struct UpdateProposalAuthenticatedDataTests {
 		var t = try PerMembershipReceiveTests.trio()
 		let bobLeaf = t.bobView.myLeafIndex
 
-		let (message, _) = try t.bobView.proposingUpdate(
+		let message = try t.bobView.proposingUpdate(
 			as: bobLeaf, provider, signingKey: t.bob.signingKey,
-			framing: .publicMessage, authenticatedData: Self.ad)
+			framing: .publicMessage, authenticatedData: Self.ad
+		).message
 		guard case .publicMessage(let sealed) = message else {
 			throw TestSetupError.expectedPublicProposal
 		}
@@ -164,12 +171,13 @@ struct UpdateProposalAuthenticatedDataTests {
 		var t = try PerMembershipReceiveTests.trio()
 		let target = try CredentialRotationAuthoringTests.rotatedIdentity("bob-rotated-ad")
 
-		let (message, _) = try t.bobView.proposeUpdate(
+		let message = try t.bobView.proposeUpdate(
 			provider,
 			sign: MLS.RFC9420.signingClosure(
 				provider, current: t.bob.signingKey, new: target.signingKey),
 			framing: .publicMessage, newIdentity: target.identity,
-			authenticatedData: Self.ad)
+			authenticatedData: Self.ad
+		).message
 		guard case .publicMessage(let sealed) = message else {
 			throw TestSetupError.expectedPublicProposal
 		}
@@ -192,9 +200,10 @@ struct UpdateProposalAuthenticatedDataTests {
 		let provider = Self.provider
 		var t = try PerMembershipReceiveTests.trio()
 
-		let (message, _) = try t.bobView.proposeUpdate(
+		let message = try t.bobView.proposeUpdate(
 			provider, signingKey: t.bob.signingKey, framing: .publicMessage,
-			authenticatedData: Self.ad)
+			authenticatedData: Self.ad
+		).message
 		guard case .publicMessage(var sealed) = message else {
 			throw TestSetupError.expectedPublicProposal
 		}
@@ -230,9 +239,10 @@ struct UpdateProposalAuthenticatedDataTests {
 		let provider = Self.provider
 		var t = try PerMembershipReceiveTests.trio()
 
-		let (message, _) = try t.bobView.proposeUpdate(
+		let message = try t.bobView.proposeUpdate(
 			provider, signingKey: t.bob.signingKey, framing: .privateMessage,
-			authenticatedData: Self.ad)
+			authenticatedData: Self.ad
+		).message
 		guard case .privateMessage(var sealed) = message else {
 			throw TestSetupError.expectedPrivateProposal
 		}
