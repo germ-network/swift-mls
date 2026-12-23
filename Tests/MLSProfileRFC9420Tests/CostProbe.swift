@@ -5,8 +5,12 @@ import Testing
 
 @testable import MLSProfileRFC9420
 
-// Wall-clock timings, printed as `COST` lines; nothing is asserted. Skipped
-// unless MLS_COST_PROBE is set. Needs a release build:
+// Tests Wall-clock timings, printed as `COST` lines of group operations under
+// various conditions.
+// Built this script to validate the CoW optimizations and measure
+// copy costs relative to, e.g. constant time crypto operations.
+//
+// Skipped unless MLS_COST_PROBE is set. Needs a release build:
 //
 //   MLS_COST_PROBE=1 swift test -c release -Xswiftc -enable-testing \
 //     -Xswiftc -Xfrontend -Xswiftc -sil-verify-none --filter CostProbe
