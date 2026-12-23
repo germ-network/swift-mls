@@ -163,6 +163,57 @@ struct PreSharedKeyResolutionTests {
 		#expect(asked == 0)
 	}
 
+	@Test("an invalid path is reported before any PSK is asked for")
+	func anInvalidPathIsReportedBeforeAnyPSKIsAskedFor() throws {
+		let core = try makeCore()
+		let reusing = syntheticLeaf(
+			"a", sigKey: "a-next", at: 0, source: .commit(parentHash: Data()))
+		var asked = 0
+		#expect(throws: MLS.GroupError.updatePathReusesCommitterKey) {
+			_ = try core.validatedCommit(
+				input(
+					[(.preSharedKey(external("e")), .member(index(0)))],
+					path: (leaf: reusing, nodes: [])),
+				memberships: [MLS.Membership(leafIndex: index(1), secretKeys: [:])],
+				psk: { _ in
+					asked += 1
+					return nil
+				}, currentTime: nil, provider: SpyKeyProvider())
+		}
+		#expect(asked == 0)
+	}
+
+	@Test("a path that fails in the merge is reported before any PSK is asked for")
+	func aPathThatFailsInTheMergeIsReportedBeforeAnyPSKIsAskedFor() throws {
+		let core = try makeCore()
+		let duplicating = syntheticLeaf(
+			"a-next", at: 0, source: .commit(parentHash: Data()))
+		var asked = 0
+		#expect(throws: MLS.TreeKEM.TreeError.parentHashMismatch) {
+			_ = try core.validatedCommit(
+				input(
+					[(.preSharedKey(external("e")), .member(index(0)))],
+					path: (
+						leaf: duplicating,
+						nodes: [
+							(
+								node: MLS.TreeKEM.PathNode(
+									encryptionKey: TagSlot(
+										Data("n".utf8)),
+									encryptedPathSecrets: [nil]),
+								publicKey: nil
+							)
+						]
+					)),
+				memberships: [MLS.Membership(leafIndex: index(1), secretKeys: [:])],
+				psk: { _ in
+					asked += 1
+					return nil
+				}, currentTime: nil, provider: SpyKeyProvider())
+		}
+		#expect(asked == 0)
+	}
+
 	@Test("a ReInit is reported before any PSK is asked for")
 	func aReInitIsReportedBeforeAnyPSKIsAskedFor() throws {
 		let core = try makeCore()

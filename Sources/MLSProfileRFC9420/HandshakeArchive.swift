@@ -7,9 +7,8 @@ import MLSVocabulary
 import SecretBytes
 
 extension MLS.RFC9420 {
-	/// A saved private handshake message: the opened commit or proposal with
-	/// its framing signature, and the lifetime check a commit was first
-	/// validated under.
+	/// A saved handshake message: the commit or proposal with its framing
+	/// signature, and the lifetime check a commit was first validated under.
 	struct HandshakeArchive: Codable, Sendable {
 		/// Disjoint from every group snapshot format (1 and 2, and Slim's 0x1_0001).
 		static let currentFormat: UInt64 = 0x2_0001
@@ -56,7 +55,7 @@ extension MLS.RFC9420.CommitValidation {
 		switch self {
 		case .pending(let pending):
 			guard let opened = pending.opened else {
-				throw MLS.FramingError.privateMessageRequiresMemberSender
+				throw MLS.GroupError.notADecryptedCommit
 			}
 			return try SecretArchive(
 				encoding: MLS.RFC9420.HandshakeArchive(
@@ -135,7 +134,7 @@ extension MLS.RFC9420.Group {
 	) throws -> MLS.RFC9420.CommitValidation {
 		let loaded = try loadedHandshake(provider, commit, allowingLocalSender: false)
 		guard loaded.content.wireFormat == .privateMessage else {
-			throw MLS.FramingError.privateMessageRequiresMemberSender
+			throw MLS.GroupError.notADecryptedCommit
 		}
 		guard case .commit = loaded.content.content.content else {
 			throw MLS.RFC9420.GroupError.notACommit

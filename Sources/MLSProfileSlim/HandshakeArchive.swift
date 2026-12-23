@@ -60,7 +60,7 @@ extension MLS.Slim.CommitValidation {
 		switch self {
 		case .pending(let pending):
 			guard let opened = pending.opened else {
-				throw MLS.GroupError.notACommit
+				throw MLS.GroupError.notADecryptedCommit
 			}
 			return try SecretArchive(
 				encoding: MLS.Slim.HandshakeArchive(

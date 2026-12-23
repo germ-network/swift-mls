@@ -191,6 +191,20 @@ struct CommitArchiveTests {
 		#expect(try MLS.RFC9420.HandshakeArchive(Self.archive(validation)).lifetime == 200)
 	}
 
+	@Test("a saved lifetime check applies on load")
+	func aSavedLifetimeCheckAppliesOnLoad() throws {
+		let carol = try SelfInteropTests.member(
+			"carol-expiring", lifetime: .init(notBefore: 0, notAfter: 100))
+		let s = try Retry.scenario(extra: [.proposal(.add(carol.keyPackage))])
+		var bob = s.bob
+		let archive = try Self.archive(
+			try Retry.validate(
+				&bob, s.sent.message, lifetimeCheck: .at(unixSeconds: 200)))
+		let rejection = try Retry.rejection(
+			try Self.load(bob, archive, store: s.storeWithProposal))
+		#expect(rejection.reason as? MLS.GroupError == .leafNodeLifetimeOutOfRange)
+	}
+
 	@Test("a commit archive for another group is refused")
 	func aCommitArchiveForAnotherGroupIsRefused() throws {
 		let s = try Retry.scenario()
@@ -386,8 +400,21 @@ struct CommitArchiveTests {
 			of: MLS.RFC9420.AuthenticatedContent(
 				wireFormat: .publicMessage, content: message.content,
 				auth: message.auth))
-		#expect(throws: MLS.FramingError.privateMessageRequiresMemberSender) {
+		#expect(throws: MLS.GroupError.notADecryptedCommit) {
 			_ = try Self.load(pair.groupB, archive)
+		}
+	}
+
+	@Test("a sent commit has no archive")
+	func aSentCommitHasNoArchive() throws {
+		let pair = try ProposalValidationTests.pair()
+		let pending = try pair.groupA.committing(
+			Self.provider, proposals: [], signingKey: pair.alice.signingKey,
+			randomness: .generate(Self.provider), lifetimeCheck: .unchecked
+		).takeOutput().takePending()
+		let validation = MLS.RFC9420.CommitValidation.pending(pending)
+		#expect(throws: MLS.GroupError.notADecryptedCommit) {
+			_ = try validation.archive()
 		}
 	}
 }

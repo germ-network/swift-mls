@@ -118,6 +118,8 @@ struct CommitArchiveTests {
 			&live, bob, sent.message, carrier: sent.carrier)
 		let archive = try Self.archive(validation)
 		let pending = try Self.pending(validation)
+		_ = try live.protect(
+			bob.provider, applicationData: Data("after".utf8), sign: bob.sign)
 
 		let restored = try Self.restored(live, bob)
 		let loaded = try Self.pending(
@@ -495,6 +497,20 @@ struct CommitArchiveTests {
 		}
 		_ = try Self.pending(
 			try Self.load(restored, bob, archive, carrier: sent.carrier))
+	}
+
+	@Test("a sent commit has no archive")
+	func aSentCommitHasNoArchive() throws {
+		let (alice, _, a, _) = try Fixture.pair()
+		let transition = try a.committing(
+			alice.provider, proposals: [], sign: alice.sign,
+			randomness: try .generate(alice.provider), lifetimeCheck: .unchecked,
+			framing: .encrypted)
+		let validation = Slim.CommitValidation.pending(
+			transition.takeOutput().takePending())
+		#expect(throws: MLS.GroupError.notADecryptedCommit) {
+			_ = try validation.archive()
+		}
 	}
 }
 

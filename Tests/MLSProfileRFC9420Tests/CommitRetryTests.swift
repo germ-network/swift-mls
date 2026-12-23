@@ -471,4 +471,50 @@ struct CommitRetryTests {
 			_ = try Self.retry(other, held, store: s.storeWithProposal)
 		}
 	}
+
+	@Test("a commit with an invalid path and an unavailable PSK is rejected")
+	func aCommitWithAnInvalidPathAndAnUnavailablePSKIsRejected() throws {
+		let pair = try ProposalValidationTests.pair()
+		let record = try #require(pair.groupA.tree.leaf(at: pair.groupA.myLeafIndex))
+		var leaf = try MLS.RFC9420.LeafNode(mlsEncoded: record.encoded)
+		leaf.source = .commit(parentHash: Data(repeating: 1, count: Self.provider.hashSize))
+		leaf.signature = try MLS.signWithLabel(
+			Self.provider, privateKey: pair.alice.signingKey, label: "LeafNodeTBS",
+			content: try leaf.toBeSigned(
+				placement: .inGroup(
+					groupID: pair.groupA.context.groupID,
+					leafIndex: pair.groupA.myLeafIndex)))
+		let framed = MLS.RFC9420.FramedContent(
+			groupID: pair.groupA.context.groupID, epoch: pair.groupA.context.epoch,
+			sender: .member(pair.groupA.myLeafIndex), authenticatedData: Data(),
+			content: .commit(
+				.init(
+					proposals: [
+						.proposal(.preSharedKey(Self.externalID("absent")))
+					],
+					path: .init(leafNode: leaf, nodes: []))))
+		let signed = try MLS.RFC9420.signPrivate(
+			Self.provider, content: framed, groupContext: pair.groupA.context,
+			signingKey: pair.alice.signingKey)
+		var sealing = pair.groupA
+		let message = try sealing.sealHandshakeCommit(
+			membershipIndex: 0, Self.provider, epoch: framed.epoch, framed: framed,
+			signature: signed.signature,
+			confirmationTag: MLS.ConfirmationTag(
+				Data(repeating: 0xAB, count: Self.provider.hashSize)),
+			reuseGuard: MLS.Framing.ReuseGuard(Self.provider.randomBytes(4)),
+			paddingLength: 0)
+
+		var bob = pair.groupB
+		var asked = 0
+		let validation = try bob.validate(
+			Self.provider, decryptingCommit: message, proposals: .init(),
+			psk: { _ in
+				asked += 1
+				return nil
+			}, lifetimeCheck: .unchecked)
+		let rejection = try Self.rejection(validation)
+		#expect(rejection.reason as? MLS.GroupError == .updatePathReusesCommitterKey)
+		#expect(asked == 0)
+	}
 }

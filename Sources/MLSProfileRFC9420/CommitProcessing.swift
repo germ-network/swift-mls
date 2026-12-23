@@ -359,7 +359,6 @@ extension MLS.RFC9420.Group {
 		else {
 			throw MLS.CryptoError.signatureVerificationFailed
 		}
-		var resolution = MLS.PreSharedKeyResolution()
 		do {
 			return try validatedDelta(
 				provider,
@@ -368,8 +367,7 @@ extension MLS.RFC9420.Group {
 						wireFormat: .publicMessage,
 						content: message.content,
 						auth: message.auth)),
-				proposals: proposals, resolution: &resolution, psk: psk,
-				lifetimeCheck: lifetimeCheck)
+				proposals: proposals, psk: psk, lifetimeCheck: lifetimeCheck)
 		} catch is MissingProposals {
 			throw MLS.RFC9420.GroupError.unknownProposalReference
 		}
@@ -446,7 +444,8 @@ extension MLS.RFC9420.Group {
 				try validatedDelta(
 					provider,
 					commit: MLS.RFC9420.VerifiedCommit(verified: content),
-					proposals: proposals, resolution: &resolution, psk: psk,
+					proposals: proposals,
+					psk: { try resolution.resolve($0, with: psk) },
 					lifetimeCheck: lifetimeCheck))
 		} catch let error as MissingProposals {
 			return held(error.references)
@@ -475,7 +474,6 @@ extension MLS.RFC9420.Group {
 		_ provider: any MLS.CipherSuiteProvider,
 		commit verified: consuming MLS.RFC9420.VerifiedCommit,
 		proposals: MLS.RFC9420.ProposalStore,
-		resolution: inout MLS.PreSharedKeyResolution,
 		psk: (MLS.RFC9420.PreSharedKeyIdentifier) throws -> SecretBytes?,
 		lifetimeCheck: MLS.RFC9420.LifetimeCheck = .unchecked
 	) throws -> MLS.RFC9420.PendingCommit {
@@ -558,7 +556,7 @@ extension MLS.RFC9420.Group {
 			migratedUpdateSecrets: Self.migratedUpdateSecrets(resolved))
 		let validated = try core.state.validatedCommit(
 			input, memberships: memberships,
-			psk: { try resolution.resolve($0, with: psk) },
+			psk: psk,
 			currentTime: lifetimeCheck.unixSeconds, provider: provider)
 		return MLS.RFC9420.PendingCommit(
 			validated,

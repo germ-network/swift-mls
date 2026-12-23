@@ -203,10 +203,6 @@ extension MLS.GroupEngine.Core {
 			return MLS.GroupEngine.ValidatedCommit(effects: effects, delta: delta)
 		}
 
-		// A commit that evicts every local membership never reads its PSKs, so
-		// they are resolved only now, in proposal order.
-		let resolvedPsks = try resolvedPsks(for: kinds, external: psk)
-
 		var committerChange:
 			(
 				leaf: MLS.LeafIndex, old: MLS.CredentialPresentation,
@@ -323,6 +319,10 @@ extension MLS.GroupEngine.Core {
 				survivingMemberships, blankedNodes: blankedNodes,
 				leafCount: provisionalTree.leafCount)
 		}
+
+		// Only the key schedule reads PSKs, so the caller is asked for them
+		// after every check that needs none, in proposal order.
+		let resolvedPsks = try resolvedPsks(for: kinds, external: psk)
 
 		// 10-12: confirmed transcript hash from the framed commit input bytes,
 		// new context, PSK secret, key-schedule advance, and the confirmation
