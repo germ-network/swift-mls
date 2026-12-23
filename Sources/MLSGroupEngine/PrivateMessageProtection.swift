@@ -247,11 +247,17 @@ extension MLS.GroupEngine.Core {
 			body: body, paddingLength: paddingLength)
 	}
 
-	/// The shared private-receive order: route by group and content type,
-	/// require a retained epoch, open the sender data, refuse a local leaf,
-	/// refuse a sender leaf blank in that epoch, derive, then AEAD-open and
-	/// check padding. The group changes only once `verify`, the profile's
-	/// framing-signature check, returns.
+	/// The shared implementation of private message decryption:
+	/// * check the groupId and supported content types
+	/// * require that the epoch is retained
+	/// * decrypt the sender data
+	/// * refuse our own leaves and blank leaves
+	/// * derive the key and AEAD-open
+	/// * check padding
+	/// * run verify
+	/// * update group state
+	///
+	/// If anything throws, the group state is left unchanged
 	package mutating func openPrivate<Body, Verified>(
 		_ message: MLS.PrivateMessage,
 		localLeaves: [MLS.LeafIndex],

@@ -336,14 +336,9 @@ struct SelfInteropTests {
 		}
 	}
 
-	/// A proposal framed as a PrivateMessage, unprotected into a
-	/// `ProposalStore` entry, then committed by reference — the
-	/// receive-side private-handshake path the phase-7a AuthenticatedContent
-	/// refactor exists for. `Group.unprotect` computes the `ProposalRef`
-	/// itself (it binds the framed `AuthenticatedContent`, and unprotecting
-	/// is the last moment anyone holds it), so the committer needs nothing
-	/// but the returned ref.
-	@Test("a private-framed Add proposal round-trips through unprotect and commits")
+	/// A proposal framed as a PrivateMessage, verified into a
+	/// `ProposalStore` entry, then committed by reference.
+	@Test("a private-framed Add proposal round-trips through verifying and commits")
 	func privateFramedProposalRoundTrips() throws {
 		let provider = Self.provider
 		let alice = try Self.member("alice")
@@ -368,7 +363,7 @@ struct SelfInteropTests {
 			paddingLength: 0
 		).message
 
-		// Alice receives and unprotects it -> a ProposalStore entry.
+		// Alice receives and verifies it -> a ProposalStore entry.
 		let verified = try groupA.verifying(provider, proposal: framed)
 		groupA = verified.group
 		var store = MLS.RFC9420.ProposalStore()
@@ -418,7 +413,7 @@ struct SelfInteropTests {
 			return
 		}
 
-		// Alice receives and unprotects it -> a ProposalStore entry. The
+		// Alice receives and verifies it -> a ProposalStore entry. The
 		// inserted ref matching what `proposeUpdate` already returned
 		// confirms the same signature sealed the message and computed the
 		// ref -- `protectContent`'s split sign-then-seal, not two.

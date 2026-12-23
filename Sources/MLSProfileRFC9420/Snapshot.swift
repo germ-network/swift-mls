@@ -224,7 +224,7 @@ extension MLS.RFC9420.Group {
 			throw MLS.RFC9420.SnapshotError.unexpectedlyEmpty(field: "memberships")
 		}
 		// Ascending by leaf index: `memberships[0]` (which the sole-membership
-		// accessors and `unprotect`'s own-message check read) MUST be
+		// accessors read) MUST be
 		// deterministic, and `Dictionary` iteration order is not.
 		var memberships: [MLS.RFC9420.Membership] = []
 		for leafKey in snapshot.memberships.entries.keys.sorted() {

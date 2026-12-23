@@ -8,29 +8,10 @@ import Testing
 
 @testable import MLSProfileRFC9420
 
-/// Phase 6a's §12.1/§12.2 validation pass, exercised through a synthetic
-/// committer→receiver flow rather than official vectors: every rule here
-/// runs inside `validateProposalList`/`applyProposals`, code shared
-/// verbatim by `committing` (construct) and `processing` (receive) — so a
-/// crafted invalid proposal reaches the SAME rule on both sides, and a
-/// receiver's rejection is exactly what a conforming committer's own
-/// construction would also refuse.
+/// §12.1/§12.2 validation pass, exercised through a synthetic committer->receiver flow.
 ///
-/// Two hand-crafting techniques, chosen per case by what the rule actually
-/// checks:
-/// - **Inline**, when a rule is about the proposal itself or is
-///   necessarily committer-attributed (an Add's KeyPackage, a PSK, GCE, or
-///   an Update/Remove naming the committer) — the crafted commit carries
-///   `.proposal(p)` directly.
-/// - **By reference**, when the rule needs a sender distinct from the
-///   committer (an Update authored by a non-committer member) — a real
-///   member genuinely frames the proposal (`framedProposal`) and
-///   `ProposalStore.insert`s it, then the commit references it.
-///
-/// Every commit is built by `craftedCommit`, which signs and
-/// membership-tags for real (mirroring `ConstructedRejectionTests`) but
-/// skips `committing()`'s own validation — the receiver's `processing` is
-/// what each test targets, not the sender's construction-time gate.
+/// Each invalid commit is properly signed by `craftedCommit`, which skips the
+/// sender's own validation, to exercise the receiver's rules.
 @Suite("Proposal validation (§7.3 policy, §10.1, §12.1, §12.2)")
 struct ProposalValidationTests {
 	static let provider = SwiftCryptoProvider().cipherSuiteProvider(for: .curve25519Aes128)!
@@ -523,9 +504,7 @@ struct ProposalValidationTests {
 
 	/// The store gate refuses non-proposal content at `verify`: a
 	/// `commit`- or `application`-content message has no business in a
-	/// proposal store. (The private path never wraps one — `unprotect`
-	/// returns `.application`/`.commit`, never a `VerifiedProposal` — and
-	/// `insert`'s own `notAProposal` guard survives as a defensive invariant.)
+	/// proposal store.
 	@Test("verify refuses a non-proposal (application) message")
 	func verifyRejectsNonProposal() throws {
 		let p = try Self.pair()

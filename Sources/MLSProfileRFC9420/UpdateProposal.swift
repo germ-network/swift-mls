@@ -4,29 +4,10 @@ import MLSCrypto
 import MLSFraming
 
 extension MLS.RFC9420.Group {
-	/// A self-Update, RFC 9420 §12.1.2: a fresh leaf HPKE key pair, signed
-	/// into a `LeafNode` bound to this member's own `(group_id,
-	/// leaf_index)`, framed as a `Proposal`. Mutating: stashes the new
-	/// secret in `pendingUpdates` so `processing` can seed it back in when a
-	/// later commit — this member's own or another member's — applies this
-	/// Update (see `processing`'s own doc comment on the handoff). Every
-	/// self-Update proposed in an epoch is retained, not just the latest: the
-	/// committer, not the proposer, chooses which one lands, so all their
-	/// secrets must survive until a commit picks one. `updates.last` is the
-	/// most recent.
+	/// Propose an Update per RFC 9420 §12.1.2
 	///
-	/// Returns the framed proposal and its `ProposalRef` — the same ref a
-	/// receiver would compute over the identical bytes after authenticating
-	/// the proposal (`unprotect` for a `privateMessage`, or
-	/// `Group.verifying(proposal:)` for a `publicMessage`) and feeding the
-	/// resulting `VerifiedProposal` to `ProposalStore.insert`. A caller that
-	/// is also the eventual committer needs nothing else to reference it by.
-	///
-	/// `authenticatedData` rides in the proposal's `FramedContent` (RFC 9420
-	/// §6), covered by its signature and by `ref`. Sent UNENCRYPTED under
-	/// either framing, including `.privateMessage`, where it rides in
-	/// `PrivateMessage`'s own plaintext field (RFC 9420 §6.3) rather than
-	/// inside the encrypted ciphertext.
+	/// The corresponding secret to the Update is stored in the group and should
+	/// be saved before the update is transmitted
 	public mutating func proposeUpdate(
 		_ provider: any MLS.CipherSuiteProvider,
 		sign: MLS.RFC9420.SigningClosure,
@@ -145,11 +126,7 @@ extension MLS.RFC9420.Group {
 				wireFormat: .publicMessage, content: framed, auth: sealed.auth)
 			envelopeSignature = signature
 		case .privateMessage:
-			// `protectContent` reconstructs the identical `FramedContent`
-			// from these same fields, so its returned signature is the one
-			// that actually sealed the message -- exactly what `ref` below
-			// must be computed from (see `protectContent`'s own doc
-			// comment on why signing twice would diverge them).
+			// `ref` must cover the signature that was sent, so reuse it.
 			let (sealed, signature) = try protectContent(
 				membershipIndex: membershipIndex, provider,
 				content: .proposal(.update(updateLeaf)),

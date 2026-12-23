@@ -136,23 +136,10 @@ extension MLS.RFC9420.Group {
 			paddingLength: paddingLength)
 	}
 
-	/// Returns the signature alongside the sealed message — not needed by
-	/// `protect`'s own callers, but `proposeUpdate` computes a `ProposalRef`
-	/// over exactly this framing, and the ref must be built from the SAME
-	/// signature that sealed the message, not a second one: signatures are
-	/// randomized under CryptoKit (ECDSA on every curve, and Ed25519 via
-	/// CryptoKit's own hedged signing) — deterministic only under
-	/// swift-crypto's BoringSSL backend on Linux (RFC 8032 Ed25519) — so
-	/// signing the same content twice may produce two different signatures,
-	/// and a ref built from the wrong one would never match what a
-	/// receiver's own `unprotect` + `ProposalStore.insert` computes.
+	/// Signs and encrypts content as a `PrivateMessage`
 	///
-	/// Frame → sign → derive → seal (ADR 0002 S2): the signer closure runs
-	/// BEFORE this membership's own send generation is derived/advanced, so a
-	/// throwing app closure (a spent-out ticket pool, a declined signature)
-	/// leaves the ratchet untouched — `framed`/`signPrivate` need only
-	/// `secrets.groupContext`, never the derived (key, nonce, generation), so
-	/// nothing downstream of `sign` depends on anything upstream of `derive`.
+	/// The method also returns the signature encrypted with the message,
+	/// so `proposeUpdate` can compute `ProposalRef` from it.
 	mutating func protectContent(
 		membershipIndex: Int,
 		_ provider: any MLS.CipherSuiteProvider,
@@ -230,7 +217,7 @@ extension MLS.RFC9420.Group {
 			reuseGuard: reuseGuard, paddingLength: paddingLength, provider)
 	}
 
-	///The contents of a `PrivateMessage` after decryption with `openPrivate`:
+	/// The contents of a `PrivateMessage` after decryption with `openPrivate`:
 	/// * the authenticated frame
 	/// * the sender's leaf and `epoch`-bound verified key
 	struct OpenedPrivate {
@@ -240,8 +227,8 @@ extension MLS.RFC9420.Group {
 		let senderSignatureKey: MLS.SignaturePublicKey
 	}
 
-	///Decrypts a Private message
-
+	/// Decrypts a `PrivateMessage`.
+	///
 	/// The shared private-receive core (D17 §1.1): route by
 	/// group/epoch/content-type, open the sender data, refuse our own leaf,
 	/// derive the message key, and open the content AEAD + framing signature.

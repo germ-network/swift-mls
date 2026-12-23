@@ -86,7 +86,7 @@ struct UpdateProposalAuthenticatedDataTests {
 	}
 
 	@Test(
-		"privateMessage: authenticatedData survives the wire, the receiver reads it back via unprotect, its ProposalRef matches, and a commit folding it by reference applies"
+		"privateMessage: authenticatedData survives the wire, the receiver reads it back via verifying, its ProposalRef matches, and a commit folding it by reference applies"
 	)
 	func roundTripsPrivate() throws {
 		try Self.roundTrips(framing: .privateMessage)
@@ -226,8 +226,8 @@ struct UpdateProposalAuthenticatedDataTests {
 	/// `PrivateMessage`'s own plaintext field (RFC 9420 §6.3) and only ever
 	/// binds the AEAD as associated data (§6.3.1's `PrivateContentAAD`), so a
 	/// wire-level tamper there is caught by the AEAD open, not a signature.
-	@Test("a flipped authenticatedData byte on a privateMessage's wire header fails unprotect")
-	func tamperedAuthenticatedDataFailsPrivateUnprotect() throws {
+	@Test("a flipped authenticatedData byte on a privateMessage's wire header fails verifying")
+	func tamperedAuthenticatedDataFailsPrivateVerifying() throws {
 		let provider = Self.provider
 		var t = try PerMembershipReceiveTests.trio()
 
