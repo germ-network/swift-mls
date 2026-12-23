@@ -184,6 +184,30 @@ import Testing
 	}
 
 	@Test(
+		"a psk closure that throws UnresolvedReferences holds a private commit as a PSK failure"
+	)
+	func pskFailureIsNotAMissingReference() throws {
+		let (alice, bob, a, b) = try Fixture.pair()
+		let identifier = MLS.PreSharedKeyIdentifier.external(
+			pskID: Data("psk".utf8),
+			nonce: Data(repeating: 7, count: alice.provider.hashSize))
+		let secret = try SecretBytes(
+			bytes: Data(repeating: 9, count: alice.provider.hashSize))
+		let sent = try Fixture.commit(
+			a, alice, proposals: [.proposal(.preSharedKey(identifier))], path: false,
+			framing: .encrypted, psk: { _ in secret })
+		let failure = MLS.Slim.UnresolvedReferences(missing: [])
+		let received = try Fixture.receive(
+			b, bob, sent.message, carrier: sent.carrier, psk: { _ in throw failure })
+		let held = try #require(received.unresolved)
+		#expect(held.missing.isEmpty)
+		#expect(held.preSharedKeyFailures.map(\.id) == [identifier])
+		#expect(
+			held.preSharedKeyFailures.first?.error as? MLS.Slim.UnresolvedReferences
+				== failure)
+	}
+
+	@Test(
 		"an application (psk_type 3) PSK proposal commits and processes at every member")
 	func applicationPskCommits() throws {
 		let (alice, bob, a, b) = try Fixture.pair()

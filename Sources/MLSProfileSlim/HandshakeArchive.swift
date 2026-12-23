@@ -6,52 +6,36 @@ import MLSVocabulary
 import SecretBytes
 
 extension MLS.Slim {
-	struct HandshakeArchive: Codable, Sendable {
+	enum HandshakeArchive {
 		/// Disjoint from every group snapshot format and from the RFC 9420 handshake archive (0x2_0001).
 		static let currentFormat: UInt64 = 0x2_0002
 
-		var format: UInt64
-		@SecretField var content: SecretBytes
-		var lifetime: UInt64?
-
-		enum CodingKeys: Int, CodingKey, ArchiveIntegerCodingKey {
-			case format = 0
-			case content = 1
-			case lifetime = 2
+		static func saved(
+			_ content: AuthenticatedContent, lifetimeCheck: MLS.LifetimeCheck?
+		) throws -> SecretArchive {
+			try SecretArchive(
+				encoding: MLS.GroupEngine.HandshakeArchive(
+					format: currentFormat, content: content.mlsEncoded(),
+					lifetimeCheck: lifetimeCheck))
 		}
 
-		init(content: AuthenticatedContent, lifetimeCheck: MLS.LifetimeCheck?) throws {
-			format = Self.currentFormat
-			self.content = try SecretBytes(bytes: content.mlsEncoded())
-			lifetime = lifetimeCheck?.unixSeconds
-		}
-
-		init(_ archive: SecretArchive) throws {
-			let probe = try archive.decode(MLS.GroupEngine.FormatProbe.self)
-			guard probe.format == Self.currentFormat else {
-				throw MLS.SnapshotError.unsupportedFormat(probe.format)
-			}
-			self = try archive.decode(HandshakeArchive.self)
-		}
-
-		var authenticatedContent: AuthenticatedContent {
-			get throws {
-				try AuthenticatedContent(
-					mlsEncoded: content.withUnsafeBytes { Data($0) })
-			}
-		}
-
-		var lifetimeCheck: MLS.LifetimeCheck {
-			lifetime.map { .at(unixSeconds: $0) } ?? .unchecked
+		static func loaded(_ archive: SecretArchive) throws -> (
+			content: AuthenticatedContent, lifetimeCheck: MLS.LifetimeCheck
+		) {
+			let decoded = try MLS.GroupEngine.HandshakeArchive(
+				archive, format: currentFormat,
+				unsupported: { MLS.SnapshotError.unsupportedFormat($0) })
+			return (
+				try AuthenticatedContent(mlsEncoded: decoded.encodedContent),
+				decoded.lifetimeCheck
+			)
 		}
 	}
 }
 
 extension MLS.Slim.UnresolvedMessage {
 	func archive() throws -> SecretArchive {
-		try SecretArchive(
-			encoding: MLS.Slim.HandshakeArchive(
-				content: frame.content, lifetimeCheck: lifetimeCheck))
+		try MLS.Slim.HandshakeArchive.saved(frame.content, lifetimeCheck: lifetimeCheck)
 	}
 }
 
@@ -62,10 +46,8 @@ extension MLS.Slim.CommitValidation {
 			guard let opened = pending.opened else {
 				throw MLS.GroupError.notADecryptedCommit
 			}
-			return try SecretArchive(
-				encoding: MLS.Slim.HandshakeArchive(
-					content: opened.content, lifetimeCheck: opened.lifetimeCheck
-				))
+			return try MLS.Slim.HandshakeArchive.saved(
+				opened.content, lifetimeCheck: opened.lifetimeCheck)
 		case .unresolved(let held):
 			return try held.archive()
 		case .rejected:
@@ -86,8 +68,7 @@ extension MLS.Slim.ProposalVerification {
 
 extension MLS.Slim.VerifiedProposal {
 	public func archive() throws -> SecretArchive {
-		try SecretArchive(
-			encoding: MLS.Slim.HandshakeArchive(content: content, lifetimeCheck: nil))
+		try MLS.Slim.HandshakeArchive.saved(content, lifetimeCheck: nil)
 	}
 }
 
@@ -101,8 +82,7 @@ extension MLS.Slim.Group {
 		_ provider: any MLS.CipherSuiteProvider, _ archive: SecretArchive,
 		allowingLocalSender: Bool
 	) throws -> (frame: Frame, lifetimeCheck: MLS.LifetimeCheck) {
-		let decoded = try MLS.Slim.HandshakeArchive(archive)
-		let content = try decoded.authenticatedContent
+		let (content, lifetimeCheck) = try MLS.Slim.HandshakeArchive.loaded(archive)
 		guard content.content.epoch == context.epoch else {
 			throw MLS.GroupError.wrongEpoch(
 				expected: context.epoch, actual: content.content.epoch)
@@ -132,7 +112,7 @@ extension MLS.Slim.Group {
 		}
 		return (
 			Frame(content: content, sender: sender, signatureKey: view.signatureKey),
-			decoded.lifetimeCheck
+			lifetimeCheck
 		)
 	}
 
@@ -156,11 +136,8 @@ extension MLS.Slim.Group {
 		guard case .commit = loaded.frame.content.content.content else {
 			throw MLS.GroupError.notACommit
 		}
-		if let message = publicMessage(of: loaded.frame) {
-			return try commitOutcome(
-				provider, loaded.frame, carrier: carrier,
-				verifiedProposals: verifiedProposals, psk: psk,
-				lifetimeCheck: loaded.lifetimeCheck, verifying: message)
+		guard publicMessage(of: loaded.frame) == nil else {
+			throw MLS.GroupError.notADecryptedCommit
 		}
 		return privateCommitOutcome(
 			provider, loaded.frame, carrier: carrier,
@@ -178,8 +155,10 @@ extension MLS.Slim.Group {
 			throw MLS.GroupError.notAProposal
 		}
 		if let message = publicMessage(of: loaded.frame) {
-			return try proposalOutcome(
-				provider, loaded.frame, carrier: carrier, verifying: message)
+			return .verified(
+				try proposalOutcome(
+					provider, loaded.frame, carrier: carrier, verifying: message
+				))
 		}
 		return privateProposalOutcome(provider, loaded.frame, carrier: carrier)
 	}

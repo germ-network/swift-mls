@@ -58,7 +58,7 @@ struct CommitRetryTests {
 		var aliceReceiving = a
 		guard
 			case .verified(let seen) = try aliceReceiving.verify(
-				alice.provider, proposal: proposed.message,
+				alice.provider, decryptingProposal: try proposed.message.asPrivate,
 				carrier: proposed.carrier)
 		else { throw Fixture.Failure("proposal not verified") }
 		let commit = try Fixture.commit(
@@ -418,18 +418,6 @@ struct CommitRetryTests {
 			try Fixture.receive(
 				b, bob, sent.message, carrier: sent.carrier,
 				psk: { _ in throw Locked() })
-		}
-	}
-
-	@Test("a public commit whose psk closure returns nil throws")
-	func aPublicCommitWhosePskClosureReturnsNilThrows() throws {
-		let (alice, bob, a, b) = try Fixture.pair()
-		let id = Self.externalID("absent", alice)
-		let sent = try Fixture.commit(
-			a, alice, proposals: [.proposal(.preSharedKey(id))], path: false,
-			psk: Self.resolver([id], alice))
-		#expect(throws: MLS.GroupError.unresolvedPreSharedKey) {
-			try Fixture.receive(b, bob, sent.message, carrier: sent.carrier)
 		}
 	}
 

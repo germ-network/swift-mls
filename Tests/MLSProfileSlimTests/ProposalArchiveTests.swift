@@ -31,6 +31,19 @@ struct ProposalArchiveTests {
 		return held
 	}
 
+	/// `group` receiving a proposal, in whichever framing it was sent.
+	static func verify(
+		_ group: inout Slim.Group, _ provider: any MLS.CipherSuiteProvider,
+		proposal message: Slim.Message, carrier: Slim.LargeObjectCarrier
+	) throws -> Slim.ProposalVerification {
+		if case .publicMessage(let message) = message {
+			return .verified(
+				try group.verifying(provider, proposal: message, carrier: carrier))
+		}
+		return try group.verify(
+			provider, decryptingProposal: try message.asPrivate, carrier: carrier)
+	}
+
 	/// Bob's Update, sent in `framing`, and Alice's group.
 	static func proposed(framing: Slim.Envelope) throws -> (
 		alice: Fixture.Member, bob: Fixture.Member, a: Slim.Group,
@@ -48,8 +61,8 @@ struct ProposalArchiveTests {
 		let p = try Self.proposed(framing: .encrypted)
 		var alice = p.a
 		let seen = try Self.verified(
-			try alice.verify(
-				p.alice.provider, proposal: p.sent.output.message,
+			try Self.verify(
+				&alice, p.alice.provider, proposal: p.sent.output.message,
 				carrier: p.sent.output.carrier))
 		let archive = try seen.archive()
 
@@ -96,8 +109,8 @@ struct ProposalArchiveTests {
 		let p = try Self.proposed(framing: .clear)
 		var alice = p.a
 		let seen = try Self.verified(
-			try alice.verify(
-				p.alice.provider, proposal: p.sent.output.message,
+			try Self.verify(
+				&alice, p.alice.provider, proposal: p.sent.output.message,
 				carrier: p.sent.output.carrier))
 		let loaded = try Self.verified(
 			try Saved.restored(alice, p.alice).verifying(
@@ -155,8 +168,8 @@ struct ProposalArchiveTests {
 	func aHeldProposalSurvivesARestart() throws {
 		let p = try Self.proposed(framing: .encrypted)
 		var alice = p.a
-		let verification = try alice.verify(
-			p.alice.provider, proposal: p.sent.output.message, carrier: .init())
+		let verification = try Self.verify(
+			&alice, p.alice.provider, proposal: p.sent.output.message, carrier: .init())
 		_ = try Self.held(verification)
 		let archive = try #require(try verification.archive())
 
@@ -172,8 +185,8 @@ struct ProposalArchiveTests {
 		let p = try Self.proposed(framing: .clear)
 		var alice = p.a
 		let seen = try Self.verified(
-			try alice.verify(
-				p.alice.provider, proposal: p.sent.output.message,
+			try Self.verify(
+				&alice, p.alice.provider, proposal: p.sent.output.message,
 				carrier: p.sent.output.carrier))
 		let archive = try seen.archive()
 		#expect(throws: Slim.UnresolvedReferences.self) {
@@ -203,8 +216,8 @@ struct ProposalArchiveTests {
 		let p = try Self.proposed(framing: .clear)
 		var alice = p.a
 		let seen = try Self.verified(
-			try alice.verify(
-				p.alice.provider, proposal: p.sent.output.message,
+			try Self.verify(
+				&alice, p.alice.provider, proposal: p.sent.output.message,
 				carrier: p.sent.output.carrier))
 		var content = try Saved.content(try seen.archive())
 		content.content.authenticatedData.append(0x01)

@@ -324,7 +324,7 @@ import Testing
 			framing: .encrypted)
 		var live = b
 		let validation = try live.validate(
-			bob.provider, commit: sent.message, carrier: Slim.LargeObjectCarrier(),
+			bob.provider, decryptingCommit: try sent.message.asPrivate,
 			lifetimeCheck: .unchecked)
 		let received = try Fixture.outcome(validation, live)
 		let held = try #require(received.unresolved)
@@ -375,8 +375,9 @@ import Testing
 				Data(repeating: 5, count: alice.provider.hashSize))
 			$0.commit = commit
 		}
-		let received = try Fixture.receive(b, bob, forged.message, carrier: forged.carrier)
-		#expect(received.rejection as? MLS.TreeKEM.TreeError == .parentHashMismatch)
+		#expect(throws: MLS.TreeKEM.TreeError.parentHashMismatch) {
+			try Fixture.receive(b, bob, forged.message, carrier: forged.carrier)
+		}
 	}
 
 	@Test(
@@ -388,9 +389,9 @@ import Testing
 			$0.confirmationTag = MLS.ConfirmationTag(
 				Data(repeating: 0, count: alice.provider.hashSize))
 		}
-		let received = try Fixture.receive(b, bob, forged.message, carrier: forged.carrier)
-		#expect(received.rejection as? MLS.GroupError == .confirmationTagMismatch)
-		#expect(received.group.context == b.context)
+		#expect(throws: MLS.GroupError.confirmationTagMismatch) {
+			try Fixture.receive(b, bob, forged.message, carrier: forged.carrier)
+		}
 	}
 
 	@Test(
@@ -428,8 +429,9 @@ import Testing
 			$0.commit = Slim.Commit(proposals: [Fixture.add(plain)], path: nil)
 			$0.add(plain.carrier)
 		}
-		let received = try Fixture.receive(b, bob, forged.message, carrier: forged.carrier)
-		#expect(received.rejection as? Slim.WireRuleError == .slimMLSExtensionRequired)
+		#expect(throws: Slim.WireRuleError.slimMLSExtensionRequired) {
+			try Fixture.receive(b, bob, forged.message, carrier: forged.carrier)
+		}
 	}
 
 	/// bob's Update proposal, framed and signed by him, whose leaf does not
@@ -450,13 +452,9 @@ import Testing
 			content: .proposal(.update(leaf.leaf)))
 		let sent = try Fixture.publicMessage(
 			from: group, bob, framed, carrier: leaf.objects)
-		var receiver = receiver
-		let verification = try receiver.verify(
-			receiverMember.provider, proposal: sent.message, carrier: sent.carrier)
-		guard case .verified(let proposal) = verification else {
-			throw Fixture.Failure("proposal not verified")
-		}
-		return proposal
+		return try receiver.verifying(
+			receiverMember.provider, proposal: try sent.message.asPublic,
+			carrier: sent.carrier)
 	}
 
 	@Test(
@@ -476,9 +474,11 @@ import Testing
 			commit.proposals = [.reference(atBob.ref)]
 			$0.commit = commit
 		}
-		let received = try Fixture.receive(
-			b, bob, forged.message, carrier: forged.carrier, verifiedProposals: [atBob])
-		#expect(received.rejection as? Slim.WireRuleError == .slimMLSExtensionRequired)
+		#expect(throws: Slim.WireRuleError.slimMLSExtensionRequired) {
+			try Fixture.receive(
+				b, bob, forged.message, carrier: forged.carrier,
+				verifiedProposals: [atBob])
+		}
 	}
 
 	@Test(
@@ -499,8 +499,9 @@ import Testing
 			$0.commit = commit
 			$0.add(leaf.objects)
 		}
-		let received = try Fixture.receive(b, bob, forged.message, carrier: forged.carrier)
-		#expect(received.rejection as? Slim.WireRuleError == .slimMLSExtensionRequired)
+		#expect(throws: Slim.WireRuleError.slimMLSExtensionRequired) {
+			try Fixture.receive(b, bob, forged.message, carrier: forged.carrier)
+		}
 	}
 
 	@Test(
@@ -517,8 +518,9 @@ import Testing
 			commit.proposals = [dropping]
 			$0.commit = commit
 		}
-		let received = try Fixture.receive(b, bob, forged.message, carrier: forged.carrier)
-		#expect(received.rejection as? Slim.WireRuleError == .slimMLSExtensionRequired)
+		#expect(throws: Slim.WireRuleError.slimMLSExtensionRequired) {
+			try Fixture.receive(b, bob, forged.message, carrier: forged.carrier)
+		}
 	}
 
 	@Test(
@@ -568,8 +570,8 @@ import Testing
 			if context.epoch == 2 { throw Rejected() }
 		}
 		let (alice, bob, a, b) = try Fixture.pair(postCommitCheck: check)
-		let fresh = try Fixture.receive(b, bob, try Fixture.commit(a, alice))
-		#expect(fresh.rejection is Rejected)
+		let fresh = try Fixture.commit(a, alice)
+		#expect(throws: Rejected.self) { try Fixture.receive(b, bob, fresh) }
 
 		let carol = try Fixture.member(identity: "carol")
 		let sent = try Fixture.commit(
@@ -596,19 +598,14 @@ import Testing
 			a, alice, proposals: [Fixture.add(carol)], carrier: carol.carrier,
 			path: false)
 		let moved = try Fixture.receive(b, bob, other).applied
-		var receiver = b
-		let validation = try receiver.validate(
-			bob.provider, commit: sent.message, carrier: sent.carrier,
+		let pending = try b.validating(
+			bob.provider, commit: try sent.message.asPublic, carrier: sent.carrier,
 			lifetimeCheck: .unchecked)
-		switch consume validation {
-		case .pending(let pending):
-			do {
-				_ = try pending.apply(onto: moved)
-				Issue.record("applied onto a group that moved on")
-			} catch {
-				#expect(error as? MLS.GroupError == .staleBase)
-			}
-		default: Issue.record("not pending")
+		do {
+			_ = try pending.apply(onto: moved)
+			Issue.record("applied onto a group that moved on")
+		} catch {
+			#expect(error as? MLS.GroupError == .staleBase)
 		}
 	}
 
@@ -623,7 +620,8 @@ import Testing
 
 		var spent = b
 		_ = try spent.validate(
-			bob.provider, commit: first.message, carrier: first.carrier,
+			bob.provider, decryptingCommit: try first.message.asPrivate,
+			carrier: first.carrier,
 			lifetimeCheck: .unchecked)
 		#expect(throws: MLS.GroupError.generationAlreadyConsumed(generation: 0)) {
 			try Fixture.receive(spent, bob, resealed)
@@ -734,33 +732,12 @@ import Testing
 	}
 
 	@Test(
-		"receiving a public handshake message, or refusing a private one, leaves the group unchanged"
+		"refusing a private handshake message leaves the group unchanged"
 	)
-	func messagesThatSpendNothingLeaveGroupUnchanged() throws {
+	func refusedPrivateMessagesLeaveGroupUnchanged() throws {
 		let (alice, bob, a, b) = try Fixture.pair()
 		var receiver = b
 		let before = try receiver.makeSnapshot()
-
-		let publicCommit = try Fixture.commit(a, alice)
-		let validation = try receiver.validate(
-			bob.provider, commit: publicCommit.message, carrier: publicCommit.carrier,
-			lifetimeCheck: .unchecked)
-		guard case .pending = consume validation else {
-			throw Fixture.Failure("public commit not pending")
-		}
-		#expect(try receiver.makeSnapshot() == before)
-
-		let publicProposal = try a.proposing(
-			alice.provider, .remove(MLS.LeafIndex(value: 1)), sign: alice.sign,
-			framing: .clear
-		).output
-		let verification = try receiver.verify(
-			bob.provider, proposal: publicProposal.message,
-			carrier: publicProposal.carrier)
-		guard case .verified = verification else {
-			throw Fixture.Failure("public proposal not verified")
-		}
-		#expect(try receiver.makeSnapshot() == before)
 
 		let privateProposal = try a.proposing(
 			alice.provider, .remove(MLS.LeafIndex(value: 1)), sign: alice.sign,
@@ -768,7 +745,8 @@ import Testing
 		).output
 		#expect(throws: MLS.GroupError.notACommit) {
 			_ = try receiver.validate(
-				bob.provider, commit: privateProposal.message,
+				bob.provider,
+				decryptingCommit: try privateProposal.message.asPrivate,
 				carrier: privateProposal.carrier, lifetimeCheck: .unchecked)
 		}
 		#expect(try receiver.makeSnapshot() == before)
@@ -776,13 +754,14 @@ import Testing
 		let privateCommit = try Fixture.commit(a, alice, framing: .encrypted)
 		#expect(throws: MLS.GroupError.notAProposal) {
 			_ = try receiver.verify(
-				bob.provider, proposal: privateCommit.message,
+				bob.provider,
+				decryptingProposal: try privateCommit.message.asPrivate,
 				carrier: privateCommit.carrier)
 		}
 		#expect(try receiver.makeSnapshot() == before)
 
 		let opened = try receiver.validate(
-			bob.provider, commit: privateCommit.message,
+			bob.provider, decryptingCommit: try privateCommit.message.asPrivate,
 			carrier: privateCommit.carrier, lifetimeCheck: .unchecked)
 		guard case .pending = consume opened else {
 			throw Fixture.Failure("private commit not pending")

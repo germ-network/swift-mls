@@ -13,10 +13,9 @@ struct CommitArchiveTests {
 	static let provider = Retry.provider
 
 	static func same(_ lhs: SecretArchive, _ rhs: SecretArchive) throws -> Bool {
-		let left = try MLS.RFC9420.HandshakeArchive(lhs)
-		let right = try MLS.RFC9420.HandshakeArchive(rhs)
-		return try left.authenticatedContent == right.authenticatedContent
-			&& left.lifetime == right.lifetime && left.format == right.format
+		let left = try MLS.RFC9420.HandshakeArchive.loaded(lhs)
+		let right = try MLS.RFC9420.HandshakeArchive.loaded(rhs)
+		return left.content == right.content && left.lifetimeCheck == right.lifetimeCheck
 	}
 
 	static func archive(_ validation: borrowing MLS.RFC9420.CommitValidation) throws
@@ -40,13 +39,14 @@ struct CommitArchiveTests {
 	static func archive(
 		of content: MLS.RFC9420.AuthenticatedContent, format: UInt64? = nil
 	) throws -> SecretArchive {
-		var archive = try MLS.RFC9420.HandshakeArchive(content: content, lifetimeCheck: nil)
-		if let format { archive.format = format }
-		return try SecretArchive(encoding: archive)
+		try SecretArchive(
+			encoding: MLS.GroupEngine.HandshakeArchive(
+				format: format ?? MLS.RFC9420.HandshakeArchive.currentFormat,
+				content: content.mlsEncoded(), lifetimeCheck: nil))
 	}
 
 	static func content(_ archive: SecretArchive) throws -> MLS.RFC9420.AuthenticatedContent {
-		try MLS.RFC9420.HandshakeArchive(archive).authenticatedContent
+		try MLS.RFC9420.HandshakeArchive.loaded(archive).content
 	}
 
 	/// Bob's held commit, archived with his group saved alongside.
@@ -178,7 +178,9 @@ struct CommitArchiveTests {
 			&bob, sent.message, lifetimeCheck: .at(unixSeconds: 50))
 		let archive = try Self.archive(validation)
 		_ = try Retry.pending(validation)
-		#expect(try MLS.RFC9420.HandshakeArchive(archive).lifetime == 50)
+		#expect(
+			try MLS.RFC9420.HandshakeArchive.loaded(archive).lifetimeCheck
+				== .at(unixSeconds: 50))
 		_ = try Retry.pending(try Self.load(try Self.restored(bob), archive))
 	}
 
@@ -188,7 +190,10 @@ struct CommitArchiveTests {
 		var bob = s.bob
 		let validation = try Retry.validate(
 			&bob, s.sent.message, lifetimeCheck: .at(unixSeconds: 200))
-		#expect(try MLS.RFC9420.HandshakeArchive(Self.archive(validation)).lifetime == 200)
+		#expect(
+			try MLS.RFC9420.HandshakeArchive.loaded(Self.archive(validation))
+				.lifetimeCheck
+				== .at(unixSeconds: 200))
 	}
 
 	@Test("a saved lifetime check applies on load")

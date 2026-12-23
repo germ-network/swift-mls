@@ -7,45 +7,29 @@ import MLSVocabulary
 import SecretBytes
 
 extension MLS.RFC9420 {
-	/// A saved handshake message: the commit or proposal with its framing
-	/// signature, and the lifetime check a commit was first validated under.
-	struct HandshakeArchive: Codable, Sendable {
+	enum HandshakeArchive {
 		/// Disjoint from every group snapshot format (1 and 2, and Slim's 0x1_0001).
 		static let currentFormat: UInt64 = 0x2_0001
 
-		var format: UInt64
-		@SecretField var content: SecretBytes
-		var lifetime: UInt64?
-
-		enum CodingKeys: Int, CodingKey, ArchiveIntegerCodingKey {
-			case format = 0
-			case content = 1
-			case lifetime = 2
+		static func saved(
+			_ content: AuthenticatedContent, lifetimeCheck: LifetimeCheck?
+		) throws -> SecretArchive {
+			try SecretArchive(
+				encoding: MLS.GroupEngine.HandshakeArchive(
+					format: currentFormat, content: content.mlsEncoded(),
+					lifetimeCheck: lifetimeCheck))
 		}
 
-		init(content: AuthenticatedContent, lifetimeCheck: LifetimeCheck?) throws {
-			format = Self.currentFormat
-			self.content = try SecretBytes(bytes: content.mlsEncoded())
-			lifetime = lifetimeCheck?.unixSeconds
-		}
-
-		init(_ archive: SecretArchive) throws {
-			let probe = try archive.decode(MLS.GroupEngine.FormatProbe.self)
-			guard probe.format == Self.currentFormat else {
-				throw MLS.RFC9420.SnapshotError.unsupportedFormat(probe.format)
-			}
-			self = try archive.decode(HandshakeArchive.self)
-		}
-
-		var authenticatedContent: AuthenticatedContent {
-			get throws {
-				try AuthenticatedContent(
-					mlsEncoded: content.withUnsafeBytes { Data($0) })
-			}
-		}
-
-		var lifetimeCheck: LifetimeCheck {
-			lifetime.map { .at(unixSeconds: $0) } ?? .unchecked
+		static func loaded(_ archive: SecretArchive) throws -> (
+			content: AuthenticatedContent, lifetimeCheck: LifetimeCheck
+		) {
+			let decoded = try MLS.GroupEngine.HandshakeArchive(
+				archive, format: currentFormat,
+				unsupported: { MLS.RFC9420.SnapshotError.unsupportedFormat($0) })
+			return (
+				try AuthenticatedContent(mlsEncoded: decoded.encodedContent),
+				decoded.lifetimeCheck
+			)
 		}
 	}
 }
@@ -57,14 +41,11 @@ extension MLS.RFC9420.CommitValidation {
 			guard let opened = pending.opened else {
 				throw MLS.GroupError.notADecryptedCommit
 			}
-			return try SecretArchive(
-				encoding: MLS.RFC9420.HandshakeArchive(
-					content: opened.content, lifetimeCheck: opened.lifetimeCheck
-				))
+			return try MLS.RFC9420.HandshakeArchive.saved(
+				opened.content, lifetimeCheck: opened.lifetimeCheck)
 		case .unresolved(let held):
-			return try SecretArchive(
-				encoding: MLS.RFC9420.HandshakeArchive(
-					content: held.content, lifetimeCheck: held.lifetimeCheck))
+			return try MLS.RFC9420.HandshakeArchive.saved(
+				held.content, lifetimeCheck: held.lifetimeCheck)
 		case .rejected:
 			return nil
 		}
@@ -73,9 +54,7 @@ extension MLS.RFC9420.CommitValidation {
 
 extension MLS.RFC9420.VerifiedProposal {
 	public func archive() throws -> SecretArchive {
-		try SecretArchive(
-			encoding: MLS.RFC9420.HandshakeArchive(content: content, lifetimeCheck: nil)
-		)
+		try MLS.RFC9420.HandshakeArchive.saved(content, lifetimeCheck: nil)
 	}
 }
 
@@ -90,8 +69,7 @@ extension MLS.RFC9420.Group {
 		content: MLS.RFC9420.AuthenticatedContent, lifetimeCheck: MLS.RFC9420.LifetimeCheck,
 		sender: MLS.LeafIndex
 	) {
-		let decoded = try MLS.RFC9420.HandshakeArchive(archive)
-		let content = try decoded.authenticatedContent
+		let (content, lifetimeCheck) = try MLS.RFC9420.HandshakeArchive.loaded(archive)
 		guard content.content.epoch == context.epoch else {
 			throw MLS.RFC9420.GroupError.wrongEpoch(
 				expected: context.epoch, actual: content.content.epoch)
@@ -123,7 +101,7 @@ extension MLS.RFC9420.Group {
 				provider, publicKey: leaf.signatureKey, label: "FramedContentTBS",
 				content: try signed.toBeSigned(), signature: signature.data)
 		else { throw MLS.CryptoError.signatureVerificationFailed }
-		return (content, decoded.lifetimeCheck, sender)
+		return (content, lifetimeCheck, sender)
 	}
 
 	public func validating(
