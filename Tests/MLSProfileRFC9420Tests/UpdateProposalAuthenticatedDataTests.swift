@@ -53,7 +53,7 @@ struct UpdateProposalAuthenticatedDataTests {
 			let verified = try t.aliceView.verifying(provider, proposal: sealed)
 			receivedRef = try store.insert(verified, provider)
 		case .privateMessage(let sealed):
-			let verified = try t.aliceView.verify(provider, proposal: sealed)
+			let verified = try t.aliceView.verify(provider, decryptingProposal: sealed)
 			#expect(verified.content.content.authenticatedData == Self.ad)
 			receivedRef = try store.insert(verified, provider)
 		default:
@@ -250,7 +250,7 @@ struct UpdateProposalAuthenticatedDataTests {
 
 		var aliceView = t.aliceView
 		#expect {
-			_ = try aliceView.verify(provider, proposal: sealed)
+			_ = try aliceView.verify(provider, decryptingProposal: sealed)
 		} throws: { error in
 			guard case MLS.CryptoError.aeadOpenFailed = error else {
 				return false

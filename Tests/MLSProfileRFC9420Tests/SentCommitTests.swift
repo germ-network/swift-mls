@@ -43,7 +43,8 @@ struct SentCommitTests {
 		// view of her chain.
 		var bob = pair.groupB
 		_ = try bob.validate(
-			provider, commit: commitMessage, proposals: .init(), psk: { _ in nil })
+			provider, decryptingCommit: commitMessage, proposals: .init(),
+			psk: { _ in nil })
 
 		// From the ADOPTED group, Alice's next private send is generation 1 — Bob
 		// decrypts it fine (distinct generation).
@@ -55,7 +56,7 @@ struct SentCommitTests {
 			Issue.record("expected a privateMessage-framed proposal")
 			return
 		}
-		_ = try bob.verify(provider, proposal: goodMessage)
+		_ = try bob.verify(provider, decryptingProposal: goodMessage)
 
 		// From the PRE-commit value — the generation-reuse bug: not adopting the
 		// consumption — Alice's next private send REUSES generation 0. Bob rejects
@@ -71,7 +72,7 @@ struct SentCommitTests {
 		#expect(
 			throws: MLS.RFC9420.GroupError.generationAlreadyConsumed(generation: 0)
 		) {
-			_ = try bob.verify(provider, proposal: reusedMessage)
+			_ = try bob.verify(provider, decryptingProposal: reusedMessage)
 		}
 	}
 
@@ -147,7 +148,7 @@ struct SentCommitTests {
 			throws: MLS.RFC9420.GroupError.messageFromUnretainedEpoch(epoch: baseEpoch)
 		) {
 			_ = try advanced.validate(
-				provider, commit: commitMessage, proposals: .init(),
+				provider, decryptingCommit: commitMessage, proposals: .init(),
 				psk: { _ in nil })
 		}
 	}

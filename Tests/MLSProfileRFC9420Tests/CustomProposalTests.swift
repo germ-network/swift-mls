@@ -231,7 +231,8 @@ struct CustomProposalTests {
 			else { throw TestError.unexpectedFraming }
 			var groupB = pair.groupB
 			let validation = try groupB.validate(
-				Self.provider, commit: commit, proposals: .init(), psk: { _ in nil }
+				Self.provider, decryptingCommit: commit, proposals: .init(),
+				psk: { _ in nil }
 			)
 			switch consume validation {
 			case .pending(let pending): return pending.effects.events
@@ -295,7 +296,8 @@ struct CustomProposalTests {
 		var groupB = pair.groupB
 		#expect(throws: MLS.CodecError.unknownEnumValue(0xA1)) {
 			_ = try groupB.validate(
-				Self.provider, commit: commit, proposals: .init(), psk: { _ in nil }
+				Self.provider, decryptingCommit: commit, proposals: .init(),
+				psk: { _ in nil }
 			)
 		}
 	}

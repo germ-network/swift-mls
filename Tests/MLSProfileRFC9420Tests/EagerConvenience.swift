@@ -166,7 +166,7 @@ extension MLS.RFC9420.Group {
 		psk: (MLS.RFC9420.PreSharedKeyIdentifier) throws -> SecretBytes?
 	) throws {
 		let validation = try validate(
-			provider, commit: message, proposals: proposals, psk: psk)
+			provider, decryptingCommit: message, proposals: proposals, psk: psk)
 		switch consume validation {
 		case .pending(let pending):
 			try adopt(pending)

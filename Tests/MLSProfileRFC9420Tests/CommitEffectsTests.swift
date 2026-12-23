@@ -217,12 +217,13 @@ struct CommitEffectsTests {
 			Issue.record("expected a private commit")
 			return
 		}
-		// `validate(commit: PrivateMessage)` opens the frame (spending Alice's
+		// `validate(decryptingCommit: PrivateMessage)` opens the frame (spending Alice's
 		// handshake generation on Bob) BEFORE it sees the self-removal — Bob's
 		// group carries that consumption.
 		var consumed = t.bobView
 		let validation = try consumed.validate(
-			provider, commit: removeCommit, proposals: .init(), psk: { _ in nil })
+			provider, decryptingCommit: removeCommit, proposals: .init(),
+			psk: { _ in nil })
 		switch consume validation {
 		case .pending(let pending):
 			#expect(pending.effects.events.contains(.removed(leaf: bobLeaf)))
@@ -238,7 +239,7 @@ struct CommitEffectsTests {
 		// A replay of Alice's commit is rejected — the generation is spent.
 		#expect(throws: MLS.RFC9420.GroupError.self) {
 			_ = try consumed.validate(
-				provider, commit: removeCommit, proposals: .init(),
+				provider, decryptingCommit: removeCommit, proposals: .init(),
 				psk: { _ in nil })
 		}
 	}

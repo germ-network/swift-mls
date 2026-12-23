@@ -85,7 +85,7 @@ struct CredentialRotationAuthoringTests {
 			_ = try store.insert(verified, provider)
 		case .privateMessage(let proposalMessage):
 			let verified = try t.aliceView.verify(
-				provider, proposal: proposalMessage)
+				provider, decryptingProposal: proposalMessage)
 			_ = try store.insert(verified, provider)
 		default:
 			throw TestSetupError.expectedProposalMessage

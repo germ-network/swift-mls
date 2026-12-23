@@ -221,7 +221,8 @@ struct LifetimeTests {
 		}
 		var bob = setup.bob
 		let validation = try bob.validate(
-			Self.provider, commit: message, proposals: .init(), psk: { _ in nil },
+			Self.provider, decryptingCommit: message, proposals: .init(),
+			psk: { _ in nil },
 			lifetimeCheck: .at(unixSeconds: 201))
 		guard case .rejected(let rejection) = validation else {
 			Issue.record("expected .rejected")

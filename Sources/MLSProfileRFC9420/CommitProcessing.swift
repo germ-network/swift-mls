@@ -292,7 +292,7 @@ extension MLS.RFC9420.Group {
 	/// throws.
 	public mutating func verify(
 		_ provider: any MLS.CipherSuiteProvider,
-		proposal message: MLS.RFC9420.PrivateMessage
+		decryptingProposal message: MLS.RFC9420.PrivateMessage
 	) throws -> MLS.RFC9420.VerifiedProposal {
 		guard message.contentType == .proposal else {
 			throw MLS.RFC9420.GroupError.wrongContentType(message.contentType)
@@ -371,7 +371,7 @@ extension MLS.RFC9420.Group {
 	/// If this throws, nothing was spent.
 	public mutating func validate(
 		_ provider: any MLS.CipherSuiteProvider,
-		commit message: MLS.RFC9420.PrivateMessage,
+		decryptingCommit message: MLS.RFC9420.PrivateMessage,
 		proposals: MLS.RFC9420.ProposalStore,
 		psk: (MLS.RFC9420.PreSharedKeyIdentifier) throws -> SecretBytes?,
 		lifetimeCheck: MLS.RFC9420.LifetimeCheck = .unchecked

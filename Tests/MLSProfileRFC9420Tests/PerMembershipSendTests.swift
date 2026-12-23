@@ -154,7 +154,7 @@ struct PerMembershipSendTests {
 			return
 		}
 		var aliceView = f.aliceView
-		let opened = try aliceView.verify(provider, proposal: framed)
+		let opened = try aliceView.verify(provider, decryptingProposal: framed)
 		var store = MLS.RFC9420.ProposalStore()
 		#expect(try store.insert(opened, provider) == proposed.ref)
 	}

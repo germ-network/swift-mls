@@ -397,7 +397,7 @@ import Testing
 			throw MLS.Combiner.Error.commitShapeMismatch
 		}
 		let validation = try group.validate(
-			Support.provider, commit: privateCommit, proposals: .init(),
+			Support.provider, decryptingCommit: privateCommit, proposals: .init(),
 			psk: psk)
 		switch consume validation {
 		case .pending(let pending):
