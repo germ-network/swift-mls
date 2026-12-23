@@ -9,7 +9,7 @@ import MLSVocabulary
 import SecretBytes
 
 extension MLS.Slim.Group {
-	/// Validates a public commit. Spends no key, so the group is unchanged.
+	/// Validates a public commit.
 	///
 	/// First authenticity: group, epoch, membership tag
 	/// Then SlimMLS §9.5: resolve the references, verify the referenced signature
@@ -37,9 +37,12 @@ extension MLS.Slim.Group {
 
 	/// Decrypts and validates a private commit.
 	///
+	/// Unlike the public variant, consumes a generation key, so is a mutating method.
+	///
 	/// First authenticity: group, epoch, AEAD and inline signature
-	/// Then the same checks as
-	/// ``validating(_:commit:carrier:verifiedProposals:psk:lifetimeCheck:)``.
+	/// Then resolves the references and validates the commit as
+	/// ``validating(_:commit:carrier:verifiedProposals:psk:lifetimeCheck:)``
+	/// does.
 	///
 	/// The decryption mutates the group in place to consume the private message generation
 	/// If this throws, nothing was spent.
@@ -71,7 +74,7 @@ extension MLS.Slim.Group {
 
 	/// Retries a private commit that returned `.unresolved`, with a carrier
 	/// holding the missing objects. Its framing was verified when it opened,
-	/// so nothing is spent here and there is no group to adopt. Throws
+	/// so nothing is spent here and the group state is unchanged. Throws
 	/// `wrongGroup` or `wrongEpoch` when `message` was opened in another group
 	/// or epoch than `self`'s, and `notACommit` for a held proposal, before
 	/// resolving anything.
@@ -95,6 +98,10 @@ extension MLS.Slim.Group {
 
 	/// Verifies a public proposal and resolves its slim references. Spends no
 	/// key, so the group is unchanged.
+	///
+	/// Throws if the proposal isn't valid. An unresolvable reference
+	/// throws ``MLS/Slim/UnresolvedReferences``, you can try again with
+	/// more objects.
 	public func verifying(
 		_ provider: any MLS.CipherSuiteProvider,
 		proposal message: MLS.Slim.PublicMessage,
@@ -109,6 +116,8 @@ extension MLS.Slim.Group {
 	///
 	/// This decryption consumes the sender's handshake generation, mutating
 	/// the group in place.
+	///
+	/// If this throws, no generation was spent.
 	public mutating func verify(
 		_ provider: any MLS.CipherSuiteProvider,
 		decryptingProposal message: MLS.PrivateMessage,
