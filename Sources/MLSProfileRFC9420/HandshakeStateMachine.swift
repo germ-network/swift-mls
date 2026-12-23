@@ -166,6 +166,12 @@ extension MLS.RFC9420 {
 		}
 	}
 
+	/// A proposal this member has framed and signed, but not yet transmitted.
+	///
+	/// Persist the group before transmitting `message`. Insert `verified` into this
+	/// member's own `ProposalStore`, so it can process a commit that references the
+	/// proposal. A member can't decrypt its own `PrivateMessage`, so `verified`
+	/// can't be recovered from `message` later.
 	public struct SentProposal: Sendable {
 		public let message: MLS.RFC9420.Message
 		public let ref: MLS.HashReference
