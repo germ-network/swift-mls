@@ -171,6 +171,7 @@ extension MLS.Slim.Group {
 		guard held.frame.content.content.groupID == context.groupID else {
 			throw MLS.GroupError.wrongGroup
 		}
+		guard held.base == context else { throw MLS.GroupError.staleBase }
 	}
 
 	private static func notThe(_ kind: MLS.ContentType) -> MLS.GroupError {
@@ -316,18 +317,33 @@ extension MLS.Slim.Group {
 		}
 		let resolver = try resolver(carrier: carrier, using: provider)
 		var missing: Set<Slim.ReferenceID> = []
+		var missingProposals: Set<MLS.HashReference> = []
 		func resolving<Value>(_ body: () throws -> Value) throws -> Value? {
 			do { return try body() } catch let error as Slim.UnresolvedReferences {
 				missing.formUnion(error.missing)
 				return nil
+			} catch let error as Slim.UnresolvedProposalList {
+				missing.formUnion(error.objects)
+				missingProposals.formUnion(error.proposals)
+				return nil
 			}
+		}
+		var resolution = MLS.PreSharedKeyResolution()
+		func held(
+			objects: Set<Slim.ReferenceID>, proposals: Set<MLS.HashReference>
+		) -> Slim.CommitValidation {
+			.unresolved(
+				Slim.UnresolvedMessage(
+					missing: objects, missingProposals: proposals,
+					preSharedKeyFailures: resolution.failures, frame: frame,
+					base: context, lifetimeCheck: lifetimeCheck))
 		}
 
 		let resolved = try resolving {
 			try resolvedProposals(
 				commit.proposals, sender: frame.sender,
 				verifiedProposals: verifiedProposals, from: resolver,
-				using: provider)
+				using: provider, collectingUnknownProposals: publicMessage == nil)
 		}
 		let pathLeafOrNone = try resolving {
 			try commit.path.map {
@@ -370,6 +386,9 @@ extension MLS.Slim.Group {
 			frame, from: resolver, using: provider, missing: &missing)
 		guard missing.isEmpty, let resolved, let pathLeaf = pathLeafOrNone, let signature
 		else {
+			if !missingProposals.isEmpty {
+				return held(objects: missing, proposals: missingProposals)
+			}
 			throw Slim.UnresolvedReferences(missing: missing)
 		}
 		if let publicMessage {
@@ -398,7 +417,8 @@ extension MLS.Slim.Group {
 			return .pending(
 				Slim.PendingCommit(
 					try core.validatedCommit(
-						input, memberships: [membership], psk: psk,
+						input, memberships: [membership],
+						psk: { try resolution.resolve($0, with: psk) },
 						currentTime: lifetimeCheck.unixSeconds,
 						provider: provider,
 						postCommitCheck: postCommitCheck),
@@ -415,6 +435,10 @@ extension MLS.Slim.Group {
 							.encryptedPathSecretRefs[position])
 				])
 		} catch {
+			if !resolution.failures.isEmpty {
+				guard publicMessage == nil else { throw error }
+				return held(objects: [], proposals: [])
+			}
 			return .rejected(
 				MLS.CommitRejection(
 					sender: frame.sender, epoch: frame.content.content.epoch,

@@ -178,8 +178,9 @@ import Testing
 			b, bob, sent.message, carrier: sent.carrier, psk: { _ in secret })
 		#expect(try received.applied.context == sent.after.context)
 
-		let without = try Fixture.receive(b, bob, sent)
-		#expect(without.rejection as? MLS.GroupError == .unresolvedPreSharedKey)
+		#expect(throws: MLS.GroupError.unresolvedPreSharedKey) {
+			try Fixture.receive(b, bob, sent)
+		}
 	}
 
 	@Test(
