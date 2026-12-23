@@ -106,6 +106,12 @@ extension MLS.Slim {
 		/// Welcome inputs for the commit's added members; nil on a receiver.
 		package let welcomeInputs: WelcomeInputs?
 		package let confirmationTag: MLS.ConfirmationTag
+		let opened: OpenedCommit?
+
+		struct OpenedCommit: Sendable {
+			let content: AuthenticatedContent
+			let lifetimeCheck: MLS.LifetimeCheck
+		}
 
 		/// What a Welcome for this commit's added members is built from.
 		package struct WelcomeInputs: Sendable {
@@ -145,7 +151,8 @@ extension MLS.Slim {
 			learnedKeys: [HPKEPublicKeyRef: MLS.HpkePublicKey],
 			learnedSignatures: [SignatureRef: Signature],
 			welcomeInputs: WelcomeInputs?,
-			confirmationTag: MLS.ConfirmationTag
+			confirmationTag: MLS.ConfirmationTag,
+			opened: OpenedCommit? = nil
 		) {
 			self.effects = validated.effects
 			self.delta = validated.takeDelta()
@@ -153,6 +160,7 @@ extension MLS.Slim {
 			self.learnedSignatures = learnedSignatures
 			self.welcomeInputs = welcomeInputs
 			self.confirmationTag = confirmationTag
+			self.opened = opened
 		}
 
 		/// Composes the epoch advance onto `live`, adds `learnedKeys` and
@@ -190,6 +198,7 @@ extension MLS.Slim {
 		/// RFC 9420's `ProposalRef` over the proposal's authenticated content.
 		public let ref: MLS.HashReference
 		let resolved: ResolvedProposal
+		let content: AuthenticatedContent
 	}
 
 	/// A proposal this member sent; transmit `message` with `carrier`.

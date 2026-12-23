@@ -394,7 +394,10 @@ extension MLS.Slim.Group {
 				verified: MLS.Slim.VerifiedProposal(
 					sender: myLeafIndex, epoch: context.epoch,
 					groupID: context.groupID,
-					proposal: proposal, ref: ref, resolved: resolved)))
+					proposal: proposal, ref: ref, resolved: resolved,
+					content: MLS.Slim.AuthenticatedContent(
+						wireFormat: framing.wireFormat, content: framed,
+						auth: auth))))
 	}
 
 	/// `framed` as a public message, with its signature_ref's bytes added to

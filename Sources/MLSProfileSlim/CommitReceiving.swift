@@ -424,7 +424,10 @@ extension MLS.Slim.Group {
 						postCommitCheck: postCommitCheck),
 					learnedKeys: learnedKeys,
 					learnedSignatures: learnedSignatures,
-					welcomeInputs: nil, confirmationTag: confirmationTag))
+					welcomeInputs: nil, confirmationTag: confirmationTag,
+					opened: Slim.PendingCommit.OpenedCommit(
+						content: frame.content, lifetimeCheck: lifetimeCheck
+					)))
 		} catch MLS.TreeKEM.TreeError.unresolvedPathSecretCiphertext(
 			let pathIndex, let position)
 		{
@@ -537,6 +540,7 @@ extension MLS.Slim.Group {
 			MLS.Slim.VerifiedProposal(
 				sender: frame.sender, epoch: frame.content.content.epoch,
 				groupID: context.groupID, proposal: proposal,
-				ref: try frame.content.proposalRef(provider), resolved: resolved))
+				ref: try frame.content.proposalRef(provider), resolved: resolved,
+				content: frame.content))
 	}
 }

@@ -150,7 +150,8 @@ struct CommitRetryTests {
 		let stale = Slim.VerifiedProposal(
 			sender: verified.sender, epoch: verified.epoch + 7,
 			groupID: verified.groupID,
-			proposal: verified.proposal, ref: verified.ref, resolved: verified.resolved)
+			proposal: verified.proposal, ref: verified.ref, resolved: verified.resolved,
+			content: verified.content)
 		let unknown = MLS.HashReference(
 			Data(repeating: 3, count: s.alice.provider.hashSize))
 		let forged = try Fixture.privateForgery(
@@ -287,7 +288,8 @@ struct CommitRetryTests {
 		let stale = Slim.VerifiedProposal(
 			sender: verified.sender, epoch: verified.epoch + 7,
 			groupID: verified.groupID,
-			proposal: verified.proposal, ref: verified.ref, resolved: verified.resolved)
+			proposal: verified.proposal, ref: verified.ref, resolved: verified.resolved,
+			content: verified.content)
 		let received = try Self.receive(s, s.bobGroup, verified: [stale])
 		#expect(
 			received.rejection as? MLS.GroupError
