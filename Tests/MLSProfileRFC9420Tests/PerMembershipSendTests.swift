@@ -144,8 +144,9 @@ struct PerMembershipSendTests {
 		var f = try Self.multi()
 		let bobLeaf = f.bobView.myLeafIndex
 
-		let (message, _) = try f.multi.proposingUpdate(
-			as: bobLeaf, provider, signingKey: f.bob.signingKey)
+		let message = try f.multi.proposingUpdate(
+			as: bobLeaf, provider, signingKey: f.bob.signingKey
+		).message
 		let bIndex = try f.multi.membershipIndex(of: bobLeaf)
 		let aIndex = try f.multi.membershipIndex(of: f.aliceView.myLeafIndex)
 		// Only Bob's membership gained a pending self-Update.

@@ -69,11 +69,12 @@ struct CredentialRotationAuthoringTests {
 		let oldPresentation = MLS.RFC9420.CredentialPresentation(
 			credential: oldLeaf.credential, signatureKey: oldLeaf.signatureKey)
 
-		let (message, ref) = try t.bobView.proposeUpdate(
+		let proposed = try t.bobView.proposeUpdate(
 			provider,
 			sign: MLS.RFC9420.signingClosure(
 				provider, current: t.bob.signingKey, new: target.signingKey),
 			framing: framing, newIdentity: target.identity)
+		let (message, ref) = (proposed.message, proposed.ref)
 
 		var store = MLS.RFC9420.ProposalStore()
 		switch message {
@@ -329,8 +330,9 @@ struct CredentialRotationAuthoringTests {
 		let aliceLeaf = t.aliceView.myLeafIndex
 
 		var bob = t.bobView
-		let (message, ref) = try bob.proposeUpdate(
+		let proposed = try bob.proposeUpdate(
 			provider, signingKey: t.bob.signingKey, framing: .publicMessage)
+		let (message, ref) = (proposed.message, proposed.ref)
 		guard case .publicMessage(let proposalMessage) = message else {
 			Issue.record("expected a public proposal")
 			return

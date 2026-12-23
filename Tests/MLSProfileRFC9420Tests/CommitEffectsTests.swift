@@ -59,8 +59,9 @@ struct CommitEffectsTests {
 		let bobLeaf = t.bobView.myLeafIndex
 
 		var bob = t.bobView
-		let (message, _) = try bob.proposeUpdate(
-			provider, signingKey: t.bob.signingKey, framing: .publicMessage)
+		let message = try bob.proposeUpdate(
+			provider, signingKey: t.bob.signingKey, framing: .publicMessage
+		).message
 		guard case .publicMessage(let proposalMessage) = message else {
 			Issue.record("expected a public proposal")
 			return

@@ -51,8 +51,9 @@ struct RosterTests {
 		try assertRosterParity(bob)
 
 		// 3. Update (Bob proposes Update, Alice commits with Add Charlie + path)
-		let (proposalMessage, bobRef) = try bob.proposeUpdate(
+		let proposed = try bob.proposeUpdate(
 			suite, signingKey: bobMember.signingKey)
+		let (proposalMessage, bobRef) = (proposed.message, proposed.ref)
 		guard case .privateMessage(let framedProposal) = proposalMessage else {
 			Issue.record("expected privateMessage")
 			return

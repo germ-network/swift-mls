@@ -299,8 +299,9 @@ struct IdentityCustodianTests {
 			let custodial = CustodialProvider(inner: provider, ledger: ledger)
 			let before = ledger.snapshot.next
 			var updated = group
-			let (message, ref) = try updated.proposeUpdate(
+			let proposed = try updated.proposeUpdate(
 				custodial, signingKey: signingKey, framing: framing)
+			let (message, ref) = (proposed.message, proposed.ref)
 			let after = ledger.snapshot.next
 			return UpdateArtifact(
 				group: updated, message: message, ref: ref,
