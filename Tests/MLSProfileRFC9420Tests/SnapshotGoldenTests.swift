@@ -10,10 +10,8 @@ import Testing
 @testable import MLSProfileRFC9420
 
 /// Byte-pins the format-2 encoding (spec/snapshot.md §4) of a `Snapshot` with
-/// every section populated except the reserved `config`, so a renumbered or
-/// de-integer-keyed coding key fails here even though value round-trips still
-/// pass. The value is hand-built: the encoder does not validate content, and
-/// fixed bytes keep the vector deterministic.
+/// every section populated except the reserved `config`.
+/// The value is hand-built.
 @Suite("Snapshot format-2 golden bytes")
 struct SnapshotGoldenTests {
 	private typealias Group = MLS.RFC9420.Group
