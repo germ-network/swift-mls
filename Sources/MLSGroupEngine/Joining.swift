@@ -9,10 +9,10 @@ import MLSVocabulary
 import SecretBytes
 
 extension MLS.GroupEngine {
-	/// A join the profile has decrypted and authenticated, in the terms the
-	/// engine adopts: the tree has passed `validateJoinedTree` and
-	/// `validatedRoster`, the GroupInfo signature has verified against the
-	/// signer's leaf, and the joiner's own leaf has been found.
+	/// A Join the profile has decrypted and authenticated:
+	/// * the tree has passed `validateJoinedTree` and `validatedRoster`,
+	/// * the GroupInfo signature has verified against the signer's leaf,
+	/// * the joiner's own leaf has been found.
 	package struct JoinInput<P: GroupProjection> {
 		package let context: MLS.GroupContext
 		package let tree: MLS.TreeKEM.RatchetTree<P.Slot>
@@ -47,9 +47,12 @@ extension MLS.GroupEngine {
 	}
 
 	/// RFC 9420 §12.4.3.1's tree-integrity checks on a joined tree, with the
-	/// library's per-key validation, in this order: node kinds, each node key
-	/// (library policy, not an RFC step), the parent-hash chain, duplicate
-	/// encryption keys, then the tree hash against `treeHash`.
+	/// library's per-key validation, in this order:
+	/// * node kinds,
+	/// * each resolved node public key to reject malformed keys (library policy, not an RFC step),
+	/// * the parent-hash chain,
+	/// * duplicate encryption keys,
+	/// * then the tree hash against `treeHash`.
 	///
 	/// `nodeKeys` are the resolved subset of encryption keys the profile
 	/// resolved for the tree's non-blank nodes, in node-index order; each gets
