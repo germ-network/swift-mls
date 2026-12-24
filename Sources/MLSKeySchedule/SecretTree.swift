@@ -16,7 +16,7 @@ extension MLS.KeySchedule {
 	/// every node on the way. `numLeaves == 1` returns `encryptionSecret`
 	/// itself unchanged — a one-member tree has no internal nodes to
 	/// split, the root already is the only leaf.
-	public static func leafSecret(
+	package static func leafSecret(
 		_ provider: any MLS.CipherSuiteProvider,
 		encryptionSecret: some ContiguousBytes,
 		leafIndex: UInt32,
