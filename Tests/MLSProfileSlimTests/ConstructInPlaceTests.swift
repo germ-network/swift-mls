@@ -7,11 +7,11 @@ import Testing
 
 @testable import MLSProfileSlim
 
-@Suite("Sending handshake messages in place")
-struct SendInPlaceTests {
+@Suite("Constructing handshake messages in place")
+struct ConstructInPlaceTests {
 	typealias Slim = MLS.Slim
 
-	enum Send: CaseIterable {
+	enum Handshake: CaseIterable {
 		case commit, proposal, update
 	}
 	enum Failure: CaseIterable {
@@ -19,8 +19,8 @@ struct SendInPlaceTests {
 	}
 	struct Injected: Error {}
 
-	private func send(
-		_ kind: Send, from group: inout Slim.Group, _ member: Fixture.Member,
+	private func construct(
+		_ kind: Handshake, from group: inout Slim.Group, _ member: Fixture.Member,
 		_ provider: any MLS.CipherSuiteProvider, framing: Slim.Envelope = .encrypted,
 		sign: MLS.SigningClosure? = nil
 	) throws -> (message: Slim.Message, carrier: Slim.LargeObjectCarrier) {
@@ -44,11 +44,11 @@ struct SendInPlaceTests {
 		}
 	}
 
-	@Test("private sends in a row use different generations")
-	func consecutivePrivateSendsUseDifferentGenerations() throws {
+	@Test("private messages constructed in a row use different generations")
+	func consecutivePrivateMessagesUseDifferentGenerations() throws {
 		var (alice, bob, a, b) = try Fixture.pair()
-		for kind in [Send.commit, .proposal, .update, .commit] {
-			let sent = try send(kind, from: &a, alice, alice.provider)
+		for kind in [Handshake.commit, .proposal, .update, .commit] {
+			let sent = try construct(kind, from: &a, alice, alice.provider)
 			if kind == .commit {
 				_ = try b.validate(
 					bob.provider, decryptingCommit: try sent.message.asPrivate,
@@ -64,14 +64,15 @@ struct SendInPlaceTests {
 	}
 
 	@Test(
-		"a send that throws leaves the group unchanged",
-		arguments: Send.allCases, Failure.allCases)
-	func throwingSendLeavesGroupUnchanged(_ kind: Send, _ failure: Failure) throws {
+		"a construction that throws leaves the group unchanged",
+		arguments: Handshake.allCases, Failure.allCases)
+	func throwingConstructionLeavesGroupUnchanged(_ kind: Handshake, _ failure: Failure) throws
+	{
 		var (alice, _, a, _) = try Fixture.pair()
 		let before = try a.makeSnapshot()
 		let signing = alice.sign
 		do {
-			_ = try send(
+			_ = try construct(
 				kind, from: &a, alice,
 				failure == .seal
 					? FailingSealProvider(inner: alice.provider)
@@ -82,7 +83,7 @@ struct SendInPlaceTests {
 					}
 					return try signing($0)
 				})
-			Issue.record("expected the send to throw")
+			Issue.record("expected construction to throw")
 		} catch is Injected {
 			#expect(failure == .signer)
 		} catch is FailingSealProvider.SealFailed {
@@ -93,11 +94,11 @@ struct SendInPlaceTests {
 
 	@Test(
 		"a public commit or proposal leaves the group unchanged",
-		arguments: [Send.commit, .proposal])
-	func publicSendLeavesGroupUnchanged(_ kind: Send) throws {
+		arguments: [Handshake.commit, .proposal])
+	func publicMessageLeavesGroupUnchanged(_ kind: Handshake) throws {
 		var (alice, _, a, _) = try Fixture.pair()
 		let before = try a.makeSnapshot()
-		_ = try send(kind, from: &a, alice, alice.provider, framing: .clear)
+		_ = try construct(kind, from: &a, alice, alice.provider, framing: .clear)
 		#expect(try a.makeSnapshot() == before)
 	}
 
@@ -105,7 +106,7 @@ struct SendInPlaceTests {
 	func publicUpdateKeepsItsSecret() throws {
 		var (alice, _, a, _) = try Fixture.pair()
 		let before = a
-		_ = try send(.update, from: &a, alice, alice.provider, framing: .clear)
+		_ = try construct(.update, from: &a, alice, alice.provider, framing: .clear)
 		#expect(a.membership.pendingUpdate?.updates.count == 1)
 		a.membership.pendingUpdate = nil
 		#expect(try a.makeSnapshot() == before.makeSnapshot())

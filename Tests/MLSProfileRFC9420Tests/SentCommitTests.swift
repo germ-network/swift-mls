@@ -6,7 +6,7 @@ import Testing
 
 @testable import MLSProfileRFC9420
 
-@Suite("Sending a commit in place")
+@Suite("Constructing a commit in place")
 struct SentCommitTests {
 	static let provider = ConstructedRejectionTests.provider
 
@@ -15,8 +15,8 @@ struct SentCommitTests {
 	}
 	struct Injected: Error {}
 
-	@Test("private sends in a row use different generations")
-	func consecutivePrivateSendsUseDifferentGenerations() throws {
+	@Test("private messages constructed in a row use different generations")
+	func consecutivePrivateMessagesUseDifferentGenerations() throws {
 		let provider = Self.provider
 		var pair = try ConstructedRejectionTests.pair()
 		for _ in 0..<2 {
