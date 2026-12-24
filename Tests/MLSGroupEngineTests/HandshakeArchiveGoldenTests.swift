@@ -9,7 +9,7 @@ import Testing
 /// Byte-pins the saved handshake encoding, which is on users' disks: a
 /// renumbered key or format fails here even when round trips still pass.
 /// The bytes are CBOR: map(n); key 0 → format (uint32, `1a`); key 1 → content
-/// (byte string, `43` = 3 bytes); key 2 → lifetime (uint8, `18`), omitted
+/// (byte string, `43` = 3 bytes); key 2 → validation time (uint8, `18`), omitted
 /// when there is none.
 @Suite struct HandshakeArchiveGoldenTests {
 	typealias Archive = MLS.GroupEngine.HandshakeArchive
