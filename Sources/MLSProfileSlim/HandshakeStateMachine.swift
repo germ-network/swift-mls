@@ -29,10 +29,10 @@ extension MLS.Slim {
 		}
 	}
 
-	/// A commit this member sent. `group` (in the enclosing ``Transition``) is
-	/// the old epoch with any handshake generation the seal spent; adopt and
-	/// persist it before transmitting `message` and `carrier`. Apply `pending`
-	/// once the Delivery Service affirms the commit.
+	/// A commit this member has framed and signed, but not yet transmitted.
+	/// Persist the group before transmitting `message` and `carrier`: a private
+	/// commit has spent one of its handshake generations. Apply `pending` once
+	/// the Delivery Service affirms the commit.
 	public struct SentCommit: ~Copyable, Sendable {
 		public let message: Message
 		/// The large objects `message` references (-01 §6.1). Not part of the

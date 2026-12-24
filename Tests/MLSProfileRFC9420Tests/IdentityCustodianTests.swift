@@ -221,8 +221,8 @@ struct IdentityCustodianTests {
 	/// wraps the caller's provider, calls straight into the public
 	/// `commit` / `proposeUpdate` / `protect` from inside the actor's own
 	/// isolation with no `await` in between the library call and reading the
-	/// ledger back out, then returns a plain `Sendable` bundle -- `Transition`
-	/// / `SentCommit` / `PendingCommit` are `~Copyable` and stay inside the
+	/// ledger back out, then returns a plain `Sendable` bundle --
+	/// `SentCommit` / `PendingCommit` are `~Copyable` and stay inside the
 	/// call that produced them, exactly as `MLSInteropService` keeps a
 	/// `PendingCommit` in a reference slot rather than a struct field.
 	actor Identity {
@@ -450,7 +450,7 @@ struct IdentityCustodianTests {
 		#expect(ticketCounts[5]?.count == 2)
 	}
 
-	@Test("a crash before adopting the transition never lets a rebuild reissue a spent ticket")
+	@Test("a crash before the commit is saved never lets a rebuild reissue a spent ticket")
 	func crashRebuildNeverReusesTickets() async throws {
 		let provider = Self.provider
 		let alice = try SelfInteropTests.member("alice")
@@ -464,7 +464,7 @@ struct IdentityCustodianTests {
 		#expect(dropped.consumedTickets == [0, 1, 2])
 		await identity.persistIdentity()
 		// `dropped` (message, welcome, advancedGroup) is discarded right here,
-		// unadopted and untransmitted -- the crash the test name refers to.
+		// unsaved and untransmitted -- the crash the test name refers to.
 		await identity.simulateCrash()
 
 		let rebuilt = try await identity.commit(

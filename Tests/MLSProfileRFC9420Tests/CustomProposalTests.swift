@@ -47,7 +47,7 @@ struct CustomProposalTests {
 	}
 
 	/// Alice's FULL commit (path present) carrying one `.custom`, as the bytes she
-	/// transmits. Non-mutating: `groupA` stays at its epoch.
+	/// transmits. Commits on a copy, so `pair.groupA` is unchanged.
 	static func sentCommit(
 		_ pair: ConstructedRejectionTests.Pair, type: MLS.RFC9420.ProposalType,
 		body: Data, framing: MLS.RFC9420.Group.HandshakeFraming

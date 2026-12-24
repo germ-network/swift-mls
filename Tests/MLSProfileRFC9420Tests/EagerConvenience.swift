@@ -9,15 +9,14 @@ import SecretBytes
 // Test-only eager convenience over the D17 two-step handshake API.
 //
 // The library's public surface is the two-step contract: `commit` /
-// `validating` / `joining` return a pending the caller adopts (and persists)
-// before transmitting, and `apply(onto:)` composes it onto the live state. Most
+// `validating` / `joining` return a pending, and applying it advances the group. Most
 // tests only need "advance this group by a commit" to reach a scenario, so these
-// wrappers do committing → adopt → apply (and the receive/join twins) in one
+// wrappers do commit → apply (and the receive/join twins) in one
 // call. They live in the test target, not the library: the shipped API is the
 // contract, and the terse form is a test concern. Each body is exactly the
 // two-step sequence, so a test using these still exercises the real path.
 //
-// A test that means to demonstrate the seam itself (SentCommit adoption, a
+// A test that means to demonstrate the seam itself (applying a SentCommit, a
 // declined validation, roster adjudication before join) calls the real API
 // directly and does not route through here.
 extension MLS.RFC9420.Group {
@@ -27,7 +26,7 @@ extension MLS.RFC9420.Group {
 		let welcome: MLS.RFC9420.Welcome?
 	}
 
-	/// Sole-membership eager commit: `commit` then adopt + apply.
+	/// Sole-membership eager commit: `commit` then apply.
 	@discardableResult
 	mutating func commitAndApply(
 		_ provider: any MLS.CipherSuiteProvider,
@@ -50,7 +49,7 @@ extension MLS.RFC9420.Group {
 			reuseGuard: reuseGuard, paddingLength: paddingLength, psk: psk)
 	}
 
-	/// Membership-scoped eager commit: `commit(as:)` then adopt + apply.
+	/// Membership-scoped eager commit: `commit(as:)` then apply.
 	@discardableResult
 	mutating func commitAndApply(
 		as leaf: MLS.LeafIndex,
@@ -74,8 +73,8 @@ extension MLS.RFC9420.Group {
 			reuseGuard: reuseGuard, paddingLength: paddingLength, psk: psk)
 	}
 
-	/// The committer-scoped core: `commit(committerIndex:)` then adopt the
-	/// consumption and apply the epoch advance, so a commit authored by any local
+	/// The committer-scoped core: `commit(committerIndex:)` then apply the
+	/// epoch advance, so a commit authored by any local
 	/// membership installs every membership's new-epoch keys before returning.
 	@discardableResult
 	mutating func commitAndApply(

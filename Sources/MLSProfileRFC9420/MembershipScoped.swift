@@ -35,10 +35,11 @@ extension MLS.RFC9420.Group {
 		try memberships.index(occupying: leaf)
 	}
 
-	/// Commit as the local membership occupying `leaf` (D18), in the D17
-	/// `Transition<SentCommit>` shape. N > 1-correct (slice 4a): the delta installs
-	/// new-epoch keys for every local membership — `leaf` from the path it builds,
-	/// the others by decapping that path.
+	/// Commit as the local membership occupying `leaf` (D18). A private commit
+	/// spends only that membership's handshake generation. N > 1-correct (slice
+	/// 4a): `SentCommit.pending` installs new-epoch keys for every local
+	/// membership — `leaf` from the path it builds, the others by decapping that
+	/// path.
 	public mutating func commit(
 		as leaf: MLS.LeafIndex,
 		_ provider: any MLS.CipherSuiteProvider,

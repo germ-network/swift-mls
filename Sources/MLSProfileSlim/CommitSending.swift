@@ -10,7 +10,7 @@ import MLSVocabulary
 import SecretBytes
 
 extension MLS.Slim.Group {
-	/// Builds and frames a commit over `proposals` without changing `self`.
+	/// Builds and frames a commit over `proposals`.
 	///
 	/// - `proposals` are by value or by reference; each reference must name a
 	///   proposal in `verifiedProposals` framed in this group and epoch
@@ -32,11 +32,15 @@ extension MLS.Slim.Group {
 	///   which must verify under the committer's key in the new tree: the new
 	///   key when `newIdentity` rotates it. Otherwise the call throws.
 	///
-	/// The returned group is the old epoch with any spent handshake
-	/// generation; the epoch advance is `SentCommit.pending`. A copath key
-	/// this member does not hold throws ``MLS/Slim/UnresolvedReferences``
-	/// naming it; `sign` may already have been asked for the path leaf's
-	/// signature by then. `psk` may be called more than once for a PSK
+	/// The group stays in the old epoch. A private commit spends one of its
+	/// handshake generations, so persist it before transmitting; a public
+	/// commit, or a throw, leaves it unchanged. The epoch advance is
+	/// `SentCommit.pending`. `sign` and `psk` run while the group is being
+	/// modified, so they must not access it.
+	///
+	/// A copath key this member does not hold throws
+	/// ``MLS/Slim/UnresolvedReferences`` naming it; `sign` may already have
+	/// been asked for the path leaf's signature by then. `psk` may be called more than once for a PSK
 	/// proposal, so it must return the same secret each time. Defaulted
 	/// parameters precede `sign` and `randomness`, following the RFC 9420
 	/// profile's `commit`.
@@ -199,9 +203,12 @@ extension MLS.Slim.Group {
 			pending: pending)
 	}
 
-	/// Frames `proposal` from this member. A private proposal spends a
-	/// handshake generation, so the returned group must be adopted. An
-	/// Update goes through ``proposeUpdate(_:encryptionKey:sign:framing:reuseGuard:paddingLength:newIdentity:)``,
+	/// Frames `proposal` from this member. A private proposal spends one of the
+	/// group's handshake generations, so persist the group before transmitting;
+	/// a public proposal, or a throw, leaves it unchanged. `sign` must not
+	/// access the group.
+	///
+	/// An Update goes through ``proposeUpdate(_:encryptionKey:sign:framing:reuseGuard:paddingLength:newIdentity:)``,
 	/// which keeps its secret key; `.update`, and a custom proposal the group's
 	/// classifier maps to an update, throw `migratedUpdateHasNoPendingSecret`
 	/// (no retained secret for the leaf), `.reInit` throws `unsupportedReInit`
@@ -236,9 +243,10 @@ extension MLS.Slim.Group {
 
 	/// Proposes replacing this member's leaf with one under
 	/// `encryptionKey`, optionally rotating to `newIdentity`. The secret key is
-	/// kept in the returned group until a commit applies the update. Leaf
-	/// policy is checked here only when rotating; receivers check it when a
-	/// commit names the proposal.
+	/// kept in the group under either framing until a commit applies the update,
+	/// so persist the group before transmitting. A throw leaves the group
+	/// unchanged, and `sign` must not access it. Leaf policy is checked here
+	/// only when rotating; receivers check it when a commit names the proposal.
 	public mutating func proposeUpdate(
 		_ provider: any MLS.CipherSuiteProvider,
 		encryptionKey: (secretKey: MLS.HpkeSecretKey, publicKey: MLS.HpkePublicKey),
