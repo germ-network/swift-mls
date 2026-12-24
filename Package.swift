@@ -324,6 +324,13 @@ let package = Package(
             ]
         ),
         .testTarget(
+            name: "MLSProfileFramingTests",
+            dependencies: [
+                "MLSProfileRFC9420", "MLSProfileSlim", "MLSCodec", "MLSFraming",
+                "MLSTreeMath", "MLSVocabulary",
+            ]
+        ),
+        .testTarget(
             name: "MLSCombinerTests",
             dependencies: [
                 "MLSCombiner", "MLSProfileRFC9420", "MLSExtensions", "MLSCrypto",
