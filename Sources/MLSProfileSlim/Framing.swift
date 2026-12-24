@@ -3,8 +3,11 @@ import MLSCodec
 import MLSCrypto
 import MLSExtensions
 import MLSFraming
+import MLSGroupEngine
 import MLSTreeMath
 import MLSVocabulary
+
+extension MLS.Slim: MLS.Framing.Profile {}
 
 extension MLS.Slim {
 	/// -01 §9.2's `SlimProposal`: RFC 9420's `Proposal` with Add carrying a
@@ -98,39 +101,10 @@ extension MLS.Slim {
 
 	/// The `select (content_type)` body of -01 §9.2's `SlimFramedContent`
 	/// and `SlimPrivateMessageContent`.
-	public enum Content: Sendable, Equatable {
-		case application(Data)
-		case proposal(Proposal)
-		case commit(Commit)
-
-		public var contentType: MLS.ContentType {
-			switch self {
-			case .application: .application
-			case .proposal: .proposal
-			case .commit: .commit
-			}
-		}
-	}
+	public typealias Content = MLS.Framing.Content<MLS.Slim>
 
 	/// -01 §9.2's `SlimFramedContent`.
-	public struct FramedContent: Sendable, Equatable {
-		public var groupID: Data
-		public var epoch: UInt64
-		public var sender: MLS.Sender
-		public var authenticatedData: Data
-		public var content: Content
-
-		public init(
-			groupID: Data, epoch: UInt64, sender: MLS.Sender, authenticatedData: Data,
-			content: Content
-		) {
-			self.groupID = groupID
-			self.epoch = epoch
-			self.sender = sender
-			self.authenticatedData = authenticatedData
-			self.content = content
-		}
-	}
+	public typealias FramedContent = MLS.Framing.FramedContent<MLS.Slim>
 
 	/// -01 §9.2:
 	/// ```
@@ -273,16 +247,13 @@ extension MLS.Slim {
 		public static func decode(_ plaintext: Data, contentType: MLS.ContentType) throws
 			-> Self
 		{
-			var reader = MLS.Reader(plaintext)
-			let content = try Content.decodeBody(
-				contentType: contentType, from: &reader)
-			let auth = try FramedContentAuthData.decode(
-				contentType: contentType, in: .encrypted, from: &reader)
-			guard try reader.readBytes(reader.bytesRemaining).allSatisfy({ $0 == 0 })
-			else {
-				throw MLS.FramingError.paddingNotZero
+			try MLS.GroupEngine.decodePadded(plaintext) { reader in
+				let content = try Content.decodeBody(
+					contentType: contentType, from: &reader)
+				let auth = try FramedContentAuthData.decode(
+					contentType: contentType, in: .encrypted, from: &reader)
+				return Self(content: content, auth: auth)
 			}
-			return Self(content: content, auth: auth)
 		}
 	}
 }
@@ -423,57 +394,6 @@ extension MLS.Slim.Commit: MLSCodable {
 	public init(from reader: inout MLS.Reader) throws {
 		proposals = try reader.decodeVector()
 		path = try reader.decodeOptional()
-	}
-}
-
-extension MLS.Slim.Content {
-	fileprivate func encodeBody(to writer: inout MLS.Writer) throws {
-		switch self {
-		case .application(let data): try writer.writeOpaque(data)
-		case .proposal(let proposal): try writer.encode(proposal)
-		case .commit(let commit): try writer.encode(commit)
-		}
-	}
-
-	fileprivate static func decodeBody(
-		contentType: MLS.ContentType, from reader: inout MLS.Reader
-	) throws -> Self {
-		switch contentType {
-		case .application: .application(Data(try reader.readOpaque()))
-		case .proposal: .proposal(try reader.decode())
-		case .commit: .commit(try reader.decode())
-		default: throw MLS.WireError.unknownContentType(contentType)
-		}
-	}
-}
-
-extension MLS.Slim.Content: MLSCodable {
-	public func encode(to writer: inout MLS.Writer) throws {
-		try writer.encode(contentType)
-		try encodeBody(to: &writer)
-	}
-
-	public init(from reader: inout MLS.Reader) throws {
-		let contentType = try MLS.ContentType(from: &reader)
-		self = try Self.decodeBody(contentType: contentType, from: &reader)
-	}
-}
-
-extension MLS.Slim.FramedContent: MLSCodable {
-	public func encode(to writer: inout MLS.Writer) throws {
-		try writer.writeOpaque(groupID)
-		writer.writeUInt64(epoch)
-		try writer.encode(sender)
-		try writer.writeOpaque(authenticatedData)
-		try writer.encode(content)
-	}
-
-	public init(from reader: inout MLS.Reader) throws {
-		groupID = Data(try reader.readOpaque())
-		epoch = try reader.readUInt64()
-		sender = try reader.decode()
-		authenticatedData = Data(try reader.readOpaque())
-		content = try reader.decode()
 	}
 }
 

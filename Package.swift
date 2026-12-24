@@ -76,15 +76,20 @@ let package = Package(
         ),
         .target(name: "MLSTreeMath", dependencies: ["MLSCodec"]),
         .target(
-            // Shared public types that more than one profile exposes: the RFC
-            // 9420 wire vocabulary a profile uses unchanged (GroupContext,
-            // Capabilities, the proposal bodies draft-robert-mls-slim-01 leaves
-            // as they are), the shared WireError and GroupError, and the
-            // per-group state value types (Membership, EpochSecrets,
-            // RetentionPolicy), and the commit inputs and outcomes both
-            // profiles share (CommitRandomness, CommitEffects, CommitRejection). No library product: each profile re-exports
-            // what it uses under its own namespace via typealias. Depends on
-            // no profile and no group engine.
+            // Shared public types that more than one profile exposes:
+            // * the RFC 9420 wire vocabulary that is so far used unchanged
+            //   (GroupContext, Capabilities, proposal bodies unchanged in
+            //   draft-robert-mls-slim-01)
+            // * the framed content both RFC 9420 and SlimMLS profiles use,
+            //   generic over the profile
+            // * the shared WireError and GroupError
+            // * the per-group state value types (Membership, EpochSecrets,
+            //   RetentionPolicy)
+            // * the commit inputs and outcomes both profiles share
+            //   (CommitRandomness, CommitEffects, CommitRejection)
+            // No library product: each profile re-exports what it uses under
+            // its own namespace via typealias. Depends on no profile and no
+            // group engine.
             name: "MLSVocabulary",
             dependencies: [
                 "MLSCodec", "MLSCrypto", "MLSFraming", "MLSTreeMath", "MLSExtensions",
@@ -321,6 +326,15 @@ let package = Package(
                 "MLSExtensions", "MLSTreeKEM", "MLSTreeMath", "MLSGroupEngine",
                 "MLSKeySchedule", "MLSVectorSupport",
                 .product(name: "SecretBytes", package: "swift-secret-bytes"),
+            ]
+        ),
+        .testTarget(
+            // This links both RFC 9420 and Slim profiles to check the
+            // framing code they share against each of the profile types
+            name: "MLSProfileFramingTests",
+            dependencies: [
+                "MLSProfileRFC9420", "MLSProfileSlim", "MLSCodec", "MLSFraming",
+                "MLSTreeMath", "MLSVocabulary",
             ]
         ),
         .testTarget(
