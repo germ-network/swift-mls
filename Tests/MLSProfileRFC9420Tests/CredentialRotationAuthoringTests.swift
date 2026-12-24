@@ -91,13 +91,11 @@ struct CredentialRotationAuthoringTests {
 			throw TestSetupError.expectedProposalMessage
 		}
 
-		let transition = try t.aliceView.committing(
+		let sent = try t.aliceView.commit(
 			provider, proposals: [.reference(ref)], proposalStore: store,
 			signingKey: t.alice.signingKey, randomness: .generate(provider),
 			lifetimeCheck: .unchecked,
 			framing: .publicMessage)
-		t.aliceView = transition.group
-		let sent = transition.takeOutput()
 		guard case .publicMessage(let commitMessage) = sent.message else {
 			throw TestSetupError.expectedPublicCommit
 		}
@@ -178,7 +176,7 @@ struct CredentialRotationAuthoringTests {
 
 	// MARK: - Commit-path (committer UpdatePath) rotation
 
-	/// Alice authors `committing(newIdentity:)` (optionally alongside an Add),
+	/// Alice authors `commit(newIdentity:)` (optionally alongside an Add),
 	/// signing via the rotation ring; Bob validates + applies. Shared by the
 	/// round-trip, key-enforcement, and rotation-plus-Add tests.
 	private static func rotateAliceViaCommit(
@@ -198,15 +196,13 @@ struct CredentialRotationAuthoringTests {
 		let oldPresentation = MLS.RFC9420.CredentialPresentation(
 			credential: oldLeaf.credential, signatureKey: oldLeaf.signatureKey)
 
-		let transition = try t.aliceView.committing(
+		let sent = try t.aliceView.commit(
 			provider, proposals: addingProposals,
 			sign: MLS.RFC9420.signingClosure(
 				provider, current: t.alice.signingKey, new: target.signingKey),
 			randomness: .generate(provider),
 			lifetimeCheck: .unchecked, framing: .publicMessage,
 			newIdentity: target.identity)
-		t.aliceView = transition.group
-		let sent = transition.takeOutput()
 		guard case .publicMessage(let commitMessage) = sent.message else {
 			throw TestSetupError.expectedPublicCommit
 		}
@@ -318,7 +314,7 @@ struct CredentialRotationAuthoringTests {
 	)
 	func noRotationRegression() throws {
 		let provider = Self.provider
-		let t = try PerMembershipReceiveTests.trio()
+		var t = try PerMembershipReceiveTests.trio()
 		let bobLeaf = t.bobView.myLeafIndex
 		let aliceLeaf = t.aliceView.myLeafIndex
 
@@ -333,23 +329,23 @@ struct CredentialRotationAuthoringTests {
 		let verified = try t.aliceView.verifying(provider, proposal: proposalMessage)
 		var store = MLS.RFC9420.ProposalStore()
 		_ = try store.insert(verified, provider)
-		let updateTransition = try t.aliceView.committing(
+		let updateSent = try t.aliceView.commit(
 			provider, proposals: [.reference(ref)], proposalStore: store,
 			signingKey: t.alice.signingKey, randomness: .generate(provider),
 			lifetimeCheck: .unchecked,
 			framing: .publicMessage)
-		let updateEvents = updateTransition.takeOutput().pending.effects.events
+		let updateEvents = updateSent.pending.effects.events
 		#expect(updateEvents.contains(.updated(leaf: bobLeaf)))
 		#expect(
 			!updateEvents.contains {
 				if case .credentialReplaced = $0 { true } else { false }
 			})
 
-		let commitTransition = try t.aliceView.committing(
+		let commitSent = try t.aliceView.commit(
 			provider, proposals: [], signingKey: t.alice.signingKey,
 			randomness: .generate(provider),
 			lifetimeCheck: .unchecked, framing: .publicMessage)
-		let commitEvents = commitTransition.takeOutput().pending.effects.events
+		let commitEvents = commitSent.pending.effects.events
 		#expect(commitEvents.contains(.updated(leaf: aliceLeaf)))
 		#expect(
 			!commitEvents.contains {
@@ -379,13 +375,11 @@ struct CredentialRotationAuthoringTests {
 			credential: .basic(identity: Data("alice-renewed-cert".utf8)),
 			signatureKey: t.alice.signatureKey)
 
-		let transition = try t.aliceView.committing(
+		let sent = try t.aliceView.commit(
 			provider, proposals: [], signingKey: t.alice.signingKey,
 			randomness: .generate(provider),
 			lifetimeCheck: .unchecked, framing: .publicMessage,
 			newIdentity: newIdentity)
-		t.aliceView = transition.group
-		let sent = transition.takeOutput()
 		guard case .publicMessage(let commitMessage) = sent.message else {
 			Issue.record("expected a public commit")
 			return
@@ -420,19 +414,20 @@ struct CredentialRotationAuthoringTests {
 	)
 	func commitMisroutedLeafSignatureTripsSelfVerify() throws {
 		let provider = Self.provider
-		let t = try PerMembershipReceiveTests.trio()
+		var t = try PerMembershipReceiveTests.trio()
 		let target = try Self.rotatedIdentity("alice-rotated")
 
 		// A broken ring: every role answers with the CURRENT key, so the new
 		// leaf declares `target.identity.signatureKey` but is actually signed
 		// by `t.alice.signingKey`.
+		let aliceKey = t.alice.signingKey
 		let misrouted: MLS.RFC9420.SigningClosure = { request in
 			try provider.sign(
-				privateKey: t.alice.signingKey, content: request.signContent)
+				privateKey: aliceKey, content: request.signContent)
 		}
 
 		#expect {
-			_ = try t.aliceView.committing(
+			_ = try t.aliceView.commit(
 				provider, proposals: [], sign: misrouted,
 				randomness: .generate(provider), lifetimeCheck: .unchecked,
 				newIdentity: target.identity)
@@ -480,7 +475,7 @@ struct CredentialRotationAuthoringTests {
 	)
 	func commitMisroutedEnvelopeSignatureTripsSelfVerify() throws {
 		let provider = Self.provider
-		let t = try PerMembershipReceiveTests.trio()
+		var t = try PerMembershipReceiveTests.trio()
 		// Unrelated to Alice's real leaf key -- no rotation is happening here at
 		// all, so `.leafNode` (still requested every commit that carries a path,
 		// §12.4.1) answers correctly with Alice's own key and passes the
@@ -488,6 +483,7 @@ struct CredentialRotationAuthoringTests {
 		// only the NEW envelope self-verify (SC-1) can be what catches this.
 		let (wrongKey, _) = try GroupMutationTests.signingKeyPair(provider)
 
+		let aliceKey = t.alice.signingKey
 		let misrouted: MLS.RFC9420.SigningClosure = { request in
 			switch request.role {
 			case .framedContent:
@@ -495,13 +491,13 @@ struct CredentialRotationAuthoringTests {
 					privateKey: wrongKey, content: request.signContent)
 			case .leafNode, .groupInfo:
 				try provider.sign(
-					privateKey: t.alice.signingKey, content: request.signContent
+					privateKey: aliceKey, content: request.signContent
 				)
 			}
 		}
 
 		#expect {
-			_ = try t.aliceView.committing(
+			_ = try t.aliceView.commit(
 				provider, proposals: [], sign: misrouted,
 				randomness: .generate(provider), lifetimeCheck: .unchecked)
 		} throws: { error in
@@ -554,12 +550,13 @@ struct CredentialRotationAuthoringTests {
 	)
 	func groupInfoMisroutingCaughtAtAuthoring() throws {
 		let provider = Self.provider
-		let t = try PerMembershipReceiveTests.trio()
+		var t = try PerMembershipReceiveTests.trio()
 		let dave = try SelfInteropTests.member("rotation-dave")
 		// Unrelated to Alice's current key or anything the post-commit tree's
 		// signer leaf could ever declare -- no rotation is happening here at all.
 		let (wrongKey, _) = try GroupMutationTests.signingKeyPair(provider)
 
+		let aliceKey = t.alice.signingKey
 		let misrouted: MLS.RFC9420.SigningClosure = { request in
 			switch request.role {
 			case .groupInfo:
@@ -567,7 +564,7 @@ struct CredentialRotationAuthoringTests {
 					privateKey: wrongKey, content: request.signContent)
 			case .framedContent, .leafNode:
 				try provider.sign(
-					privateKey: t.alice.signingKey, content: request.signContent
+					privateKey: aliceKey, content: request.signContent
 				)
 			}
 		}
@@ -576,7 +573,7 @@ struct CredentialRotationAuthoringTests {
 		// pinning that the GroupInfo self-verify catches the mis-route even
 		// when no `.leafNode` signature is ever requested to catch it first.
 		#expect {
-			_ = try t.aliceView.committing(
+			_ = try t.aliceView.commit(
 				provider, proposals: [.proposal(.add(dave.keyPackage))],
 				sign: misrouted, randomness: .generate(provider),
 				lifetimeCheck: .unchecked,
@@ -596,7 +593,7 @@ struct CredentialRotationAuthoringTests {
 	)
 	func rotationSignaturesVerifyUnderExpectedKeys() throws {
 		let provider = Self.provider
-		let t = try PerMembershipReceiveTests.trio()
+		var t = try PerMembershipReceiveTests.trio()
 		let dave = try SelfInteropTests.member("rotation-dave")
 		let target = try Self.rotatedIdentity("alice-rotated")
 
@@ -629,13 +626,13 @@ struct CredentialRotationAuthoringTests {
 
 		let ring = CapturingRing(
 			provider: provider, current: t.alice.signingKey, new: target.signingKey)
-		let transition = try t.aliceView.committing(
+		let sent = try t.aliceView.commit(
 			provider, proposals: [.proposal(.add(dave.keyPackage))], sign: ring.sign,
 			randomness: .generate(provider),
 			lifetimeCheck: .unchecked, framing: .publicMessage,
 			newIdentity: target.identity)
 
-		guard case .publicMessage(let pub) = transition.output.message,
+		guard case .publicMessage(let pub) = sent.message,
 			case .commit(let commit) = pub.content.content,
 			let path = commit.path
 		else {
@@ -681,7 +678,7 @@ struct CredentialRotationAuthoringTests {
 	)
 	func sendSideDuplicateSignatureKeyGuard() throws {
 		let provider = Self.provider
-		let t = try PerMembershipReceiveTests.trio()
+		var t = try PerMembershipReceiveTests.trio()
 		let bobLeaf = t.bobView.myLeafIndex
 		let bobRecord = try #require(t.aliceView.tree.leaf(at: bobLeaf))
 		let bobLeafNode = try MLS.RFC9420.LeafNode(mlsEncoded: bobRecord.encoded)
@@ -695,7 +692,7 @@ struct CredentialRotationAuthoringTests {
 		let recorder = SignerSeamTests.RoleRecorder(
 			provider: provider, key: t.alice.signingKey)
 		#expect(throws: MLS.RFC9420.GroupError.duplicateSignatureKey(leaf: bobLeaf)) {
-			_ = try t.aliceView.committing(
+			_ = try t.aliceView.commit(
 				provider, proposals: [], sign: recorder.sign,
 				randomness: .generate(provider), lifetimeCheck: .unchecked,
 				newIdentity: collidingIdentity)
@@ -711,7 +708,7 @@ struct CredentialRotationAuthoringTests {
 	)
 	func sendSideDuplicateSignatureKeyWithConcurrentAdd() throws {
 		let provider = Self.provider
-		let t = try PerMembershipReceiveTests.trio()
+		var t = try PerMembershipReceiveTests.trio()
 		let dave = try SelfInteropTests.member("rotation-dave")
 
 		// Alice rotates into Dave's key while Dave is being added in the same
@@ -722,7 +719,7 @@ struct CredentialRotationAuthoringTests {
 			signatureKey: dave.signatureKey)
 
 		#expect {
-			_ = try t.aliceView.committing(
+			_ = try t.aliceView.commit(
 				provider, proposals: [.proposal(.add(dave.keyPackage))],
 				signingKey: t.alice.signingKey, randomness: .generate(provider),
 				lifetimeCheck: .unchecked,
@@ -740,7 +737,7 @@ struct CredentialRotationAuthoringTests {
 	)
 	func rotationForcesPath() throws {
 		let provider = Self.provider
-		let t = try PerMembershipReceiveTests.trio()
+		var t = try PerMembershipReceiveTests.trio()
 		let dave = try SelfInteropTests.member("rotation-dave")
 		let target = try Self.rotatedIdentity("alice-rotated")
 
@@ -748,7 +745,7 @@ struct CredentialRotationAuthoringTests {
 		// here for exactly one reason: the rotation. This pins the `newIdentity`
 		// term of the predicate, not the incidental empty-commit path requirement.
 		#expect(throws: MLS.RFC9420.GroupError.pathRequired) {
-			_ = try t.aliceView.committing(
+			_ = try t.aliceView.commit(
 				provider, proposals: [.proposal(.add(dave.keyPackage))],
 				signingKey: t.alice.signingKey, randomness: .generate(provider),
 				lifetimeCheck: .unchecked,
@@ -757,9 +754,9 @@ struct CredentialRotationAuthoringTests {
 	}
 
 	/// The receive-side twin of the guard above, genuinely constructed: a commit
-	/// hand-assembled from the same `MLSTreeKEM` primitives `committing` itself
+	/// hand-assembled from the same `MLSTreeKEM` primitives `commit` itself
 	/// uses (`beginCommitPath`/`finishCommitPath`/`applyUpdatePath`), bypassing
-	/// the send-side guard entirely (this never calls `committing`), so the
+	/// the send-side guard entirely (this never calls `commit`), so the
 	/// receiver's own §12.4.2/§7.6 sweep is what has to catch it. The forged path
 	/// leaf's `signatureKey` collides with Carol's; only constructible here
 	/// because the test harness holds Carol's real signing key -- a leaf's
@@ -868,7 +865,7 @@ struct CredentialRotationAuthoringTests {
 		let bob = try Self.memberSupportingX509("bob-sc2")
 
 		var groupA = try SelfInteropTests.createGroup(alice)
-		let addBob = try groupA.commit(
+		let addBob = try groupA.commitAndApply(
 			provider, proposals: [.proposal(.add(bob.keyPackage))],
 			signingKey: alice.signingKey, randomness: .generate(provider),
 			framing: .publicMessage)
@@ -900,11 +897,11 @@ struct CredentialRotationAuthoringTests {
 	// sugar test above)
 
 	@Test(
-		"SC-3a: committing(signingKey:newIdentity:) -- a signature-KEY rotation attempted through the single-key sugar is rejected by the leaf self-verify"
+		"SC-3a: commit(signingKey:newIdentity:) -- a signature-KEY rotation attempted through the single-key sugar is rejected by the leaf self-verify"
 	)
 	func committingSigningKeySugarRejectsKeyRotation() throws {
 		let provider = Self.provider
-		let t = try PerMembershipReceiveTests.trio()
+		var t = try PerMembershipReceiveTests.trio()
 		let target = try Self.rotatedIdentity("alice-sugar-key-rotation")
 
 		// The single-key sugar answers EVERY role (including `.leafNode`) with
@@ -913,7 +910,7 @@ struct CredentialRotationAuthoringTests {
 		// comment ("A signature-KEY rotation is incoherent under this
 		// adapter").
 		#expect {
-			_ = try t.aliceView.committing(
+			_ = try t.aliceView.commit(
 				provider, proposals: [], signingKey: t.alice.signingKey,
 				randomness: .generate(provider), lifetimeCheck: .unchecked,
 				newIdentity: target.identity)

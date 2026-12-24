@@ -8,7 +8,7 @@ import MLSTreeMath
 import SecretBytes
 
 extension MLS.RFC9420.Group {
-	/// How `committing` frames the commit it produces. Private by default
+	/// How `commit` frames the commit it produces. Private by default
 	/// (RFC 9420 §6's steer toward `PrivateMessage`); the external interop
 	/// harness opts into `.publicMessage` because the mlswg runner drives
 	/// public handshakes.
@@ -107,7 +107,7 @@ extension MLS.RFC9420.Group {
 	/// epoch advance is `SentCommit.pending`, applied once the Delivery Service
 	/// affirms the commit. The eager `commit(...)` shim does both steps for
 	/// callers that adopt immediately.
-	public func committing(
+	public mutating func commit(
 		_ provider: any MLS.CipherSuiteProvider,
 		proposals proposalList: [MLS.RFC9420.ProposalOrRef],
 		proposalStore: MLS.RFC9420.ProposalStore = MLS.RFC9420.ProposalStore(),
@@ -121,9 +121,9 @@ extension MLS.RFC9420.Group {
 		paddingLength: Int = 0,
 		psk: (MLS.RFC9420.PreSharedKeyIdentifier) throws -> SecretBytes? = { _ in nil },
 		newIdentity: MLS.RFC9420.NewSigningIdentity? = nil
-	) throws -> MLS.RFC9420.Transition<MLS.RFC9420.SentCommit> {
-		// The bare entry commits as the sole membership; `committing(as:)` names it.
-		try committing(
+	) throws -> MLS.RFC9420.SentCommit {
+		// The bare entry commits as the sole membership; `commit(as:)` names it.
+		try commit(
 			committerIndex: try soleMembershipIndex(), provider,
 			proposals: proposalList, proposalStore: proposalStore,
 			sign: sign, randomness: randomness, lifetimeCheck: lifetimeCheck,
@@ -139,7 +139,7 @@ extension MLS.RFC9420.Group {
 	/// §5.3.1: same signature key, new credential) — the self-verify guard
 	/// below is what rejects a signature-KEY rotation attempted through this
 	/// single-key sugar.
-	public func committing(
+	public mutating func commit(
 		_ provider: any MLS.CipherSuiteProvider,
 		proposals proposalList: [MLS.RFC9420.ProposalOrRef],
 		proposalStore: MLS.RFC9420.ProposalStore = MLS.RFC9420.ProposalStore(),
@@ -153,8 +153,8 @@ extension MLS.RFC9420.Group {
 		paddingLength: Int = 0,
 		psk: (MLS.RFC9420.PreSharedKeyIdentifier) throws -> SecretBytes? = { _ in nil },
 		newIdentity: MLS.RFC9420.NewSigningIdentity? = nil
-	) throws -> MLS.RFC9420.Transition<MLS.RFC9420.SentCommit> {
-		try committing(
+	) throws -> MLS.RFC9420.SentCommit {
+		try commit(
 			provider, proposals: proposalList, proposalStore: proposalStore,
 			sign: MLS.RFC9420.signingClosure(provider, signingKey),
 			randomness: randomness, lifetimeCheck: lifetimeCheck,
@@ -168,7 +168,7 @@ extension MLS.RFC9420.Group {
 	/// that authors this commit; the engine installs new-epoch keys for every
 	/// other local membership by decapping the same path, so the returned
 	/// delta covers all of them.
-	func committing(
+	mutating func commit(
 		committerIndex: Int,
 		_ provider: any MLS.CipherSuiteProvider,
 		proposals proposalList: [MLS.RFC9420.ProposalOrRef],
@@ -183,7 +183,7 @@ extension MLS.RFC9420.Group {
 		paddingLength: Int = 0,
 		psk: (MLS.RFC9420.PreSharedKeyIdentifier) throws -> SecretBytes? = { _ in nil },
 		newIdentity: MLS.RFC9420.NewSigningIdentity? = nil
-	) throws -> MLS.RFC9420.Transition<MLS.RFC9420.SentCommit> {
+	) throws -> MLS.RFC9420.SentCommit {
 		let committerLeaf = memberships[committerIndex].leafIndex
 		var resolved: [MLS.RFC9420.StoredProposal] = []
 		for entry in proposalList {
@@ -363,10 +363,9 @@ extension MLS.RFC9420.Group {
 					paddingLength: paddingLength))
 		}
 
-		return MLS.RFC9420.Transition(
-			group: sealed,
-			output: MLS.RFC9420.SentCommit(
-				message: message, welcome: welcome, pending: pending))
+		self = sealed
+		return MLS.RFC9420.SentCommit(
+			message: message, welcome: welcome, pending: pending)
 	}
 
 	/// §12.4.1's Welcome tail: GroupInfo (signed, then sealed under the

@@ -31,7 +31,7 @@ struct NonDefaultProposalCapabilitiesTests {
 		let alice = try SelfInteropTests.member("alice", capabilityProposals: [type])
 		let bob = try SelfInteropTests.member("bob")
 		var groupA = try SelfInteropTests.createGroup(alice)
-		let add = try groupA.commit(
+		let add = try groupA.commitAndApply(
 			Self.provider, proposals: [.proposal(.add(bob.keyPackage))],
 			signingKey: alice.signingKey, randomness: .generate(Self.provider))
 		groupA = add.group
@@ -128,7 +128,7 @@ struct NonDefaultProposalCapabilitiesTests {
 		let alice = try SelfInteropTests.member("alice", capabilityProposals: [type])
 		let bob = try SelfInteropTests.member("bob", capabilityProposals: [type])
 		var groupA = try SelfInteropTests.createGroup(alice)
-		let add = try groupA.commit(
+		let add = try groupA.commitAndApply(
 			Self.provider, proposals: [.proposal(.add(bob.keyPackage))],
 			signingKey: alice.signingKey, randomness: .generate(Self.provider))
 		groupA = add.group
@@ -137,7 +137,7 @@ struct NonDefaultProposalCapabilitiesTests {
 			credentials: bob.joinCredentials, psk: { _ in nil })
 
 		let body = Data([0x01, 0x02, 0x03])
-		let sent = try groupA.commit(
+		let sent = try groupA.commitAndApply(
 			Self.provider, proposals: [.proposal(.custom(type: type, body: body))],
 			signingKey: alice.signingKey, randomness: .generate(Self.provider),
 			framing: .publicMessage)
@@ -214,7 +214,7 @@ struct NonDefaultProposalCapabilitiesTests {
 		let alice = try SelfInteropTests.member("alice", capabilityProposals: [type])
 		let bob = try SelfInteropTests.member("bob")  // current leaf: no `type`
 		var groupA = try SelfInteropTests.createGroup(alice)
-		let add = try groupA.commit(
+		let add = try groupA.commitAndApply(
 			Self.provider, proposals: [.proposal(.add(bob.keyPackage))],
 			signingKey: alice.signingKey, randomness: .generate(Self.provider))
 		groupA = add.group
@@ -233,7 +233,7 @@ struct NonDefaultProposalCapabilitiesTests {
 			throws: MLS.RFC9420.GroupError.proposalTypeNotSupported(
 				type: type, leaf: groupB.myLeafIndex)
 		) {
-			_ = try groupA.committing(
+			_ = try groupA.commit(
 				Self.provider,
 				proposals: [
 					.reference(ref), .proposal(.custom(type: type, body: body)),
@@ -256,7 +256,7 @@ struct NonDefaultProposalCapabilitiesTests {
 		let alice = try SelfInteropTests.member("alice", capabilityProposals: [type])
 		let bob = try SelfInteropTests.member("bob", capabilityProposals: [type])
 		var groupA = try SelfInteropTests.createGroup(alice)
-		let add = try groupA.commit(
+		let add = try groupA.commitAndApply(
 			Self.provider, proposals: [.proposal(.add(bob.keyPackage))],
 			signingKey: alice.signingKey, randomness: .generate(Self.provider))
 		groupA = add.group
@@ -271,7 +271,7 @@ struct NonDefaultProposalCapabilitiesTests {
 		let ref = try store.insert(verified, Self.provider)
 
 		let body = Data([0xE0])
-		let sent = try groupA.commit(
+		let sent = try groupA.commitAndApply(
 			Self.provider,
 			proposals: [.reference(ref), .proposal(.custom(type: type, body: body))],
 			proposalStore: store,
@@ -298,7 +298,7 @@ struct NonDefaultProposalCapabilitiesTests {
 		let alice = try SelfInteropTests.member("alice", capabilityProposals: [type])
 		let bob = try SelfInteropTests.member("bob", capabilityProposals: [type])
 		var groupA = try SelfInteropTests.createGroup(alice)
-		let addBob = try groupA.commit(
+		let addBob = try groupA.commitAndApply(
 			Self.provider, proposals: [.proposal(.add(bob.keyPackage))],
 			signingKey: alice.signingKey, randomness: .generate(Self.provider),
 			framing: .publicMessage)
@@ -311,7 +311,7 @@ struct NonDefaultProposalCapabilitiesTests {
 		// being added by this very commit.
 		let carol = try SelfInteropTests.member("carol")
 		let body = Data([0xC0])
-		let addCarol = try groupA.commit(
+		let addCarol = try groupA.commitAndApply(
 			Self.provider,
 			proposals: [
 				.proposal(.add(carol.keyPackage)),
@@ -337,7 +337,7 @@ struct NonDefaultProposalCapabilitiesTests {
 		let pair = try Self.asymmetricPair(supporting: type)
 		var groupA = pair.groupA
 		let body = Data([0xD0])
-		let sent = try groupA.commit(
+		let sent = try groupA.commitAndApply(
 			Self.provider,
 			proposals: [
 				.proposal(.remove(pair.groupB.myLeafIndex)),

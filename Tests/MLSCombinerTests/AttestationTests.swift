@@ -346,17 +346,15 @@ import Testing
 		tEpoch: UInt64, pqEpoch: UInt64
 	) throws -> MLS.RFC9420.Message {
 		let attestation = MLS.Combiner.ApqInfoUpdate(tEpoch: tEpoch, pqEpoch: pqEpoch)
-		let transition = try group.committing(
+		let sent = try group.commit(
 			Support.provider,
 			proposals: [
 				.proposal(try attestation.proposal(componentID: Self.componentID))
 			],
 			signingKey: signingKey, randomness: .generate(Support.provider),
 			lifetimeCheck: .unchecked)
-		let adopted = transition.group
-		let sent = transition.takeOutput()
 		let message = sent.message
-		group = try sent.takePending().apply(onto: adopted).group
+		group = try sent.takePending().apply(onto: group).group
 		return message
 	}
 
@@ -371,7 +369,7 @@ import Testing
 		resolver: @escaping (MLS.RFC9420.PreSharedKeyIdentifier) throws -> SecretBytes?
 	) throws -> MLS.RFC9420.Message {
 		let attestation = MLS.Combiner.ApqInfoUpdate(tEpoch: tEpoch, pqEpoch: pqEpoch)
-		let transition = try group.committing(
+		let sent = try group.commit(
 			Support.provider,
 			proposals: [
 				.proposal(psk.proposal(nonce: nonce)),
@@ -380,10 +378,8 @@ import Testing
 			signingKey: signingKey, randomness: .generate(Support.provider),
 			lifetimeCheck: .unchecked,
 			psk: resolver)
-		let adopted = transition.group
-		let sent = transition.takeOutput()
 		let message = sent.message
-		group = try sent.takePending().apply(onto: adopted).group
+		group = try sent.takePending().apply(onto: group).group
 		return message
 	}
 

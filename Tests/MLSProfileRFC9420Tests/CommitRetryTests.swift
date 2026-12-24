@@ -47,12 +47,11 @@ struct CommitRetryTests {
 		store: MLS.RFC9420.ProposalStore = .init(),
 		psk: Resolver = { _ in nil }, lifetimeCheck: MLS.RFC9420.LifetimeCheck = .unchecked
 	) throws -> Sent {
-		let transition = try committer.committing(
+		var adopted = committer
+		let sent = try adopted.commit(
 			provider, proposals: proposals, proposalStore: store,
 			signingKey: member.signingKey, randomness: .generate(provider),
 			lifetimeCheck: lifetimeCheck, framing: .privateMessage, psk: psk)
-		let adopted = transition.group
-		let sent = transition.takeOutput()
 		guard case .privateMessage(let message) = sent.message else {
 			throw Shape.unexpected
 		}

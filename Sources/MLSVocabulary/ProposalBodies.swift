@@ -126,7 +126,7 @@ extension MLS.PreSharedKeyIdentifier {
 	/// PSK by its *encoded* `PreSharedKeyID` inside the `PSKLabel` (RFC 9420 §8.4),
 	/// so a mismatch diverges the epoch secrets, not just the parse. To interoperate
 	/// with a `uint32` peer, scope the **whole** operation that encodes or decodes
-	/// an application id — the entire `committing` / `validating` / `joining` call,
+	/// an application id — the entire `commit` / `validating` / `joining` call,
 	/// so the wire encode, the peer's decode, and the `PSKLabel` all agree — under
 	/// `MLS.Extensions.ComponentID.$componentIDWireWidth.withValue(.uint32) { … }`.
 	/// The local `applicationStorageID` key is deliberately *not* affected (it pins

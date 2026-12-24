@@ -17,7 +17,7 @@ struct EvictionCommitterTests {
 		signingKey: MLS.SignatureSecretKey
 	) throws -> MLS.RFC9420.PublicMessage {
 		var committer = committer
-		let out = try committer.commit(
+		let out = try committer.commitAndApply(
 			provider, proposals: [.proposal(.remove(removed))], signingKey: signingKey,
 			randomness: .generate(provider), framing: .publicMessage)
 		guard case .publicMessage(let message) = out.commit else { throw Failure.framing }

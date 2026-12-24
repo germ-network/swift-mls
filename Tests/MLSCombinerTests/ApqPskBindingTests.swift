@@ -225,7 +225,7 @@ import Testing
 
 	/// A raw (non-combiner) RFC 9420 group pair at epoch 1, with nothing exported
 	/// yet — a founder half and a peer half of the SAME group, via `create` +
-	/// `committing` + `Group.joining`, no `APQInfo` or attestation involved.
+	/// `commit` + `Group.joining`, no `APQInfo` or attestation involved.
 	/// Deliberately NOT `CombinerGroup.establish`/`join`, which each export the
 	/// apq_psk internally while founding the classical half — using either here
 	/// would leave the epoch-1 component already consumed before a test gets a
@@ -234,22 +234,20 @@ import Testing
 		founder: CombinerTestSupport.Member, peer: CombinerTestSupport.Member
 	) throws -> (founder: MLS.RFC9420.Group, peer: MLS.RFC9420.Group) {
 		let creation = try Support.halfCreation(founder: founder, peer: peer)
-		let epoch0 = try MLS.RFC9420.Group.create(
+		var epoch0 = try MLS.RFC9420.Group.create(
 			Support.provider, groupID: creation.groupID, leafNode: creation.leafNode,
 			leafSecretKey: creation.leafSecretKey, epochSecret: creation.epochSecret,
 			lifetimeCheck: .unchecked)
-		let transition = try epoch0.committing(
+		let sent = try epoch0.commit(
 			Support.provider,
 			proposals: [.proposal(.add(creation.peerKeyPackage))],
 			signingKey: creation.signingKey, randomness: creation.randomness,
 			lifetimeCheck: .unchecked,
 			psk: { _ in nil })
-		let adopted = transition.group
-		let sent = transition.takeOutput()
 		guard let welcome = sent.welcome else {
 			throw MLS.Combiner.Error.missingWelcome
 		}
-		let founderGroup = try sent.takePending().apply(onto: adopted).group
+		let founderGroup = try sent.takePending().apply(onto: epoch0).group
 
 		let pending = try MLS.RFC9420.Group.joining(
 			Support.provider, welcome: welcome, credentials: peer.joinCredentials,
@@ -259,24 +257,22 @@ import Testing
 	}
 
 	/// Commit an `ApqInfoUpdate` attestation only — no PreSharedKey proposal — the
-	/// two-step handshake: adopt the `committing` transition's group, apply the
+	/// two-step handshake: adopt the `commit` transition's group, apply the
 	/// pending advance onto it.
 	private func commitAttesting(
 		_ group: inout MLS.RFC9420.Group, signingKey: MLS.SignatureSecretKey,
 		tEpoch: UInt64, pqEpoch: UInt64
 	) throws -> MLS.RFC9420.Message {
 		let attestation = MLS.Combiner.ApqInfoUpdate(tEpoch: tEpoch, pqEpoch: pqEpoch)
-		let transition = try group.committing(
+		let sent = try group.commit(
 			Support.provider,
 			proposals: [
 				.proposal(try attestation.proposal(componentID: Self.componentID))
 			],
 			signingKey: signingKey, randomness: .generate(Support.provider),
 			lifetimeCheck: .unchecked)
-		let adopted = transition.group
-		let sent = transition.takeOutput()
 		let message = sent.message
-		group = try sent.takePending().apply(onto: adopted).group
+		group = try sent.takePending().apply(onto: group).group
 		return message
 	}
 
@@ -291,7 +287,7 @@ import Testing
 		resolver: @escaping (MLS.RFC9420.PreSharedKeyIdentifier) throws -> SecretBytes?
 	) throws -> MLS.RFC9420.Message {
 		let attestation = MLS.Combiner.ApqInfoUpdate(tEpoch: tEpoch, pqEpoch: pqEpoch)
-		let transition = try group.committing(
+		let sent = try group.commit(
 			Support.provider,
 			proposals: [
 				.proposal(psk.proposal(nonce: nonce)),
@@ -300,10 +296,8 @@ import Testing
 			signingKey: signingKey, randomness: .generate(Support.provider),
 			lifetimeCheck: .unchecked,
 			psk: resolver)
-		let adopted = transition.group
-		let sent = transition.takeOutput()
 		let message = sent.message
-		group = try sent.takePending().apply(onto: adopted).group
+		group = try sent.takePending().apply(onto: group).group
 		return message
 	}
 

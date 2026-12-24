@@ -51,12 +51,11 @@ import Testing
 		let carol = try Fixture.member(identity: "carol")
 		let adding = try Fixture.commit(
 			a, alice, proposals: [Fixture.add(carol)], carrier: carol.carrier)
-		let bobAt2 = try Fixture.receive(b, bob, adding).applied
+		var bobAt2 = try Fixture.receive(b, bob, adding).applied
 		let carolAt2 = try Fixture.join(carol, adding, at: 2)
 		let keys = try bob.provider.hpkeGenerateKeyPair()
-		let transition = try bobAt2.proposingUpdate(
+		let proposed = try bobAt2.proposeUpdate(
 			bob.provider, encryptionKey: keys, sign: bob.sign, framing: .clear)
-		let proposed = transition.output
 		let seen = try adding.after.verifying(
 			alice.provider, proposal: try proposed.message.asPublic,
 			carrier: proposed.carrier)
@@ -66,7 +65,7 @@ import Testing
 		return Updated(
 			alice: alice, bob: bob, carol: carol, aliceAt2: adding.after,
 			bobAt2: bobAt2,
-			carolAt2: carolAt2, proposed: proposed, bobProposing: transition.group,
+			carolAt2: carolAt2, proposed: proposed, bobProposing: bobAt2,
 			commit: commit)
 	}
 
@@ -74,11 +73,11 @@ import Testing
 		"a received proposal verifies and its ref equals the sender's")
 	func proposalVerifiesAndRefMatches() throws {
 		for framing in [Slim.Envelope.clear, .encrypted] {
-			let (alice, bob, a, b) = try Fixture.pair()
+			var (alice, bob, a, b) = try Fixture.pair()
 			let proposal = Slim.Proposal.remove(MLS.LeafIndex(value: 1))
-			let sent = try a.proposing(
+			let sent = try a.propose(
 				alice.provider, proposal, sign: alice.sign, framing: framing
-			).output
+			)
 			var receiver = b
 			let seen = try receive(&receiver, bob, sent)
 			#expect(seen.ref == sent.verified.ref)
@@ -135,13 +134,13 @@ import Testing
 	@Test(
 		"proposing an Update, ReInit or ExternalInit directly throws")
 	func proposingRejectsUnsendableProposals() throws {
-		let (alice, bob, a, _) = try Fixture.pair()
+		var (alice, bob, a, _) = try Fixture.pair()
 		#expect(throws: MLS.GroupError.migratedUpdateHasNoPendingSecret) {
-			try a.proposing(
+			try a.propose(
 				alice.provider, .update(bob.keyPackage.leafNode), sign: alice.sign)
 		}
 		#expect(throws: MLS.GroupError.unsupportedReInit) {
-			try a.proposing(
+			try a.propose(
 				alice.provider,
 				.reInit(
 					MLS.ReInitProposal(
@@ -150,7 +149,7 @@ import Testing
 						extensions: [])), sign: alice.sign)
 		}
 		#expect(throws: MLS.GroupError.externalInitInRegularCommit) {
-			try a.proposing(
+			try a.propose(
 				alice.provider,
 				.externalInit(MLS.ExternalInitProposal(kemOutput: Data())),
 				sign: alice.sign)
@@ -252,12 +251,12 @@ import Testing
 		"an unresolved private proposal spends its key and verifies from the held message after the objects arrive"
 	)
 	func unresolvedPrivateProposalIsRetryable() throws {
-		let (alice, bob, a, b) = try Fixture.pair()
+		var (alice, bob, a, b) = try Fixture.pair()
 		let carol = try Fixture.member(identity: "carol")
-		let sent = try a.proposing(
+		let sent = try a.propose(
 			alice.provider, .add(carol.keyPackage), carrier: carol.carrier,
 			sign: alice.sign, framing: .encrypted
-		).output
+		)
 		var live = b
 		let verification = try live.verify(
 			bob.provider, decryptingProposal: try sent.message.asPrivate)
@@ -422,11 +421,11 @@ import Testing
 		"committing or validating with a verified proposal from an earlier epoch or another group throws referencedProposalWrongEpoch or wrongGroup"
 	)
 	func staleProposalReferenceRejected() throws {
-		let (alice, bob, a, b) = try Fixture.pair()
-		let proposal = try a.proposing(
+		var (alice, bob, a, b) = try Fixture.pair()
+		let proposal = try a.propose(
 			alice.provider, .remove(MLS.LeafIndex(value: 1)), sign: alice.sign,
 			framing: .clear
-		).output
+		)
 		let stale = proposal.verified
 		let at2 = try Fixture.commit(a, alice)
 		let bobAt2 = try Fixture.receive(b, bob, at2).applied
@@ -449,12 +448,12 @@ import Testing
 				verifiedProposals: [stale])
 		}
 
-		let other = try Fixture.pair(groupID: Data("other".utf8))
-		let foreign = try other.a.proposing(
+		var other = try Fixture.pair(groupID: Data("other".utf8))
+		let foreign = try other.a.propose(
 			other.alice.provider, .remove(MLS.LeafIndex(value: 1)),
 			sign: other.alice.sign,
 			framing: .clear
-		).output.verified
+		).verified
 		#expect(throws: MLS.GroupError.wrongGroup) {
 			try Fixture.commit(
 				a, alice, proposals: [.reference(foreign.ref)],
@@ -470,7 +469,7 @@ import Testing
 		let carol = try Fixture.member(identity: "carol")
 		let adding = try Fixture.commit(
 			a, alice, proposals: [Fixture.add(carol)], carrier: carol.carrier)
-		let bobAt2 = try Fixture.receive(b, bob, adding).applied
+		var bobAt2 = try Fixture.receive(b, bob, adding).applied
 		let rotated = try Fixture.Signer(bob.signer.suite, identity: "bob-2")
 		let provider = bob.provider
 		let sign: MLS.SigningClosure = { request in
@@ -481,10 +480,9 @@ import Testing
 		}
 		let identity = MLS.NewSigningIdentity(
 			credential: rotated.credential, signatureKey: rotated.publicKey)
-		let transition = try bobAt2.proposingUpdate(
+		let sent = try bobAt2.proposeUpdate(
 			provider, encryptionKey: try provider.hpkeGenerateKeyPair(), sign: sign,
 			framing: .clear, newIdentity: identity)
-		let sent = transition.output
 		let seen = try adding.after.verifying(
 			alice.provider, proposal: try sent.message.asPublic,
 			carrier: sent.carrier)
@@ -492,7 +490,7 @@ import Testing
 			adding.after, alice, proposals: [.reference(seen.ref)],
 			verifiedProposals: [seen])
 		let bobAt3 = try Fixture.receive(
-			transition.group, bob, commit.message, carrier: commit.carrier,
+			bobAt2, bob, commit.message, carrier: commit.carrier,
 			verifiedProposals: [sent.verified]
 		).applied
 		#expect(bobAt3.roster[1].presentation.credential == rotated.credential)
@@ -503,7 +501,7 @@ import Testing
 
 		#expect(throws: MLS.GroupError.duplicateSignatureKey(leaf: MLS.LeafIndex(value: 0)))
 		{
-			try bobAt2.proposingUpdate(
+			try bobAt2.proposeUpdate(
 				provider, encryptionKey: try provider.hpkeGenerateKeyPair(),
 				sign: sign,
 				newIdentity: MLS.NewSigningIdentity(
@@ -514,22 +512,22 @@ import Testing
 
 	@Test("two Update proposals in one epoch keep both secrets, so either can land")
 	func firstOfTwoUpdatesLands() throws {
-		let (alice, bob, a, b) = try Fixture.pair()
+		var (alice, bob, a, b) = try Fixture.pair()
 		let provider = bob.provider
-		let first = try b.proposingUpdate(
+		let first = try b.proposeUpdate(
 			provider, encryptionKey: try provider.hpkeGenerateKeyPair(), sign: bob.sign,
 			framing: .clear)
-		let second = try first.group.proposingUpdate(
+		_ = try b.proposeUpdate(
 			provider, encryptionKey: try provider.hpkeGenerateKeyPair(), sign: bob.sign,
 			framing: .clear)
 		let seen = try a.verifying(
-			alice.provider, proposal: try first.output.message.asPublic,
-			carrier: first.output.carrier)
+			alice.provider, proposal: try first.message.asPublic,
+			carrier: first.carrier)
 		let commit = try Fixture.commit(
 			a, alice, proposals: [.reference(seen.ref)], verifiedProposals: [seen])
 		let bobAt2 = try Fixture.receive(
-			second.group, bob, commit.message, carrier: commit.carrier,
-			verifiedProposals: [first.output.verified]
+			b, bob, commit.message, carrier: commit.carrier,
+			verifiedProposals: [first.verified]
 		).applied
 		let reply = try Fixture.commit(bobAt2, bob)
 		#expect(
@@ -542,11 +540,11 @@ import Testing
 	)
 	func proposalRulesAndInvalidPrivateProposal() throws {
 		let suite = MLS.CipherSuite(id: 0x0001)
-		let (alice, bob, a, b) = try Fixture.pair()
+		var (alice, bob, a, b) = try Fixture.pair()
 		let plain = try Fixture.member(
 			suite, identity: "dave", capabilities: Fixture.capabilities(suite))
 		#expect(throws: Slim.WireRuleError.slimMLSExtensionRequired) {
-			try a.proposing(
+			try a.propose(
 				alice.provider, .add(plain.keyPackage), carrier: plain.carrier,
 				sign: alice.sign)
 		}
@@ -607,9 +605,9 @@ import Testing
 		let classifier = Slim.CustomProposalClassifier { type, body in
 			type == Self.customType ? .update(try Slim.LeafNode(mlsEncoded: body)) : nil
 		}
-		let group = try alice.create(classifier: classifier)
+		var group = try alice.create(classifier: classifier)
 		#expect(throws: MLS.GroupError.migratedUpdateHasNoPendingSecret) {
-			try group.proposing(
+			try group.propose(
 				alice.provider,
 				.custom(
 					type: Self.customType,

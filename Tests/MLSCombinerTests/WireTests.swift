@@ -146,10 +146,10 @@ import Testing
 	private func commitMessage(
 		_ group: MLS.RFC9420.Group, signingKey: MLS.SignatureSecretKey
 	) throws -> MLS.RFC9420.PrivateMessage {
-		let transition = try group.committing(
+		var group = group
+		let sent = try group.commit(
 			Support.provider, proposals: [], signingKey: signingKey,
 			randomness: .generate(Support.provider), lifetimeCheck: .unchecked)
-		let sent = transition.takeOutput()
 		guard case .privateMessage(let privateMessage) = sent.message else {
 			throw MLS.Combiner.Error.commitShapeMismatch
 		}

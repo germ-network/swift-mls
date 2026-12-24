@@ -30,7 +30,7 @@ struct ProposalValidationTests {
 		let alice = try SelfInteropTests.member("pv-alice")
 		let bob = try SelfInteropTests.member("pv-bob")
 		var groupA = try SelfInteropTests.createGroup(alice)
-		let add = try groupA.commit(
+		let add = try groupA.commitAndApply(
 			provider, proposals: [.proposal(.add(bob.keyPackage))],
 			signingKey: alice.signingKey, randomness: .generate(provider))
 		groupA = add.group
@@ -56,7 +56,7 @@ struct ProposalValidationTests {
 		let bob = try SelfInteropTests.member("pv-bob3")
 		let carol = try SelfInteropTests.member("pv-carol3")
 		var groupA = try SelfInteropTests.createGroup(alice)
-		let add = try groupA.commit(
+		let add = try groupA.commitAndApply(
 			provider,
 			proposals: [
 				.proposal(.add(bob.keyPackage)), .proposal(.add(carol.keyPackage)),
@@ -78,7 +78,7 @@ struct ProposalValidationTests {
 	/// `group`'s own current epoch — genuinely authenticated, so a
 	/// receiver's `processing` reaches every §12.1/§12.2 rule exactly as it
 	/// would for a real peer, without going through the validating
-	/// `committing()` (which would refuse the very proposal each test
+	/// `commit()` (which would refuse the very proposal each test
 	/// crafts, since it runs the same checks). Mirrors
 	/// `ConstructedRejectionTests.craftedCommit`. `path` stays `nil` in
 	/// every test below: every rule under test throws inside
@@ -612,7 +612,7 @@ struct ProposalValidationTests {
 
 		// Alice advances a full epoch (an empty commit carries a path).
 		var advanced = p.groupA
-		_ = try advanced.commit(
+		_ = try advanced.commitAndApply(
 			Self.provider, proposals: [], signingKey: p.alice.signingKey,
 			randomness: .generate(Self.provider))
 
@@ -620,7 +620,7 @@ struct ProposalValidationTests {
 			throws: MLS.RFC9420.GroupError.referencedProposalWrongEpoch(
 				expected: advanced.context.epoch, actual: p.groupB.context.epoch)
 		) {
-			_ = try advanced.committing(
+			_ = try advanced.commit(
 				Self.provider, proposals: [.reference(ref)], proposalStore: store,
 				signingKey: p.alice.signingKey,
 				randomness: .generate(Self.provider), lifetimeCheck: .unchecked)

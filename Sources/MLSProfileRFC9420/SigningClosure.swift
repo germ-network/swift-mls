@@ -7,7 +7,7 @@ extension MLS.RFC9420 {
 	/// trivial closure that ignores `role` and signs with that one key. A
 	/// signature-KEY rotation is incoherent under this adapter — the leaf
 	/// would declare `NewSigningIdentity.signatureKey` but every role signs
-	/// with the same OLD key — so `committing`/`proposeUpdate`'s self-verify
+	/// with the same OLD key — so `commit`/`proposeUpdate`'s self-verify
 	/// guard is what catches a rotation mistakenly attempted through
 	/// `signingKey:` (a credential-only rotation, same key, still works: see
 	/// `NewSigningIdentity`).

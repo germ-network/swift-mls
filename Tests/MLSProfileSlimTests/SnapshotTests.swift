@@ -117,18 +117,17 @@ import Testing
 	}
 
 	private func updating() throws -> Updating {
-		let (alice, bob, a, b) = try Fixture.pair()
+		var (alice, bob, a, b) = try Fixture.pair()
 		let keys = try bob.provider.hpkeGenerateKeyPair()
-		let transition = try b.proposingUpdate(
+		let proposed = try b.proposeUpdate(
 			bob.provider, encryptionKey: keys, sign: bob.sign, framing: .clear)
-		let proposed = transition.output
 		let seen = try a.verifying(
 			alice.provider, proposal: try proposed.message.asPublic,
 			carrier: proposed.carrier)
 		let commit = try Fixture.commit(
 			a, alice, proposals: [.reference(seen.ref)], verifiedProposals: [seen])
 		return Updating(
-			alice: alice, bob: bob, bobProposing: transition.group, proposed: proposed,
+			alice: alice, bob: bob, bobProposing: b, proposed: proposed,
 			commit: commit)
 	}
 
@@ -320,15 +319,15 @@ import Testing
 	/// A member with two outstanding Updates by reference round-trips with
 	/// both pending key pairs.
 	@Test func roundTripWithPendingUpdate() throws {
-		let (_, bob, _, b) = try Fixture.pair()
-		let first = try b.proposingUpdate(
+		var (_, bob, _, b) = try Fixture.pair()
+		_ = try b.proposeUpdate(
 			bob.provider, encryptionKey: try bob.provider.hpkeGenerateKeyPair(),
 			sign: bob.sign, framing: .clear)
-		let second = try first.group.proposingUpdate(
+		_ = try b.proposeUpdate(
 			bob.provider, encryptionKey: try bob.provider.hpkeGenerateKeyPair(),
 			sign: bob.sign, framing: .clear)
-		#expect(second.group.membership.pendingUpdate?.updates.count == 2)
-		let restored = try roundTrip(second.group)
+		#expect(b.membership.pendingUpdate?.updates.count == 2)
+		let restored = try roundTrip(b)
 		#expect(restored.membership.pendingUpdate?.updates.count == 2)
 	}
 

@@ -61,13 +61,11 @@ struct UpdateProposalAuthenticatedDataTests {
 		}
 		#expect(receivedRef == ref)
 
-		let transition = try t.aliceView.committing(
+		let sent = try t.aliceView.commit(
 			provider, proposals: [.reference(ref)], proposalStore: store,
 			signingKey: t.alice.signingKey, randomness: .generate(provider),
 			lifetimeCheck: .unchecked,
 			framing: .publicMessage)
-		t.aliceView = transition.group
-		let sent = transition.takeOutput()
 		guard case .publicMessage(let commitMessage) = sent.message else {
 			throw TestSetupError.expectedPublicCommit
 		}
@@ -130,13 +128,13 @@ struct UpdateProposalAuthenticatedDataTests {
 		#expect(sealed.content.authenticatedData == Self.ad)
 	}
 
-	@Test("proposingUpdate(as:sign:) forwards authenticatedData")
+	@Test("proposeUpdate(as:sign:) forwards authenticatedData")
 	func proposingUpdateClosureFormForwardsAuthenticatedData() throws {
 		let provider = Self.provider
 		var t = try PerMembershipReceiveTests.trio()
 		let bobLeaf = t.bobView.myLeafIndex
 
-		let message = try t.bobView.proposingUpdate(
+		let message = try t.bobView.proposeUpdate(
 			as: bobLeaf, provider,
 			sign: MLS.RFC9420.signingClosure(provider, t.bob.signingKey),
 			framing: .publicMessage, authenticatedData: Self.ad
@@ -147,13 +145,13 @@ struct UpdateProposalAuthenticatedDataTests {
 		#expect(sealed.content.authenticatedData == Self.ad)
 	}
 
-	@Test("proposingUpdate(as:signingKey:) forwards authenticatedData")
+	@Test("proposeUpdate(as:signingKey:) forwards authenticatedData")
 	func proposingUpdateSigningKeySugarForwardsAuthenticatedData() throws {
 		let provider = Self.provider
 		var t = try PerMembershipReceiveTests.trio()
 		let bobLeaf = t.bobView.myLeafIndex
 
-		let message = try t.bobView.proposingUpdate(
+		let message = try t.bobView.proposeUpdate(
 			as: bobLeaf, provider, signingKey: t.bob.signingKey,
 			framing: .publicMessage, authenticatedData: Self.ad
 		).message

@@ -8,7 +8,7 @@ import SecretBytes
 
 // Test-only eager convenience over the D17 two-step handshake API.
 //
-// The library's public surface is the two-step contract: `committing` /
+// The library's public surface is the two-step contract: `commit` /
 // `validating` / `joining` return a pending the caller adopts (and persists)
 // before transmitting, and `apply(onto:)` composes it onto the live state. Most
 // tests only need "advance this group by a commit" to reach a scenario, so these
@@ -27,9 +27,9 @@ extension MLS.RFC9420.Group {
 		let welcome: MLS.RFC9420.Welcome?
 	}
 
-	/// Sole-membership eager commit: `committing` then adopt + apply.
+	/// Sole-membership eager commit: `commit` then adopt + apply.
 	@discardableResult
-	mutating func commit(
+	mutating func commitAndApply(
 		_ provider: any MLS.CipherSuiteProvider,
 		proposals proposalList: [MLS.RFC9420.ProposalOrRef],
 		proposalStore: MLS.RFC9420.ProposalStore = MLS.RFC9420.ProposalStore(),
@@ -42,7 +42,7 @@ extension MLS.RFC9420.Group {
 		paddingLength: Int = 0,
 		psk: (MLS.RFC9420.PreSharedKeyIdentifier) throws -> SecretBytes? = { _ in nil }
 	) throws -> CommitOutput {
-		try commit(
+		try commitAndApply(
 			committerIndex: try soleMembershipIndex(), provider,
 			proposals: proposalList, proposalStore: proposalStore,
 			signingKey: signingKey, randomness: randomness, includePath: includePath,
@@ -50,9 +50,9 @@ extension MLS.RFC9420.Group {
 			reuseGuard: reuseGuard, paddingLength: paddingLength, psk: psk)
 	}
 
-	/// Membership-scoped eager commit: `committing(as:)` then adopt + apply.
+	/// Membership-scoped eager commit: `commit(as:)` then adopt + apply.
 	@discardableResult
-	mutating func commit(
+	mutating func commitAndApply(
 		as leaf: MLS.LeafIndex,
 		_ provider: any MLS.CipherSuiteProvider,
 		proposals proposalList: [MLS.RFC9420.ProposalOrRef],
@@ -66,7 +66,7 @@ extension MLS.RFC9420.Group {
 		paddingLength: Int = 0,
 		psk: (MLS.RFC9420.PreSharedKeyIdentifier) throws -> SecretBytes? = { _ in nil }
 	) throws -> CommitOutput {
-		try commit(
+		try commitAndApply(
 			committerIndex: try membershipIndex(of: leaf), provider,
 			proposals: proposalList, proposalStore: proposalStore,
 			signingKey: signingKey, randomness: randomness, includePath: includePath,
@@ -74,11 +74,11 @@ extension MLS.RFC9420.Group {
 			reuseGuard: reuseGuard, paddingLength: paddingLength, psk: psk)
 	}
 
-	/// The committer-scoped core: `committing(committerIndex:)` then adopt the
+	/// The committer-scoped core: `commit(committerIndex:)` then adopt the
 	/// consumption and apply the epoch advance, so a commit authored by any local
 	/// membership installs every membership's new-epoch keys before returning.
 	@discardableResult
-	mutating func commit(
+	mutating func commitAndApply(
 		committerIndex: Int,
 		_ provider: any MLS.CipherSuiteProvider,
 		proposals proposalList: [MLS.RFC9420.ProposalOrRef],
@@ -92,7 +92,7 @@ extension MLS.RFC9420.Group {
 		paddingLength: Int = 0,
 		psk: (MLS.RFC9420.PreSharedKeyIdentifier) throws -> SecretBytes? = { _ in nil }
 	) throws -> CommitOutput {
-		let transition = try committing(
+		let sent = try commit(
 			committerIndex: committerIndex, provider, proposals: proposalList,
 			proposalStore: proposalStore,
 			sign: MLS.RFC9420.signingClosure(provider, signingKey),
@@ -100,8 +100,6 @@ extension MLS.RFC9420.Group {
 			includeRatchetTreeExtension: includeRatchetTreeExtension,
 			framing: framing, reuseGuard: reuseGuard, paddingLength: paddingLength,
 			psk: psk)
-		self = transition.group
-		let sent = transition.takeOutput()
 		let message = sent.message
 		let welcome = sent.welcome
 		self = try sent.takePending().apply(onto: self).group

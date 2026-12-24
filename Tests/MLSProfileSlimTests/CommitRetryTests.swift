@@ -50,11 +50,10 @@ struct CommitRetryTests {
 		extra: [Slim.ProposalOrRef] = [], carrier: Slim.LargeObjectCarrier = .init(),
 		psk: Resolver = { _ in nil }
 	) throws -> Scenario {
-		let (alice, bob, a, b) = try Fixture.pair()
+		var (alice, bob, a, b) = try Fixture.pair()
 		let keys = try bob.provider.hpkeGenerateKeyPair()
-		let transition = try b.proposingUpdate(
+		let proposed = try b.proposeUpdate(
 			bob.provider, encryptionKey: keys, sign: bob.sign, framing: .encrypted)
-		let proposed = transition.output
 		var aliceReceiving = a
 		guard
 			case .verified(let seen) = try aliceReceiving.verify(
@@ -65,7 +64,7 @@ struct CommitRetryTests {
 			aliceReceiving, alice, proposals: [.reference(seen.ref)] + extra,
 			verifiedProposals: [seen], carrier: carrier, framing: .encrypted, psk: psk)
 		return Scenario(
-			alice: alice, bob: bob, bobGroup: transition.group, proposed: proposed,
+			alice: alice, bob: bob, bobGroup: b, proposed: proposed,
 			commit: commit)
 	}
 

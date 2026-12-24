@@ -16,7 +16,7 @@ extension MLS.RFC9420.Group {
 		authenticatedData: Data = Data()
 	) throws -> MLS.RFC9420.SentProposal {
 		// Proposes for the sole local membership; `ambiguousMembership` at N ≠ 1,
-		// where `proposingUpdate(as:)` names it (slice 3b: the pending self-Update
+		// where `proposeUpdate(as:)` names it (slice 3b: the pending self-Update
 		// and the seal are both per-membership now, so this is N > 1-correct).
 		try proposeUpdate(
 			membershipIndex: try soleMembershipIndex(), provider,
@@ -26,7 +26,7 @@ extension MLS.RFC9420.Group {
 
 	/// `signingKey:` sugar over the closure form above (ADR 0002), `authenticatedData`
 	/// included. `newIdentity:` is legitimate here too for a credential-only
-	/// rotation (M1) — see `committing`'s matching overload.
+	/// rotation (M1) — see `commit`'s matching overload.
 	public mutating func proposeUpdate(
 		_ provider: any MLS.CipherSuiteProvider,
 		signingKey: MLS.SignatureSecretKey,
@@ -64,7 +64,7 @@ extension MLS.RFC9420.Group {
 		updateLeaf.source = .update
 		updateLeaf.signature = Data()
 		if newIdentity != nil {
-			// SC-2: policy validated BEFORE signing, mirroring `committing`'s S1
+			// SC-2: policy validated BEFORE signing, mirroring `commit`'s S1
 			// reorder -- a policy-invalid rotation must never burn a `.leafNode`
 			// signature (a ticket a stateful signer, ADR 0002, may not be able to
 			// un-consume). `updateLeaf.capabilities` is untouched by `newIdentity`
@@ -96,7 +96,7 @@ extension MLS.RFC9420.Group {
 			content: try updateLeaf.toBeSigned(
 				placement: .inGroup(
 					groupID: context.groupID, leafIndex: leaf)))
-		// S2: self-verify, the same guard `committing`'s path leaf gets --
+		// S2: self-verify, the same guard `commit`'s path leaf gets --
 		// without it, a closure that mis-routes `.leafNode` to the wrong key
 		// passes a receiver's proposal verification (which checks the ENCLOSING proposal
 		// against the pre-commit sender leaf, a different key when rotating)
@@ -110,6 +110,7 @@ extension MLS.RFC9420.Group {
 			sender: .member(leaf), authenticatedData: authenticatedData,
 			content: .proposal(.update(updateLeaf)))
 
+		var updated = self
 		let message: MLS.RFC9420.Message
 		let authenticated: MLS.RFC9420.AuthenticatedContent
 		switch framing {
@@ -125,7 +126,7 @@ extension MLS.RFC9420.Group {
 				wireFormat: .publicMessage, content: framed, auth: sealed.auth)
 		case .privateMessage:
 			// `ref` must cover the signature that was sent, so reuse it.
-			let (sealed, signature) = try protectContent(
+			let (sealed, signature) = try updated.protectContent(
 				membershipIndex: membershipIndex, provider,
 				content: .proposal(.update(updateLeaf)),
 				authenticatedData: authenticatedData, sign: sign,
@@ -159,15 +160,16 @@ extension MLS.RFC9420.Group {
 		else { throw MLS.CryptoError.signatureVerificationFailed }
 
 		let ref = try MLS.RFC9420.proposalRef(provider, authenticated)
-		if memberships[membershipIndex].pendingUpdate?.epoch == context.epoch {
-			memberships[membershipIndex].pendingUpdate?.updates.append(
+		if updated.memberships[membershipIndex].pendingUpdate?.epoch == context.epoch {
+			updated.memberships[membershipIndex].pendingUpdate?.updates.append(
 				(publicKey: newPublicKey, secret: newSecretKey))
 		} else {
-			memberships[membershipIndex].pendingUpdate = (
+			updated.memberships[membershipIndex].pendingUpdate = (
 				epoch: context.epoch, node: 2 * leaf.value,
 				updates: [(publicKey: newPublicKey, secret: newSecretKey)]
 			)
 		}
+		self = updated
 		return MLS.RFC9420.SentProposal(
 			message: message, ref: ref,
 			verified: MLS.RFC9420.VerifiedProposal(verified: authenticated))

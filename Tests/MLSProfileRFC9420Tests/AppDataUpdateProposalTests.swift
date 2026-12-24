@@ -16,9 +16,9 @@ struct AppDataUpdateProposalTests {
 	static let provider = ConstructedRejectionTests.provider
 
 	static func sendEffects(
-		of transition: consuming MLS.RFC9420.Transition<MLS.RFC9420.SentCommit>
+		of sent: borrowing MLS.RFC9420.SentCommit
 	) -> [MLS.RFC9420.CommitEffect] {
-		transition.takeOutput().pending.effects.events
+		sent.pending.effects.events
 	}
 
 	static func anUpdate(_ id: MLS.Extensions.ComponentID = 0xFF01)
@@ -84,14 +84,14 @@ struct AppDataUpdateProposalTests {
 		let provider = Self.provider
 		let alice = try SelfInteropTests.member(
 			"alice", capabilityProposals: [.init(.appDataUpdate)])
-		let groupA = try SelfInteropTests.createGroup(alice)
+		var groupA = try SelfInteropTests.createGroup(alice)
 		let update = Self.anUpdate()
-		let transition = try groupA.committing(
+		let sent = try groupA.commit(
 			provider, proposals: [.proposal(.appDataUpdate(update))],
 			signingKey: alice.signingKey, randomness: .generate(provider),
 			lifetimeCheck: .unchecked,
 			includePath: false)
-		#expect(Self.sendEffects(of: transition).contains(.appDataUpdate(update)))
+		#expect(Self.sendEffects(of: sent).contains(.appDataUpdate(update)))
 	}
 
 	/// The receiver validates and surfaces the same effect.
@@ -102,7 +102,7 @@ struct AppDataUpdateProposalTests {
 		let update = Self.anUpdate()
 
 		var alice = t.aliceView
-		let out = try alice.commit(
+		let out = try alice.commitAndApply(
 			provider, proposals: [.proposal(.appDataUpdate(update))],
 			signingKey: t.alice.signingKey, randomness: .generate(provider),
 			framing: .publicMessage)
@@ -116,17 +116,17 @@ struct AppDataUpdateProposalTests {
 	}
 
 	/// §4.7: a proposal list that both updates and removes one component_id is
-	/// invalid — and `committing` runs the list check, so a committer can't build
+	/// invalid — and `commit` runs the list check, so a committer can't build
 	/// it.
 	@Test("a §4.7-violating AppDataUpdate list is rejected at commit construction")
 	func conflictingListRejected() throws {
 		let provider = Self.provider
 		let alice = try SelfInteropTests.member(
 			"alice", capabilityProposals: [.init(.appDataUpdate)])
-		let groupA = try SelfInteropTests.createGroup(alice)
+		var groupA = try SelfInteropTests.createGroup(alice)
 		#expect(throws: MLS.Extensions.AppDataUpdate.ValidityError.updateAndRemove(0xFF01))
 		{
-			_ = try groupA.committing(
+			_ = try groupA.commit(
 				provider,
 				proposals: [
 					.proposal(

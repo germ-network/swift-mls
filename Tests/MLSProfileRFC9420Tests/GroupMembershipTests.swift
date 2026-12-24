@@ -22,24 +22,24 @@ struct GroupMembershipTests {
 		#expect(pair.groupA.memberships.count == 1)
 	}
 
-	@Test("committing(as:) delegates to the sole membership at N = 1")
+	@Test("commit(as:) delegates to the sole membership at N = 1")
 	func committingAsSoleMembership() throws {
 		let provider = Self.provider
 		let pair = try ConstructedRejectionTests.pair()
 		var group = pair.groupA
-		let output = try group.commit(
+		let output = try group.commitAndApply(
 			as: group.myLeafIndex, provider, proposals: [],
 			signingKey: pair.alice.signingKey, randomness: .generate(provider))
 		// Advanced the epoch exactly as the plain `commit` would.
 		#expect(output.group.context.epoch == pair.groupA.context.epoch + 1)
 	}
 
-	@Test("committing(as:) rejects a leaf that is not a local membership")
+	@Test("commit(as:) rejects a leaf that is not a local membership")
 	func committingAsForeignLeaf() throws {
 		let provider = Self.provider
-		let pair = try ConstructedRejectionTests.pair()
+		var pair = try ConstructedRejectionTests.pair()
 		#expect(throws: MLS.RFC9420.GroupError.ambiguousMembership(count: 1)) {
-			_ = try pair.groupA.committing(
+			_ = try pair.groupA.commit(
 				as: MLS.LeafIndex(value: 999), provider, proposals: [],
 				signingKey: pair.alice.signingKey, randomness: .generate(provider),
 				lifetimeCheck: .unchecked)
@@ -66,7 +66,7 @@ struct GroupMembershipTests {
 				signingKey: pair.alice.signingKey)
 		}
 		#expect(throws: MLS.RFC9420.GroupError.ambiguousMembership(count: 2)) {
-			_ = try group.commit(
+			_ = try group.commitAndApply(
 				provider, proposals: [], signingKey: pair.alice.signingKey,
 				randomness: .generate(provider))
 		}

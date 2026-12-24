@@ -590,7 +590,7 @@ extension MLS.RFC9420.Group {
 	/// sharing an encryption key, before either caller below ever reaches
 	/// this — and an Update proposal only ever replaces its own sender's
 	/// leaf besides, so a match here is already scoped to the right
-	/// membership. Shared by `validatedDelta` (receive) and `committing`
+	/// membership. Shared by `validatedDelta` (receive) and `commit`
 	/// (send, for a SIBLING local membership's Update the committer folds).
 	static func migratedUpdateSecrets(
 		_ resolved: [MLS.RFC9420.StoredProposal]
