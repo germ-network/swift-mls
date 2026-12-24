@@ -260,11 +260,11 @@ extension MLS.RFC9420.Group {
 			})
 	}
 
-	/// It has none of the deferred-apply / pending shape a handshake receive
-	/// carries — the ratchet consumption is applied in place — so its only
-	/// obligation is the one every mutating operation carries: persist the
-	/// mutated group before acting on the plaintext (spec/snapshot.md §6),
-	/// exactly as `protect` does on the send side.
+	/// Decrypts and verifies an application message, spending its key in place.
+	/// Throws `wrongContentType` for a proposal or commit; any throw leaves the
+	/// group unchanged.
+	///
+	/// Save the group before acting on the plaintext (spec/snapshot.md §6).
 	@discardableResult
 	public mutating func unprotect(
 		_ provider: any MLS.CipherSuiteProvider,

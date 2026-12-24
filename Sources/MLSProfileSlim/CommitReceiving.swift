@@ -142,10 +142,13 @@ extension MLS.Slim.Group {
 		return privateProposalOutcome(provider, message.frame, carrier: carrier)
 	}
 
-	/// Decrypts and verifies an application message. Throws
-	/// `wrongContentType` for a proposal or commit; route those to
+	/// Decrypts and verifies an application message, spending its key in place.
+	/// Any throw leaves the group unchanged. Throws `wrongContentType` for a
+	/// proposal or commit; route those to
 	/// ``verify(_:decryptingProposal:carrier:)`` and
 	/// ``validate(_:decryptingCommit:carrier:verifiedProposals:psk:lifetimeCheck:)``.
+	///
+	/// Save the group before acting on the plaintext (spec/snapshot.md §6).
 	@discardableResult
 	public mutating func unprotect(
 		_ provider: any MLS.CipherSuiteProvider,
