@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Build the interop server, start it, and run the mlswg Go runner over the
-# in-scope configs across every supported cipher suite. Requires a built
+# in-scope configs across the five classical cipher suites (1, 2, 3, 5, 7); the
+# provisional PQ suite 0x0021 is not run. Requires a built
 # runner (see interop/test-runner in mlswg/mls-implementations) passed as $1.
 set -euo pipefail
 RUNNER="${1:?path to the built mlswg test-runner}"

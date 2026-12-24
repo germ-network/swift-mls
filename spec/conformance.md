@@ -44,18 +44,25 @@ and **6** (`MLS_256_DHKEMX448_CHACHA20POLY1305_SHA512_Ed448`) cannot be
 implemented on this stack at all — not deferred, not unimplemented,
 unavailable.
 
-`SwiftCryptoProvider.supportedCipherSuites` is suites 1, 2, 3, 5, 7. Upstream
-vector files carry all seven in equal proportion, so the filter drops exactly
-**2/7 of every suite-keyed file**, uniformly. Nothing else is filtered: no
-sampling, no truncation, no fetch-time trimming of suite-keyed files.
+`SwiftCryptoProvider.supportedCipherSuites` is suites 1, 2, 3, 5, 7, plus the
+provisional PQ suite 0x0021 where ML-KEM and ML-DSA are available. The RFC 9420
+vector files carry the seven RFC 9420 suites in equal proportion and nothing for
+0x0021, so the filter drops exactly **2/7 of every suite-keyed file**,
+uniformly. 0x0021 is covered by provider-level tests, `hpke-pq.json` and a
+group-level self-interop test; no group-level vector exists for it. Nothing
+else is filtered: no sampling, no truncation, no fetch-time trimming of
+suite-keyed files.
 
 | upstream | consumed | dropped |
 |---|---|---|
 | suites 1, 2, 3, 5, 7 | yes | — |
+| suite 0x0021 | no | not in any RFC 9420 vector file |
 | suite 4, suite 6 | no | X448 — no swift-crypto support |
 
-`hpke-base-mode.json` is the one file trimmed at fetch time (to the KEM/KDF
-pairings MLS actually uses, and to 3 encryptions/exports per case). That is
+`hpke-base-mode.json` and `hpke-pq.json` are the files trimmed at fetch time:
+the former to the KEM/KDF pairings MLS actually uses, the latter to its two
+ML-KEM records (65,1,1) and (66,2,2), and both to 3 encryptions/exports per
+case. That is
 recorded in `Tests/MLSVectorSupport/Vectors/README.md`, which is authoritative
 for provenance; this document is authoritative for *what is asserted*.
 
@@ -73,7 +80,8 @@ consumed and still prove much less than its name suggests.
 | `deserialization.json` | 14 / 14 | semantic | Each varint header decodes to its stated length **and** re-encodes to exactly those bytes. Accept path only — see §4. |
 | `tree-math.json` | 10 / 10 | semantic | `nodeCount`, `root`, and every node's `left`/`right`/`parent`/`sibling`; `directPath` cross-checked against the vector's own `parent` chain. |
 | `crypto-basics.json` | 5 / 7 | semantic | All seven `RefHash`/`ExpandWithLabel`/`DeriveSecret`/`DeriveTreeSecret`/sign/verify/HPKE operations. |
-| `hpke-base-mode.json` | 24 (trimmed) | semantic | RFC 9180 base-mode seal/open/export against the CFRG's own vectors. |
+| `hpke-base-mode.json` | 24 (trimmed) | semantic | RFC 9180 base-mode seal/open/export against the CFRG's own vectors. The key and base_nonce of its (32,1,1) and (16,1,1) records are also checked against the toolkit's base-mode key schedule. |
+| `hpke-pq.json` | 2 (trimmed) | semantic | hpke-pq ML-KEM recipient side: the (66,2,2) key schedule over the vector's shared secret and its first message, and, for the 0x0021 provider, (65,1,1) `DeriveKeyPair` and `Decap`. |
 | `key-schedule.json` | 5 / 7 | semantic | Every epoch secret, the exporter, and each epoch's derived keys. |
 | `psk_secret.json` | 55 / 77 | semantic | §8.4 PSK-secret accumulation across 0–10 external PSKs. |
 | `secret-tree.json` | 15 / 21 | semantic | Secret-tree derivation and per-generation ratchet keys/nonces. |
@@ -227,17 +235,17 @@ mls-rs). It runs under the **real mlswg Go test-runner** — the same driver
 the reference implementations use — over the runner's own scenario configs.
 `Scripts/run-interop.sh` reproduces the matrix.
 
-**swift ↔ swift, every supported cipher suite (1, 2, 3, 5, 7):**
+**swift ↔ swift, the five classical cipher suites (1, 2, 3, 5, 7); the provisional PQ suite 0x0021 is not run:**
 
 | config | scripts | result |
 |---|---|---|
-| `application` | in-order, out-of-order within epoch, out-of-order across epochs | **pass, all 5 suites** |
-| `welcome_join` | force-path and external-tree join variants | **pass, all 5 suites** |
-| `commit` | add, empty, remove, external_psk, group_context_extensions | **pass, all 5 suites** |
+| `application` | in-order, out-of-order within epoch, out-of-order across epochs | **pass, all 5 classical suites** |
+| `welcome_join` | force-path and external-tree join variants | **pass, all 5 classical suites** |
+| `commit` | add, empty, remove, external_psk, group_context_extensions | **pass, all 5 classical suites** |
 | `commit` | update, resumption_psk, all_together_{alice,bob}_proposes | ABORTED — deferred features (the updater key-handoff, and reinit/branch resumption PSKs) |
 
 This proves the harness end to end and the runner-driven scenario semantics
-on every implemented feature and every suite the stack supports — group
+on every implemented feature and every classical suite — group
 creation, key packages, welcome/join in both tree-delivery modes, the four
 implemented proposal types, path and pathless commits, and the full
 application-message ratchet with cross-epoch out-of-order delivery. It is a

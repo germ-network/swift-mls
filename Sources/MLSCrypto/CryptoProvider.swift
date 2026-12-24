@@ -20,11 +20,13 @@ extension MLS {
 	/// provider.
 	///
 	/// This is the seam. `SwiftCryptoProvider` is one conformer, backing the
-	/// five suites buildable on swift-crypto alone (no suite needs an
-	/// elliptic curve swift-crypto lacks). A suite it cannot back — 4, 6, a
-	/// private-range PQ suite, anything else — is exactly what a second
-	/// conformer is for; nothing above this protocol needs to change to add
-	/// one.
+	/// five classical suites buildable on swift-crypto alone (no suite needs
+	/// an elliptic curve swift-crypto lacks); it also hands out an internal
+	/// conformer for the provisional PQ suite 0x0021, whose HPKE is assembled
+	/// from `hpkeBaseModeKeySchedule` over ML-KEM-768. A suite it cannot
+	/// back — 4, 6, another PQ suite, anything else — is exactly what
+	/// another conformer is for; nothing above this protocol needs to change
+	/// to add one.
 	public protocol CipherSuiteProvider: Sendable {
 		var cipherSuite: CipherSuite { get }
 
@@ -82,12 +84,11 @@ extension MLS {
 		/// EncryptWithLabel/DecryptWithLabel need and all they need. A
 		/// provider owns its own KEM entirely: how `hpkeSeal` gets from a
 		/// public key to `(enc, ciphertext)` is its business, not this
-		/// protocol's. `SwiftCryptoProvider` answers these three by
-		/// delegating straight to swift-crypto's own `HPKE.Sender` /
-		/// `HPKE.Recipient` — swift-crypto's HPKE already covers all four
-		/// KEMs our five suites need natively, so there is nothing to
-		/// reimplement there. A suite whose KEM swift-crypto doesn't know
-		/// about — a private-range ML-KEM suite, say — needs a different
+		/// protocol's. For the five classical suites `SwiftCryptoProvider`
+		/// answers these three by delegating straight to swift-crypto's own
+		/// `HPKE.Sender` / `HPKE.Recipient`, which already cover all four KEMs
+		/// they need natively. A suite whose KEM swift-crypto's HPKE doesn't
+		/// know about — ML-KEM, as in suite 0x0021 — needs a different
 		/// conformer, and that conformer answers these the same three
 		/// questions using whatever KEM it has; nothing above this
 		/// protocol has to know the difference.
@@ -110,8 +111,10 @@ extension MLS {
 			HpkeSecretKey, HpkePublicKey
 		)
 
-		/// Expected byte length of an HPKE secret (KEM private) key for this
-		/// suite (`Nsk`, RFC 9180 §7.1; spec/snapshot.md §3.1). A requirement
+		/// Expected byte length of an HPKE secret (KEM private) key as this
+		/// suite stores it (RFC 9180 §7.1 `Nsk` for the classical suites; 96
+		/// for 0x0021, which appends a hash to the 64-byte ML-KEM seed;
+		/// spec/snapshot.md §3.1). A requirement
 		/// (with a `nil` default below, the `randomBytes` pattern) rather than
 		/// an extension-only member: snapshot restore reads it through
 		/// `any CipherSuiteProvider`, and extension defaults are statically
