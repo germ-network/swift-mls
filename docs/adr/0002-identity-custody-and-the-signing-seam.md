@@ -203,9 +203,7 @@ gains from keeping the key out of the group.
   new overload.
 - `SignatureRole` is `@nonexhaustive` (SE-0487), so the library can add a role
   later without an exhaustive external `switch` breaking — which raises this
-  project's minimum Swift to 6.2.3 (from 6.1) in CI; `Package.swift`'s
-  `swift-tools-version` is unaffected, `@nonexhaustive` being a compiler
-  feature rather than a tools-version-gated one.
+  project's minimum Swift to 6.2.3 (from 6.1) in CI.
 - A signature is no longer a `SecretBytes`-only affair: a one-time signer's ticket
   (a leaf key + index + auth path) is a distinct shape, so a signer/ticket type is
   introduced rather than widening `SignatureSecretKey`.
