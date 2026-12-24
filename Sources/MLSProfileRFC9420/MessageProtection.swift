@@ -260,49 +260,38 @@ extension MLS.RFC9420.Group {
 			})
 	}
 
-	/// Receive a `PrivateMessage` as a transition (D17 §1.1). Decrypting a
-	/// private message advances a ratchet — a consumption §9.2 requires be
-	/// deleted — so this is a `Transition`: the `group` is the post-consumption
-	/// live state to adopt (and persist), the `output` is the decrypted
-	/// `Unprotected`. A failed decrypt returns nothing and consumes nothing.
-	public func unprotecting(
-		_ provider: any MLS.CipherSuiteProvider,
-		_ message: MLS.RFC9420.PrivateMessage
-	) throws -> MLS.RFC9420.Transition<Unprotected> {
-		guard message.contentType == .application else {
-			throw MLS.RFC9420.GroupError.wrongContentType(message.contentType)
-		}
-		var group = self
-		let opened = try group.openPrivate(provider, message)
-		guard case .application(let applicationData) = opened.authenticated.content.content
-		else {
-			throw MLS.RFC9420.GroupError.wrongContentType(message.contentType)
-		}
-		return MLS.RFC9420.Transition(
-			group: group,
-			output: Unprotected(
-				sender: opened.senderLeaf, epoch: opened.epoch,
-				senderSignatureKey: opened.senderSignatureKey,
-				authenticatedData: message.authenticatedData,
-				applicationData: applicationData))
-	}
-
-	/// Mutating convenience over `unprotecting` for the application-message receive
-	/// hot path: it adopts the transition's post-consumption `group` into `self`
-	/// and returns the decrypted content in one step. It has none of the
-	/// deferred-apply / pending shape a handshake receive carries — the ratchet
-	/// consumption is applied in place — so its only obligation is the one every
-	/// mutating operation carries: persist the mutated group before acting on the
-	/// plaintext (spec/snapshot.md §6), exactly as `protect` does on the send side.
-	/// `unprotecting` is the two-step form for a caller that must interpose that
-	/// persist explicitly.
+	/// It has none of the deferred-apply / pending shape a handshake receive
+	/// carries — the ratchet consumption is applied in place — so its only
+	/// obligation is the one every mutating operation carries: persist the
+	/// mutated group before acting on the plaintext (spec/snapshot.md §6),
+	/// exactly as `protect` does on the send side.
 	@discardableResult
 	public mutating func unprotect(
 		_ provider: any MLS.CipherSuiteProvider,
 		message: MLS.RFC9420.PrivateMessage
 	) throws -> Unprotected {
-		let transition = try unprotecting(provider, message)
-		self = transition.group
-		return transition.output
+		guard message.contentType == .application else {
+			throw MLS.RFC9420.GroupError.wrongContentType(message.contentType)
+		}
+		let opened = try openPrivate(provider, message)
+		guard case .application(let applicationData) = opened.authenticated.content.content
+		else {
+			// Unreachable: the content was decoded for the content type checked above.
+			throw MLS.RFC9420.GroupError.wrongContentType(message.contentType)
+		}
+		return Unprotected(
+			sender: opened.senderLeaf, epoch: opened.epoch,
+			senderSignatureKey: opened.senderSignatureKey,
+			authenticatedData: message.authenticatedData,
+			applicationData: applicationData)
+	}
+
+	public func unprotecting(
+		_ provider: any MLS.CipherSuiteProvider,
+		_ message: MLS.RFC9420.PrivateMessage
+	) throws -> MLS.RFC9420.Transition<Unprotected> {
+		var group = self
+		let output = try group.unprotect(provider, message: message)
+		return MLS.RFC9420.Transition(group: group, output: output)
 	}
 }

@@ -177,6 +177,61 @@ struct PrivateReceiveTransitionTests {
 		}
 	}
 
+	@Test("an application message that fails to open leaves the group unchanged")
+	func refusedApplicationMessagesLeaveGroupUnchanged() throws {
+		let provider = Self.provider
+		let pair = try ProposalValidationTests.pair()
+		var alice = pair.groupA
+		var bob = pair.groupB
+		let aliceKey = pair.alice.signingKey
+		func message(_ text: String) throws -> MLS.RFC9420.PrivateMessage {
+			try alice.protect(
+				provider, applicationData: Data(text.utf8), signingKey: aliceKey)
+		}
+		let zero = try message("0")
+		let one = try message("1")
+		let two = try message("2")
+		var forger = alice
+		let badlySigned = try forger.protect(
+			provider, applicationData: Data("3".utf8),
+			signingKey: pair.bob.signingKey)
+		let three = try message("3")
+
+		_ = try bob.unprotect(provider, message: zero)
+		_ = try bob.unprotect(provider, message: two)
+		let before = try bob.makeSnapshot()
+
+		var corrupted = one
+		corrupted.ciphertext[corrupted.ciphertext.count - 1] ^= 0xFF
+		#expect {
+			_ = try bob.unprotect(provider, message: corrupted)
+		} throws: {
+			if case MLS.CryptoError.aeadOpenFailed = $0 { true } else { false }
+		}
+		#expect(try bob.makeSnapshot() == before)
+
+		#expect {
+			_ = try bob.unprotect(provider, message: badlySigned)
+		} throws: {
+			if case MLS.CryptoError.signatureVerificationFailed = $0 {
+				true
+			} else {
+				false
+			}
+		}
+		#expect(try bob.makeSnapshot() == before)
+
+		#expect(throws: MLS.RFC9420.GroupError.generationAlreadyConsumed(generation: 2)) {
+			_ = try bob.unprotect(provider, message: two)
+		}
+		#expect(try bob.makeSnapshot() == before)
+
+		#expect(try bob.unprotect(provider, message: one).applicationData == Data("1".utf8))
+		#expect(
+			try bob.unprotect(provider, message: three).applicationData
+				== Data("3".utf8))
+	}
+
 	@Test("unprotect refuses handshake messages without consuming them")
 	func unprotectRefusesHandshakes() throws {
 		let provider = Self.provider
