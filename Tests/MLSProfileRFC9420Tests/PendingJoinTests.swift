@@ -89,14 +89,14 @@ struct PendingJoinTests {
 		let provider = Self.provider
 		let alice = try SelfInteropTests.member("alice")
 		let bob = try SelfInteropTests.member("bob")
-		let groupA = try SelfInteropTests.createGroup(alice)
-		let commit = try groupA.committing(
+		var groupA = try SelfInteropTests.createGroup(alice)
+		let sent = try groupA.commit(
 			provider, proposals: [.proposal(.add(bob.keyPackage))],
 			signingKey: alice.signingKey, randomness: .generate(provider),
 			lifetimeCheck: .unchecked, includeRatchetTreeExtension: false,
 			framing: .publicMessage)
-		let welcome = try #require(commit.output.welcome as MLS.RFC9420.Welcome?)
-		let tree = try commit.output.pending.encodedRatchetTree()
+		let welcome = try #require(sent.welcome as MLS.RFC9420.Welcome?)
+		let tree = try sent.pending.encodedRatchetTree()
 
 		#expect(throws: MLS.RFC9420.GroupError.missingRatchetTree) {
 			_ = try MLS.RFC9420.Group.joining(

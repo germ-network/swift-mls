@@ -233,7 +233,7 @@ struct NonDefaultProposalCapabilitiesTests {
 			throws: MLS.RFC9420.GroupError.proposalTypeNotSupported(
 				type: type, leaf: groupB.myLeafIndex)
 		) {
-			_ = try groupA.committing(
+			_ = try groupA.commit(
 				Self.provider,
 				proposals: [
 					.reference(ref), .proposal(.custom(type: type, body: body)),

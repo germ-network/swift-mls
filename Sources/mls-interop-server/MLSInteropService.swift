@@ -438,7 +438,7 @@
 						false
 					}
 				}
-			let transition = try state.group.committing(
+			let sent = try state.group.commit(
 				p, proposals: proposals, proposalStore: store,
 				signingKey: state.credentials.signingKey,
 				randomness: .generate(p),
@@ -460,7 +460,6 @@
 			// epoch unchanged and `state.group` needs no adoption before the runner
 			// confirms. Store the un-applied pending (D17 §2.2): it is composed onto
 			// the live group at HandlePendingCommit, not pre-applied here.
-			let sent = transition.takeOutput()
 			let commitMessage = sent.message
 			let welcome = sent.welcome
 			let pending = sent.takePending()

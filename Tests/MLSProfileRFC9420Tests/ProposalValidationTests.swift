@@ -620,7 +620,7 @@ struct ProposalValidationTests {
 			throws: MLS.RFC9420.GroupError.referencedProposalWrongEpoch(
 				expected: advanced.context.epoch, actual: p.groupB.context.epoch)
 		) {
-			_ = try advanced.committing(
+			_ = try advanced.commit(
 				Self.provider, proposals: [.reference(ref)], proposalStore: store,
 				signingKey: p.alice.signingKey,
 				randomness: .generate(Self.provider), lifetimeCheck: .unchecked)

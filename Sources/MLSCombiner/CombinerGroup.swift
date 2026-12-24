@@ -273,21 +273,19 @@ extension MLS.Combiner.CombinerGroup {
 		pskStore: MLS.Combiner.PSKStore,
 		lifetimeCheck: MLS.RFC9420.LifetimeCheck
 	) throws -> (group: MLS.RFC9420.Group, welcome: MLS.RFC9420.Welcome?) {
-		let epoch0 = try MLS.RFC9420.Group.create(
+		var group = try MLS.RFC9420.Group.create(
 			provider, groupID: creation.groupID, leafNode: creation.leafNode,
 			leafSecretKey: creation.leafSecretKey, extensions: extensions,
 			epochSecret: creation.epochSecret, lifetimeCheck: lifetimeCheck)
-		let transition = try epoch0.committing(
+		let sent = try group.commit(
 			provider,
 			proposals: [.proposal(.add(creation.peerKeyPackage))] + extraProposals,
 			signingKey: creation.signingKey, randomness: creation.randomness,
 			lifetimeCheck: lifetimeCheck, includePath: false,
 			psk: pskStore.resolver())
-		let adopted = transition.group
-		let sent = transition.takeOutput()
 		let welcome = sent.welcome
-		let advanced = try sent.takePending().apply(onto: adopted)
-		return (advanced.group, welcome)
+		group = try sent.takePending().apply(onto: group).group
+		return (group, welcome)
 	}
 
 	/// Validate a combiner join from an `APQWelcome` without adopting it (PQ-first,

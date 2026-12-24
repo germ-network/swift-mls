@@ -136,7 +136,7 @@ struct PerMembershipSendTests {
 		var f = try Self.multi()
 		let bobLeaf = f.bobView.myLeafIndex
 
-		let proposed = try f.multi.proposingUpdate(
+		let proposed = try f.multi.proposeUpdate(
 			as: bobLeaf, provider, signingKey: f.bob.signingKey)
 		let message = proposed.message
 		#expect(proposed.verified.sender == .member(bobLeaf))
@@ -209,13 +209,13 @@ struct PerMembershipSendTests {
 	@Test("committing(as:) with the wrong membership's signing key is rejected, not forked")
 	func committingWithMismatchedSigningKeyRejected() throws {
 		let provider = Self.provider
-		let f = try Self.multi()
+		var f = try Self.multi()
 		let bobLeaf = f.bobView.myLeafIndex
 		// Commit AS Bob but sign with ALICE's key: the two `(as:)` / `signingKey:`
 		// parameters disagree. Must fail loudly (the composite would otherwise fork
 		// against a commit every remote member rejects), not advance.
 		#expect(throws: MLS.CryptoError.self) {
-			_ = try f.multi.committing(
+			_ = try f.multi.commit(
 				as: bobLeaf, provider, proposals: [],
 				signingKey: f.alice.signingKey,
 				randomness: .generate(provider), lifetimeCheck: .unchecked)
@@ -225,21 +225,19 @@ struct PerMembershipSendTests {
 	@Test("committing a Remove of a co-located membership evicts it (partial), not a throw")
 	func committingRemoveOfLocalMembershipEvicts() throws {
 		let provider = Self.provider
-		let f = try Self.multi()
+		var f = try Self.multi()
 		let aliceLeaf = f.aliceView.myLeafIndex
 		let bobLeaf = f.bobView.myLeafIndex
 		let baseEpoch = f.multi.context.epoch
 		// Alice commits a Remove of Bob — the OTHER local membership. Slice 4b: a
 		// committer cannot remove itself (§12.2), so this is always a PARTIAL
 		// eviction — Bob is dropped and reported, Alice (the committer) survives
-		// and advances. (Non-mutating `committing` so we can read the pending.)
-		let transition = try f.multi.committing(
+		// and advances.
+		let sent = try f.multi.commit(
 			as: aliceLeaf, provider, proposals: [.proposal(.remove(bobLeaf))],
 			signingKey: f.alice.signingKey, randomness: .generate(provider),
 			lifetimeCheck: .unchecked,
 			framing: .publicMessage)
-		let adopted = transition.group
-		let sent = transition.takeOutput()
 		let effects = sent.pending.effects.events
 		#expect(effects.contains(.removed(leaf: bobLeaf)))
 		#expect(effects.contains(.membershipRemoved(leaf: bobLeaf, committer: aliceLeaf)))
@@ -249,13 +247,33 @@ struct PerMembershipSendTests {
 					from: baseEpoch, to: baseEpoch + 1, committer: aliceLeaf)))
 
 		// Applying the pending drops Bob and keeps Alice (the survivor), advanced.
-		let advanced = try sent.takePending().apply(onto: adopted).group
+		let advanced = try sent.takePending().apply(onto: f.multi).group
 		#expect(advanced.memberships.map(\.leafIndex) == [aliceLeaf])
 		#expect(advanced.context.epoch == baseEpoch + 1)
 	}
 
-	@Test(
-		"commit(as:) spends only the named membership's handshake generation",
-		.disabled("skeleton"))
-	func commitAsSpendsOnlyNamedMembership() throws {}
+	@Test("commit(as:) spends only the named membership's handshake generation")
+	func commitAsSpendsOnlyNamedMembership() throws {
+		let provider = Self.provider
+		var f = try Self.multi()
+		let aliceLeaf = f.aliceView.myLeafIndex
+		let bobLeaf = f.bobView.myLeafIndex
+		for _ in 0..<2 {
+			let sent = try f.multi.commit(
+				as: bobLeaf, provider, proposals: [],
+				signingKey: f.bob.signingKey, randomness: .generate(provider),
+				lifetimeCheck: .unchecked)
+			guard case .privateMessage(let message) = sent.message else {
+				Issue.record("expected a privateMessage-framed commit")
+				return
+			}
+			_ = try f.aliceView.validate(
+				provider, decryptingCommit: message, proposals: .init(),
+				psk: { _ in nil })
+		}
+		let aIndex = try f.multi.membershipIndex(of: aliceLeaf)
+		let bIndex = try f.multi.membershipIndex(of: bobLeaf)
+		#expect(f.multi.memberships[aIndex].ownSend.nextGeneration(isHandshake: true) == 0)
+		#expect(f.multi.memberships[bIndex].ownSend.nextGeneration(isHandshake: true) == 2)
+	}
 }

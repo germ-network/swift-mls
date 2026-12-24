@@ -219,7 +219,7 @@ struct IdentityCustodianTests {
 	/// `signingKey`. `Group`/`Membership` stay values passed in and handed
 	/// back by every method; nothing here retains one across calls. Each op
 	/// wraps the caller's provider, calls straight into the public
-	/// `committing` / `proposeUpdate` / `protect` from inside the actor's own
+	/// `commit` / `proposeUpdate` / `protect` from inside the actor's own
 	/// isolation with no `await` in between the library call and reading the
 	/// ledger back out, then returns a plain `Sendable` bundle -- `Transition`
 	/// / `SentCommit` / `PendingCommit` are `~Copyable` and stay inside the
@@ -234,7 +234,7 @@ struct IdentityCustodianTests {
 		}
 
 		struct CommitArtifact: Sendable {
-			/// `Transition.group`: the OLD epoch with this commit's own
+			/// The group after `commit`: the OLD epoch with this commit's own
 			/// handshake generation already consumed -- persist this before
 			/// transmitting `message`.
 			let sealedGroup: MLS.RFC9420.Group
@@ -271,16 +271,16 @@ struct IdentityCustodianTests {
 		) throws -> CommitArtifact {
 			let custodial = CustodialProvider(inner: provider, ledger: ledger)
 			let before = ledger.snapshot.next
-			let transition = try group.committing(
+			var group = group
+			let sent = try group.commit(
 				custodial, proposals: proposals, signingKey: signingKey,
 				randomness: try .generate(custodial), lifetimeCheck: .unchecked,
 				includePath: includePath,
 				psk: psk)
-			let sealedGroup = transition.group
-			let sent = transition.takeOutput()
 			let message = sent.message
 			let welcome = sent.welcome
 			let pending = sent.takePending()
+			let sealedGroup = group
 			let advanced = try pending.apply(onto: sealedGroup)
 			let after = ledger.snapshot.next
 			return CommitArtifact(

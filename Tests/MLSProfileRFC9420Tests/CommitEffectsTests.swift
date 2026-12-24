@@ -15,11 +15,11 @@ import Testing
 struct CommitEffectsTests {
 	static let provider = ConstructedRejectionTests.provider
 
-	/// The effects a commit produced, read off `committing`'s pending (send side).
+	/// The effects a commit produced, read off `commit`'s pending (send side).
 	static func effects(
-		of transition: consuming MLS.RFC9420.Transition<MLS.RFC9420.SentCommit>
+		of sent: borrowing MLS.RFC9420.SentCommit
 	) -> [MLS.RFC9420.CommitEffect] {
-		transition.takeOutput().pending.effects.events
+		sent.pending.effects.events
 	}
 
 	@Test("an Add reports `added` with the new member's presentation")
@@ -27,8 +27,8 @@ struct CommitEffectsTests {
 		let provider = Self.provider
 		let alice = try SelfInteropTests.member("alice")
 		let bob = try SelfInteropTests.member("bob")
-		let groupA = try SelfInteropTests.createGroup(alice)
-		let transition = try groupA.committing(
+		var groupA = try SelfInteropTests.createGroup(alice)
+		let sent = try groupA.commit(
 			provider, proposals: [.proposal(.add(bob.keyPackage))],
 			signingKey: alice.signingKey, randomness: .generate(provider),
 			lifetimeCheck: .unchecked)
@@ -36,26 +36,26 @@ struct CommitEffectsTests {
 			credential: bob.keyPackage.leafNode.credential,
 			signatureKey: bob.keyPackage.leafNode.signatureKey)
 		#expect(
-			Self.effects(of: transition).contains(
+			Self.effects(of: sent).contains(
 				.added(leaf: MLS.LeafIndex(value: 1), presentation: expected)))
 	}
 
 	@Test("a Remove reports `removed` for the removed leaf")
 	func removedEffect() throws {
 		let provider = Self.provider
-		let t = try PerMembershipReceiveTests.trio()  // Alice(0), Bob(1), Carol(2)
+		var t = try PerMembershipReceiveTests.trio()  // Alice(0), Bob(1), Carol(2)
 		let carolLeaf = t.carolView.myLeafIndex
-		let transition = try t.aliceView.committing(
+		let sent = try t.aliceView.commit(
 			provider, proposals: [.proposal(.remove(carolLeaf))],
 			signingKey: t.alice.signingKey, randomness: .generate(provider),
 			lifetimeCheck: .unchecked)
-		#expect(Self.effects(of: transition).contains(.removed(leaf: carolLeaf)))
+		#expect(Self.effects(of: sent).contains(.removed(leaf: carolLeaf)))
 	}
 
 	@Test("an encryption-key-only Update reports `updated`, not `credentialReplaced`")
 	func updatedEffect() throws {
 		let provider = Self.provider
-		let t = try PerMembershipReceiveTests.trio()
+		var t = try PerMembershipReceiveTests.trio()
 		let bobLeaf = t.bobView.myLeafIndex
 
 		var bob = t.bobView
@@ -69,11 +69,11 @@ struct CommitEffectsTests {
 		let verified = try t.aliceView.verifying(provider, proposal: proposalMessage)
 		var store = MLS.RFC9420.ProposalStore()
 		let ref = try store.insert(verified, provider)
-		let transition = try t.aliceView.committing(
+		let sent = try t.aliceView.commit(
 			provider, proposals: [.reference(ref)], proposalStore: store,
 			signingKey: t.alice.signingKey, randomness: .generate(provider),
 			lifetimeCheck: .unchecked)
-		let events = Self.effects(of: transition)
+		let events = Self.effects(of: sent)
 		#expect(events.contains(.updated(leaf: bobLeaf)))
 		#expect(
 			!events.contains {
@@ -84,7 +84,7 @@ struct CommitEffectsTests {
 	@Test("a signature-key rotation reports `credentialReplaced` old→new")
 	func credentialReplacedEffect() throws {
 		let provider = Self.provider
-		let t = try PerMembershipReceiveTests.trio()
+		var t = try PerMembershipReceiveTests.trio()
 		let bobLeaf = t.bobView.myLeafIndex
 
 		let oldRecord = try #require(t.bobView.tree.leaf(at: bobLeaf))
@@ -117,7 +117,7 @@ struct CommitEffectsTests {
 		var store = MLS.RFC9420.ProposalStore()
 		let ref = try store.insert(verified, provider)
 
-		let transition = try t.aliceView.committing(
+		let sent = try t.aliceView.commit(
 			provider, proposals: [.reference(ref)], proposalStore: store,
 			signingKey: t.alice.signingKey, randomness: .generate(provider),
 			lifetimeCheck: .unchecked)
@@ -126,7 +126,7 @@ struct CommitEffectsTests {
 		let new = MLS.RFC9420.CredentialPresentation(
 			credential: oldLeaf.credential, signatureKey: newSignatureKey)
 		#expect(
-			Self.effects(of: transition).contains(
+			Self.effects(of: sent).contains(
 				.credentialReplaced(leaf: bobLeaf, old: old, new: new)))
 	}
 
@@ -250,19 +250,19 @@ struct CommitEffectsTests {
 	@Test("a Remove and an Add refilling the same leaf report `removed` before `added`")
 	func removeThenAddSameLeafOrder() throws {
 		let provider = Self.provider
-		let t = try PerMembershipReceiveTests.trio()  // Alice(0), Bob(1), Carol(2)
+		var t = try PerMembershipReceiveTests.trio()  // Alice(0), Bob(1), Carol(2)
 		let dave = try SelfInteropTests.member("dave")
 		let bobLeaf = t.bobView.myLeafIndex
 
 		// Carol commits Remove(Bob) + Add(Dave): §12.3 applies remove then add, so
 		// Dave fills Bob's freed leaf 1. The effect stream MUST free the leaf before
 		// refilling it, or an app replaying a leaf-indexed roster deletes Dave.
-		let transition = try t.carolView.committing(
+		let sent = try t.carolView.commit(
 			provider,
 			proposals: [.proposal(.remove(bobLeaf)), .proposal(.add(dave.keyPackage))],
 			signingKey: t.carol.signingKey, randomness: .generate(provider),
 			lifetimeCheck: .unchecked)
-		let events = Self.effects(of: transition)
+		let events = Self.effects(of: sent)
 		let removedIndex = try #require(events.firstIndex(of: .removed(leaf: bobLeaf)))
 		let addedIndex = try #require(
 			events.firstIndex {

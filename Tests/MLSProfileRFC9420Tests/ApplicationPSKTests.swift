@@ -204,14 +204,14 @@ struct ApplicationPSKTests {
 	func applicationPSKWrongNonceLength() throws {
 		let provider = Self.provider
 		let solo = try SelfInteropTests.member("solo")
-		let group = try SelfInteropTests.createGroup(solo)
+		var group = try SelfInteropTests.createGroup(solo)
 		let badID = MLS.RFC9420.PreSharedKeyIdentifier.application(
 			componentID: 0xFF01, pskID: Data([1, 2, 3]), nonce: Data([0x00]))
 		#expect(
 			throws: MLS.RFC9420.GroupError.wrongPskNonceLength(
 				expected: provider.hashSize, actual: 1)
 		) {
-			_ = try group.committing(
+			_ = try group.commit(
 				provider, proposals: [.proposal(.preSharedKey(badID))],
 				signingKey: solo.signingKey, randomness: .generate(provider),
 				lifetimeCheck: .unchecked)

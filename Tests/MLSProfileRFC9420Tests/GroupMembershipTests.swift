@@ -37,9 +37,9 @@ struct GroupMembershipTests {
 	@Test("committing(as:) rejects a leaf that is not a local membership")
 	func committingAsForeignLeaf() throws {
 		let provider = Self.provider
-		let pair = try ConstructedRejectionTests.pair()
+		var pair = try ConstructedRejectionTests.pair()
 		#expect(throws: MLS.RFC9420.GroupError.ambiguousMembership(count: 1)) {
-			_ = try pair.groupA.committing(
+			_ = try pair.groupA.commit(
 				as: MLS.LeafIndex(value: 999), provider, proposals: [],
 				signingKey: pair.alice.signingKey, randomness: .generate(provider),
 				lifetimeCheck: .unchecked)

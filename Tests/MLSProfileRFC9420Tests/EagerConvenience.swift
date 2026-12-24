@@ -92,7 +92,7 @@ extension MLS.RFC9420.Group {
 		paddingLength: Int = 0,
 		psk: (MLS.RFC9420.PreSharedKeyIdentifier) throws -> SecretBytes? = { _ in nil }
 	) throws -> CommitOutput {
-		let transition = try committing(
+		let sent = try commit(
 			committerIndex: committerIndex, provider, proposals: proposalList,
 			proposalStore: proposalStore,
 			sign: MLS.RFC9420.signingClosure(provider, signingKey),
@@ -100,8 +100,6 @@ extension MLS.RFC9420.Group {
 			includeRatchetTreeExtension: includeRatchetTreeExtension,
 			framing: framing, reuseGuard: reuseGuard, paddingLength: paddingLength,
 			psk: psk)
-		self = transition.group
-		let sent = transition.takeOutput()
 		let message = sent.message
 		let welcome = sent.welcome
 		self = try sent.takePending().apply(onto: self).group

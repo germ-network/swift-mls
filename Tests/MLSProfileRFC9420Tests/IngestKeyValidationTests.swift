@@ -144,10 +144,10 @@ struct IngestKeyValidationTests {
 
 	@Test("receiving an Add whose KeyPackage leaf encryption_key is invalid is rejected")
 	func receivingRejectsAddWithInvalidLeafKey() throws {
-		let pair = try ProposalValidationTests.pair()
+		var pair = try ProposalValidationTests.pair()
 		let carol = try CommitKeyUniquenessTests.member(
 			"carol", encryptionKey: Self.invalidKey)
-		let sent = try pair.groupA.committing(
+		let sent = try pair.groupA.commit(
 			SpyKeyProvider(Self.provider, validateKeys: false),
 			proposals: [.proposal(.add(carol.keyPackage))],
 			signingKey: pair.alice.signingKey,
@@ -155,7 +155,7 @@ struct IngestKeyValidationTests {
 			lifetimeCheck: .unchecked,
 			includePath: false,
 			framing: .publicMessage)
-		guard case .publicMessage(let commit) = sent.output.message else {
+		guard case .publicMessage(let commit) = sent.message else {
 			Issue.record("expected publicMessage")
 			return
 		}
@@ -168,12 +168,12 @@ struct IngestKeyValidationTests {
 
 	@Test("committing an Add whose init_key is invalid is refused before any signature")
 	func committingRefusesAddWithInvalidInitKeyBeforeSigning() throws {
-		let pair = try ProposalValidationTests.pair()
+		var pair = try ProposalValidationTests.pair()
 		let carol = try CommitKeyUniquenessTests.member("carol", initKey: Self.invalidKey)
 		let recorder = SignerSeamTests.RoleRecorder(
 			provider: Self.provider, key: pair.alice.signingKey)
 		Self.expectInvalidPublicKey {
-			_ = try pair.groupA.committing(
+			_ = try pair.groupA.commit(
 				Self.provider, proposals: [.proposal(.add(carol.keyPackage))],
 				sign: recorder.sign, randomness: .generate(Self.provider),
 				lifetimeCheck: .unchecked)
@@ -183,13 +183,13 @@ struct IngestKeyValidationTests {
 
 	@Test("committing an Add whose leaf encryption_key is invalid is refused")
 	func committingRefusesAddWithInvalidLeafKey() throws {
-		let pair = try ProposalValidationTests.pair()
+		var pair = try ProposalValidationTests.pair()
 		let carol = try CommitKeyUniquenessTests.member(
 			"carol", encryptionKey: Self.invalidKey)
 		let recorder = SignerSeamTests.RoleRecorder(
 			provider: Self.provider, key: pair.alice.signingKey)
 		Self.expectInvalidPublicKey {
-			_ = try pair.groupA.committing(
+			_ = try pair.groupA.commit(
 				Self.provider, proposals: [.proposal(.add(carol.keyPackage))],
 				sign: recorder.sign, randomness: .generate(Self.provider),
 				lifetimeCheck: .unchecked)
@@ -286,11 +286,11 @@ struct IngestKeyValidationTests {
 
 	@Test("committing an Update with an invalid leaf key is refused before any signature")
 	func committingRefusesUpdateWithInvalidKeyBeforeSigning() throws {
-		let (pair, store, ref) = try Self.pairWithInvalidKeyUpdate()
+		var (pair, store, ref) = try Self.pairWithInvalidKeyUpdate()
 		let recorder = SignerSeamTests.RoleRecorder(
 			provider: Self.provider, key: pair.alice.signingKey)
 		Self.expectInvalidPublicKey {
-			_ = try pair.groupA.committing(
+			_ = try pair.groupA.commit(
 				Self.provider, proposals: [.reference(ref)], proposalStore: store,
 				sign: recorder.sign, randomness: .generate(Self.provider),
 				lifetimeCheck: .unchecked)
@@ -323,17 +323,17 @@ struct IngestKeyValidationTests {
 
 	@Test("receiving a commit whose UpdatePath leaf key is invalid is rejected")
 	func receivingRejectsPathWithInvalidLeafKey() throws {
-		let pair = try ProposalValidationTests.pair()
+		var pair = try ProposalValidationTests.pair()
 		var randomness = try MLS.RFC9420.Group.CommitRandomness.generate(Self.provider)
 		randomness.leafEncryptionPublicKey = Self.invalidKey
-		let sent = try pair.groupA.committing(
+		let sent = try pair.groupA.commit(
 			SpyKeyProvider(Self.provider, validateKeys: false),
 			proposals: [],
 			signingKey: pair.alice.signingKey,
 			randomness: randomness,
 			lifetimeCheck: .unchecked,
 			framing: .publicMessage)
-		guard case .publicMessage(let commit) = sent.output.message else {
+		guard case .publicMessage(let commit) = sent.message else {
 			Issue.record("expected publicMessage")
 			return
 		}
@@ -406,11 +406,11 @@ struct IngestKeyValidationTests {
 
 	@Test("committing with an invalid CommitRandomness leaf key is refused")
 	func committingRefusesInvalidPathLeafKey() throws {
-		let pair = try ProposalValidationTests.pair()
+		var pair = try ProposalValidationTests.pair()
 		var randomness = try MLS.RFC9420.Group.CommitRandomness.generate(Self.provider)
 		randomness.leafEncryptionPublicKey = Self.invalidKey
 		Self.expectInvalidPublicKey {
-			_ = try pair.groupA.committing(
+			_ = try pair.groupA.commit(
 				Self.provider, proposals: [], signingKey: pair.alice.signingKey,
 				randomness: randomness, lifetimeCheck: .unchecked)
 		}
@@ -418,13 +418,13 @@ struct IngestKeyValidationTests {
 
 	@Test("a refused invalid path leaf key never requests a leaf signature")
 	func refusedInvalidPathLeafKeyRequestsNoLeafSignature() throws {
-		let pair = try ProposalValidationTests.pair()
+		var pair = try ProposalValidationTests.pair()
 		var randomness = try MLS.RFC9420.Group.CommitRandomness.generate(Self.provider)
 		randomness.leafEncryptionPublicKey = Self.invalidKey
 		let recorder = SignerSeamTests.RoleRecorder(
 			provider: Self.provider, key: pair.alice.signingKey)
 		Self.expectInvalidPublicKey {
-			_ = try pair.groupA.committing(
+			_ = try pair.groupA.commit(
 				Self.provider, proposals: [], sign: recorder.sign,
 				randomness: randomness, lifetimeCheck: .unchecked)
 		}
@@ -451,14 +451,14 @@ struct IngestKeyValidationTests {
 		// Add Carol (leaf 2) pathlessly with an out-of-band tree so node 1
 		// stays populated and outside Carol's direct path.
 		let carol = try SelfInteropTests.member("carol")
-		let sent = try groupA.committing(
+		let sent = try groupA.commit(
 			provider, proposals: [.proposal(.add(carol.keyPackage))],
 			signingKey: pair.alice.signingKey, randomness: .generate(provider),
 			lifetimeCheck: .unchecked, includePath: false,
 			includeRatchetTreeExtension: false)
-		let welcomeCandidate = sent.output.welcome
+		let welcomeCandidate = sent.welcome
 		let originalWelcome = try #require(welcomeCandidate)
-		let originalExternalTree = try sent.output.pending.encodedRatchetTree()
+		let originalExternalTree = try sent.pending.encodedRatchetTree()
 
 		// Decode the out-of-band tree, replace parent node 1's key with
 		// `invalidKey`, and recompute Alice's parent hash on the 2-leaf

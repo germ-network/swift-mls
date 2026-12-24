@@ -120,11 +120,11 @@ struct ConstructedRejectionTests {
 	/// binds "a group member creating a Commit" as well as one processing it.
 	@Test("§12.2: constructing a regular commit with an ExternalInit is refused")
 	func externalInitConstructRefused() throws {
-		let pair = try Self.pair()
+		var pair = try Self.pair()
 		let externalInit = MLS.RFC9420.Proposal.externalInit(
 			.init(kemOutput: Data(repeating: 0x01, count: 32)))
 		#expect(throws: MLS.RFC9420.GroupError.externalInitInRegularCommit) {
-			_ = try pair.groupA.committing(
+			_ = try pair.groupA.commit(
 				Self.provider, proposals: [.proposal(externalInit)],
 				signingKey: pair.alice.signingKey,
 				randomness: .generate(Self.provider), lifetimeCheck: .unchecked)
@@ -287,12 +287,12 @@ struct ConstructedRejectionTests {
 	/// can do, making this the right adversary model for the check.
 	@Test("S12/S25: a wrong confirmation tag on an otherwise-valid commit is rejected")
 	func confirmationTagMismatch() throws {
-		let pair = try Self.pair()
-		let out = try pair.groupA.committing(
+		var pair = try Self.pair()
+		let out = try pair.groupA.commit(
 			Self.provider, proposals: [], signingKey: pair.alice.signingKey,
 			randomness: .generate(Self.provider), lifetimeCheck: .unchecked,
 			framing: .publicMessage)
-		guard case .publicMessage(var message) = out.output.message else {
+		guard case .publicMessage(var message) = out.message else {
 			Issue.record("expected a publicMessage-framed commit")
 			return
 		}

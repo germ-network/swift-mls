@@ -30,11 +30,11 @@ struct HandshakeStateMachineTests {
 		var bob = pair.groupB
 		var alice = pair.groupA
 
-		let commitOut = try alice.committing(
+		let sent = try alice.commit(
 			provider, proposals: [], signingKey: pair.alice.signingKey,
 			randomness: .generate(provider),
 			lifetimeCheck: .unchecked, framing: .publicMessage)
-		guard case .publicMessage(let pubCommit) = commitOut.output.message else {
+		guard case .publicMessage(let pubCommit) = sent.message else {
 			Issue.record("expected a public commit")
 			return
 		}
@@ -82,13 +82,13 @@ struct HandshakeStateMachineTests {
 		let provider = Self.provider
 		let pair = try ConstructedRejectionTests.pair()
 		var bob = pair.groupB
-		let alice = pair.groupA
+		var alice = pair.groupA
 
-		let commit = try alice.committing(
+		let sent = try alice.commit(
 			provider, proposals: [], signingKey: pair.alice.signingKey,
 			randomness: .generate(provider),
 			lifetimeCheck: .unchecked, framing: .publicMessage)
-		guard case .publicMessage(let pub) = commit.output.message else {
+		guard case .publicMessage(let pub) = sent.message else {
 			Issue.record("expected a public commit")
 			return
 		}
@@ -110,19 +110,19 @@ struct HandshakeStateMachineTests {
 		let provider = Self.provider
 		let pair = try ConstructedRejectionTests.pair()
 		var bob = pair.groupB
-		let alice = pair.groupA
+		var alice = pair.groupA
 
 		// Two distinct public commits from the same epoch-N base.
-		let commitA = try alice.committing(
+		let sent = try alice.commit(
 			provider, proposals: [], signingKey: pair.alice.signingKey,
 			randomness: .generate(provider),
 			lifetimeCheck: .unchecked, framing: .publicMessage)
-		let commitD = try alice.committing(
+		let commitD = try alice.commit(
 			provider, proposals: [], signingKey: pair.alice.signingKey,
 			randomness: .generate(provider),
 			lifetimeCheck: .unchecked, framing: .publicMessage)
-		guard case .publicMessage(let pubA) = commitA.output.message,
-			case .publicMessage(let pubD) = commitD.output.message
+		guard case .publicMessage(let pubA) = sent.message,
+			case .publicMessage(let pubD) = commitD.message
 		else {
 			Issue.record("expected public commits")
 			return
@@ -154,13 +154,13 @@ struct HandshakeStateMachineTests {
 		let provider = Self.provider
 		let pair = try ConstructedRejectionTests.pair()
 		var bob = pair.groupB
-		let alice = pair.groupA
+		var alice = pair.groupA
 
-		let commit = try alice.committing(
+		let sent = try alice.commit(
 			provider, proposals: [], signingKey: pair.alice.signingKey,
 			randomness: .generate(provider),
 			lifetimeCheck: .unchecked, framing: .publicMessage)
-		guard case .publicMessage(let pub) = commit.output.message else {
+		guard case .publicMessage(let pub) = sent.message else {
 			Issue.record("expected a public commit")
 			return
 		}
@@ -187,13 +187,13 @@ struct HandshakeStateMachineTests {
 		let provider = Self.provider
 		let pair = try ConstructedRejectionTests.pair()
 		let bob = pair.groupB
-		let alice = pair.groupA
+		var alice = pair.groupA
 
-		let commit = try alice.committing(
+		let sent = try alice.commit(
 			provider, proposals: [], signingKey: pair.alice.signingKey,
 			randomness: .generate(provider),
 			lifetimeCheck: .unchecked, framing: .publicMessage)
-		guard case .publicMessage(let pub) = commit.output.message else {
+		guard case .publicMessage(let pub) = sent.message else {
 			Issue.record("expected a public commit")
 			return
 		}
@@ -218,13 +218,13 @@ struct HandshakeStateMachineTests {
 		let provider = Self.provider
 		let pair = try ProposalValidationTests.pair()
 		var bob = pair.groupB
-		let alice = pair.groupA
+		var alice = pair.groupA
 
-		let commit = try alice.committing(
+		let sent = try alice.commit(
 			provider, proposals: [], signingKey: pair.alice.signingKey,
 			randomness: .generate(provider),
 			lifetimeCheck: .unchecked, framing: .publicMessage)
-		guard case .publicMessage(let pub) = commit.output.message else {
+		guard case .publicMessage(let pub) = sent.message else {
 			Issue.record("expected a public commit")
 			return
 		}
