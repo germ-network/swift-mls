@@ -242,7 +242,7 @@ let package = Package(
             dependencies: [
                 // MLSKeySchedule for the stateless `leafSecret` oracle the
                 // consuming walker is differentially tested against.
-                "MLSSecretTree", "MLSKeySchedule", "MLSCrypto",
+                "MLSSecretTree", "MLSKeySchedule", "MLSCrypto", "MLSVectorSupport",
                 .product(name: "SecretBytes", package: "swift-secret-bytes"),
             ]
         ),
