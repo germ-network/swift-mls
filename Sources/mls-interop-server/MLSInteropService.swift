@@ -420,7 +420,7 @@
 			// `force_path` means "populate a path even when it is optional".
 			// When a path is *required* (empty commit, or update/remove/GCE),
 			// it is always included -- so OR the requirement in rather than
-			// letting `committing` throw `pathRequired`.
+			// letting `commit` throw `pathRequired`.
 			let resolvedForPath = proposals.compactMap {
 				entry -> MLS.RFC9420.Proposal? in
 				if case .proposal(let proposal) = entry { return proposal }

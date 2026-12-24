@@ -116,7 +116,7 @@ struct AppDataUpdateProposalTests {
 	}
 
 	/// §4.7: a proposal list that both updates and removes one component_id is
-	/// invalid — and `committing` runs the list check, so a committer can't build
+	/// invalid — and `commit` runs the list check, so a committer can't build
 	/// it.
 	@Test("a §4.7-violating AppDataUpdate list is rejected at commit construction")
 	func conflictingListRejected() throws {

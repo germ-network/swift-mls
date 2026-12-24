@@ -158,7 +158,7 @@ extension MLS.Combiner.CombinerGroup {
 	/// is not Basic); both are checked before either half is built.
 	///
 	/// `lifetimeCheck` is passed to both halves' `Group.create` and
-	/// `committing`, which apply it to each creator leaf and peer KeyPackage
+	/// `commit`, which apply it to each creator leaf and peer KeyPackage
 	/// (see `MLS.RFC9420.LifetimeCheck`).
 	public static func establish(
 		classical: MLS.Combiner.HalfCreation,
@@ -253,7 +253,7 @@ extension MLS.Combiner.CombinerGroup {
 	/// Create a one-member group carrying `extensions` and commit the peer add plus
 	/// `extraProposals` (the `apq_psk` reference and/or the `AppDataUpdate`
 	/// attestation) as the founding commit; returns the group at epoch 1 and the
-	/// added member's Welcome. The two-step handshake: adopt the `committing`
+	/// added member's Welcome. The two-step handshake: adopt the `commit`
 	/// transition's group, then apply the pending advance onto it.
 	///
 	/// The read-`group`-then-`takeOutput()` handoff on `Transition` (a

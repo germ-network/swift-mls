@@ -16,7 +16,7 @@ extension MLS.RFC9420.Group {
 		authenticatedData: Data = Data()
 	) throws -> MLS.RFC9420.SentProposal {
 		// Proposes for the sole local membership; `ambiguousMembership` at N ≠ 1,
-		// where `proposingUpdate(as:)` names it (slice 3b: the pending self-Update
+		// where `proposeUpdate(as:)` names it (slice 3b: the pending self-Update
 		// and the seal are both per-membership now, so this is N > 1-correct).
 		try proposeUpdate(
 			membershipIndex: try soleMembershipIndex(), provider,
@@ -26,7 +26,7 @@ extension MLS.RFC9420.Group {
 
 	/// `signingKey:` sugar over the closure form above (ADR 0002), `authenticatedData`
 	/// included. `newIdentity:` is legitimate here too for a credential-only
-	/// rotation (M1) — see `committing`'s matching overload.
+	/// rotation (M1) — see `commit`'s matching overload.
 	public mutating func proposeUpdate(
 		_ provider: any MLS.CipherSuiteProvider,
 		signingKey: MLS.SignatureSecretKey,
@@ -64,7 +64,7 @@ extension MLS.RFC9420.Group {
 		updateLeaf.source = .update
 		updateLeaf.signature = Data()
 		if newIdentity != nil {
-			// SC-2: policy validated BEFORE signing, mirroring `committing`'s S1
+			// SC-2: policy validated BEFORE signing, mirroring `commit`'s S1
 			// reorder -- a policy-invalid rotation must never burn a `.leafNode`
 			// signature (a ticket a stateful signer, ADR 0002, may not be able to
 			// un-consume). `updateLeaf.capabilities` is untouched by `newIdentity`
@@ -96,7 +96,7 @@ extension MLS.RFC9420.Group {
 			content: try updateLeaf.toBeSigned(
 				placement: .inGroup(
 					groupID: context.groupID, leafIndex: leaf)))
-		// S2: self-verify, the same guard `committing`'s path leaf gets --
+		// S2: self-verify, the same guard `commit`'s path leaf gets --
 		// without it, a closure that mis-routes `.leafNode` to the wrong key
 		// passes a receiver's proposal verification (which checks the ENCLOSING proposal
 		// against the pre-commit sender leaf, a different key when rotating)

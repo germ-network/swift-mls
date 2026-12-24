@@ -1328,10 +1328,10 @@ struct MigratedOwnUpdateTests {
 	// MARK: Send side (committing)
 
 	@Test(
-		"send side: a sibling local membership (Bob) commits Alice's migrated Update by reference via committing(as:)/commit(as:), and the result succeeds and converges with a remote peer"
+		"send side: a sibling local membership (Bob) commits Alice's migrated Update by reference via commit(as:)/commitAndApply(as:), and the result succeeds and converges with a remote peer"
 	)
 	func sendSideSiblingCommitsMigratedUpdateByReference() throws {
-		// `CommitConstruction.swift`'s own `committing(committerIndex:)` builds
+		// `CommitConstruction.swift`'s own `commit(committerIndex:)` builds
 		// the SAME `migratedUpdateSecrets` map `validatedDelta` does and feeds
 		// it to `installKeysForMembership` for every OTHER local membership —
 		// this exercises that path specifically: Alice (a migrated pending
@@ -1386,7 +1386,7 @@ struct MigratedOwnUpdateTests {
 		// commit from — carrying the leaf secret directly, since no
 		// group-held `pendingUpdate` covers it (`restoredAlice` has none).
 		// The whole point here is that this entry, NOT an ordinarily-verified
-		// one, is what `committing(as:)` resolves `.reference(ref)` to.
+		// one, is what `commit(as:)` resolves `.reference(ref)` to.
 		var committingStore = MLS.RFC9420.ProposalStore()
 		try restoredAlice.insertMigratedOwnUpdate(
 			as: aliceLeaf, provider, into: &committingStore, ref: ref,

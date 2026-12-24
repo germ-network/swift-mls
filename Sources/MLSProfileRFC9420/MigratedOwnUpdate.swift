@@ -14,7 +14,7 @@ extension MLS.RFC9420.Group {
 	///
 	/// In place of the framing signature `insert` checks, this establishes:
 	/// that `leaf` names the local membership that PROPOSED the Update (the
-	/// `(as:)` convention `committing`/`proposingUpdate` already use, so a
+	/// `(as:)` convention `commit`/`proposeUpdate` already use, so a
 	/// multi-membership group names which one); that `groupID` and `epoch`
 	/// match the current context, since only a current-epoch proposal can
 	/// ever be committed; that `leafNode`'s own signature verifies under its

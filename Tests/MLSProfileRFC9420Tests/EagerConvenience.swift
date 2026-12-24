@@ -8,7 +8,7 @@ import SecretBytes
 
 // Test-only eager convenience over the D17 two-step handshake API.
 //
-// The library's public surface is the two-step contract: `committing` /
+// The library's public surface is the two-step contract: `commit` /
 // `validating` / `joining` return a pending the caller adopts (and persists)
 // before transmitting, and `apply(onto:)` composes it onto the live state. Most
 // tests only need "advance this group by a commit" to reach a scenario, so these
@@ -27,7 +27,7 @@ extension MLS.RFC9420.Group {
 		let welcome: MLS.RFC9420.Welcome?
 	}
 
-	/// Sole-membership eager commit: `committing` then adopt + apply.
+	/// Sole-membership eager commit: `commit` then adopt + apply.
 	@discardableResult
 	mutating func commitAndApply(
 		_ provider: any MLS.CipherSuiteProvider,
@@ -50,7 +50,7 @@ extension MLS.RFC9420.Group {
 			reuseGuard: reuseGuard, paddingLength: paddingLength, psk: psk)
 	}
 
-	/// Membership-scoped eager commit: `committing(as:)` then adopt + apply.
+	/// Membership-scoped eager commit: `commit(as:)` then adopt + apply.
 	@discardableResult
 	mutating func commitAndApply(
 		as leaf: MLS.LeafIndex,
@@ -74,7 +74,7 @@ extension MLS.RFC9420.Group {
 			reuseGuard: reuseGuard, paddingLength: paddingLength, psk: psk)
 	}
 
-	/// The committer-scoped core: `committing(committerIndex:)` then adopt the
+	/// The committer-scoped core: `commit(committerIndex:)` then adopt the
 	/// consumption and apply the epoch advance, so a commit authored by any local
 	/// membership installs every membership's new-epoch keys before returning.
 	@discardableResult

@@ -199,7 +199,7 @@ extension MLS.RFC9420 {
 	/// forking.
 	///
 	/// The delta fields are `internal`: a `PendingCommit` is produced only by
-	/// the library's receive (`validating`) and send (`committing`)
+	/// the library's receive (`validating`) and send (`commit`)
 	/// paths, never constructed by a caller.
 	public struct PendingCommit: ~Copyable, Sendable {
 		public let effects: CommitEffects

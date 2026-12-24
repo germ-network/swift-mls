@@ -22,7 +22,7 @@ struct GroupMembershipTests {
 		#expect(pair.groupA.memberships.count == 1)
 	}
 
-	@Test("committing(as:) delegates to the sole membership at N = 1")
+	@Test("commit(as:) delegates to the sole membership at N = 1")
 	func committingAsSoleMembership() throws {
 		let provider = Self.provider
 		let pair = try ConstructedRejectionTests.pair()
@@ -34,7 +34,7 @@ struct GroupMembershipTests {
 		#expect(output.group.context.epoch == pair.groupA.context.epoch + 1)
 	}
 
-	@Test("committing(as:) rejects a leaf that is not a local membership")
+	@Test("commit(as:) rejects a leaf that is not a local membership")
 	func committingAsForeignLeaf() throws {
 		let provider = Self.provider
 		var pair = try ConstructedRejectionTests.pair()

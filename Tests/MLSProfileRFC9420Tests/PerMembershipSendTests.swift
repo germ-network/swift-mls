@@ -206,7 +206,7 @@ struct PerMembershipSendTests {
 		#expect(db == Data("b1".utf8))
 	}
 
-	@Test("committing(as:) with the wrong membership's signing key is rejected, not forked")
+	@Test("commit(as:) with the wrong membership's signing key is rejected, not forked")
 	func committingWithMismatchedSigningKeyRejected() throws {
 		let provider = Self.provider
 		var f = try Self.multi()

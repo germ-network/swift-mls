@@ -128,7 +128,7 @@ struct UpdateProposalAuthenticatedDataTests {
 		#expect(sealed.content.authenticatedData == Self.ad)
 	}
 
-	@Test("proposingUpdate(as:sign:) forwards authenticatedData")
+	@Test("proposeUpdate(as:sign:) forwards authenticatedData")
 	func proposingUpdateClosureFormForwardsAuthenticatedData() throws {
 		let provider = Self.provider
 		var t = try PerMembershipReceiveTests.trio()
@@ -145,7 +145,7 @@ struct UpdateProposalAuthenticatedDataTests {
 		#expect(sealed.content.authenticatedData == Self.ad)
 	}
 
-	@Test("proposingUpdate(as:signingKey:) forwards authenticatedData")
+	@Test("proposeUpdate(as:signingKey:) forwards authenticatedData")
 	func proposingUpdateSigningKeySugarForwardsAuthenticatedData() throws {
 		let provider = Self.provider
 		var t = try PerMembershipReceiveTests.trio()

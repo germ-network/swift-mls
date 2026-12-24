@@ -52,7 +52,7 @@ struct SignerSeamTests {
 
 	// MARK: - equivalenceLeafDeterministic
 
-	/// A closure-authored leaf signature (for both `committing`'s path leaf
+	/// A closure-authored leaf signature (for both `commit`'s path leaf
 	/// and `proposeUpdate`'s leaf) is checked against a `signWithLabel`-shaped
 	/// recompute.
 	///

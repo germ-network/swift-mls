@@ -24,7 +24,7 @@ extension MLS.RFC9420 {
 		/// by leaf index on restore. The common case is exactly one. Every path is
 		/// N > 1-capable: the client-agnostic `core` and application receive
 		/// (`unprotect`, which touches only `core`); the membership-scoped sends
-		/// (`protect(as:)` / `proposingUpdate(as:)` / `committing(as:)`, each on its
+		/// (`protect(as:)` / `proposeUpdate(as:)` / `commit(as:)`, each on its
 		/// own membership — slices 3b/4a); commit receive (`validating`, which
 		/// decaps the path once per membership and installs each — slice 4a); and
 		/// format-2 persistence (which stores every membership). The bare

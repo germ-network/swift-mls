@@ -176,7 +176,7 @@ struct CredentialRotationAuthoringTests {
 
 	// MARK: - Commit-path (committer UpdatePath) rotation
 
-	/// Alice authors `committing(newIdentity:)` (optionally alongside an Add),
+	/// Alice authors `commit(newIdentity:)` (optionally alongside an Add),
 	/// signing via the rotation ring; Bob validates + applies. Shared by the
 	/// round-trip, key-enforcement, and rotation-plus-Add tests.
 	private static func rotateAliceViaCommit(
@@ -754,9 +754,9 @@ struct CredentialRotationAuthoringTests {
 	}
 
 	/// The receive-side twin of the guard above, genuinely constructed: a commit
-	/// hand-assembled from the same `MLSTreeKEM` primitives `committing` itself
+	/// hand-assembled from the same `MLSTreeKEM` primitives `commit` itself
 	/// uses (`beginCommitPath`/`finishCommitPath`/`applyUpdatePath`), bypassing
-	/// the send-side guard entirely (this never calls `committing`), so the
+	/// the send-side guard entirely (this never calls `commit`), so the
 	/// receiver's own §12.4.2/§7.6 sweep is what has to catch it. The forged path
 	/// leaf's `signatureKey` collides with Carol's; only constructible here
 	/// because the test harness holds Carol's real signing key -- a leaf's
@@ -897,7 +897,7 @@ struct CredentialRotationAuthoringTests {
 	// sugar test above)
 
 	@Test(
-		"SC-3a: committing(signingKey:newIdentity:) -- a signature-KEY rotation attempted through the single-key sugar is rejected by the leaf self-verify"
+		"SC-3a: commit(signingKey:newIdentity:) -- a signature-KEY rotation attempted through the single-key sugar is rejected by the leaf self-verify"
 	)
 	func committingSigningKeySugarRejectsKeyRotation() throws {
 		let provider = Self.provider

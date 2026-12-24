@@ -98,7 +98,7 @@ struct SelfInteropTests {
 		}
 	}
 
-	/// Every commit in this suite comes from `committing()`'s
+	/// Every commit in this suite comes from `commit()`'s
 	/// `.privateMessage` default -- unwrap and process it through
 	/// `Group.process(privateCommit:)`, the receive-side half of that
 	/// default.

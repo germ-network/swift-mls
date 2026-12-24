@@ -14,12 +14,12 @@ import Testing
 /// a key -- every signature it produces comes back out through
 /// `provider.sign(privateKey:content:)`, so a test-side provider wrapping
 /// the real one is the one place to observe *actual* per-signature
-/// consumption, not a proxy for it (a counter bumped once per `committing`
+/// consumption, not a proxy for it (a counter bumped once per `commit`
 /// call would not prove the same thing).
 ///
 /// No `Sources/` change backs any of this: `CustodialProvider` forwards
 /// `MLS.CipherSuiteProvider` to `SwiftCryptoProvider`'s per-suite provider,
-/// `Identity` is a plain actor built on the public `committing` /
+/// `Identity` is a plain actor built on the public `commit` /
 /// `proposeUpdate` / `protect` / `archive` / `restore` / `joining` surface.
 @Suite("Identity custodian: an isolated signer, observed at the one choke point")
 struct IdentityCustodianTests {

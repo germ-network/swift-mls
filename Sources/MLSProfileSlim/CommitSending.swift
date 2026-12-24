@@ -39,7 +39,7 @@ extension MLS.Slim.Group {
 	/// signature by then. `psk` may be called more than once for a PSK
 	/// proposal, so it must return the same secret each time. Defaulted
 	/// parameters precede `sign` and `randomness`, following the RFC 9420
-	/// profile's `committing`.
+	/// profile's `commit`.
 	public mutating func commit(
 		_ provider: any MLS.CipherSuiteProvider,
 		proposals: [MLS.Slim.ProposalOrRef] = [],
@@ -201,7 +201,7 @@ extension MLS.Slim.Group {
 
 	/// Frames `proposal` from this member. A private proposal spends a
 	/// handshake generation, so the returned group must be adopted. An
-	/// Update goes through ``proposingUpdate(_:encryptionKey:sign:framing:reuseGuard:paddingLength:newIdentity:)``,
+	/// Update goes through ``proposeUpdate(_:encryptionKey:sign:framing:reuseGuard:paddingLength:newIdentity:)``,
 	/// which keeps its secret key; `.update`, and a custom proposal the group's
 	/// classifier maps to an update, throw `migratedUpdateHasNoPendingSecret`
 	/// (no retained secret for the leaf), `.reInit` throws `unsupportedReInit`

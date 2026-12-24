@@ -132,7 +132,7 @@ extension MLS {
 		case divergentCommitSecret
 		/// A sole-membership convenience was used on a `Group` that does not hold
 		/// exactly one local `Membership` (D18). Use the membership-scoped API
-		/// (`committing(as:)`, `proposingUpdate(as:)`) to name the membership.
+		/// (`commit(as:)`, `proposeUpdate(as:)`) to name the membership.
 		case ambiguousMembership(count: Int)
 		/// `PendingCommit.apply(onto:)` was given a `live` group whose context
 		/// no longer equals the base the pending was validated against — the

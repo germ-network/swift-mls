@@ -225,7 +225,7 @@ import Testing
 
 	/// A raw (non-combiner) RFC 9420 group pair at epoch 1, with nothing exported
 	/// yet — a founder half and a peer half of the SAME group, via `create` +
-	/// `committing` + `Group.joining`, no `APQInfo` or attestation involved.
+	/// `commit` + `Group.joining`, no `APQInfo` or attestation involved.
 	/// Deliberately NOT `CombinerGroup.establish`/`join`, which each export the
 	/// apq_psk internally while founding the classical half — using either here
 	/// would leave the epoch-1 component already consumed before a test gets a
@@ -257,7 +257,7 @@ import Testing
 	}
 
 	/// Commit an `ApqInfoUpdate` attestation only — no PreSharedKey proposal — the
-	/// two-step handshake: adopt the `committing` transition's group, apply the
+	/// two-step handshake: adopt the `commit` transition's group, apply the
 	/// pending advance onto it.
 	private func commitAttesting(
 		_ group: inout MLS.RFC9420.Group, signingKey: MLS.SignatureSecretKey,

@@ -8,7 +8,7 @@ import MLSTreeMath
 import SecretBytes
 
 extension MLS.RFC9420.Group {
-	/// How `committing` frames the commit it produces. Private by default
+	/// How `commit` frames the commit it produces. Private by default
 	/// (RFC 9420 §6's steer toward `PrivateMessage`); the external interop
 	/// harness opts into `.publicMessage` because the mlswg runner drives
 	/// public handshakes.
@@ -122,7 +122,7 @@ extension MLS.RFC9420.Group {
 		psk: (MLS.RFC9420.PreSharedKeyIdentifier) throws -> SecretBytes? = { _ in nil },
 		newIdentity: MLS.RFC9420.NewSigningIdentity? = nil
 	) throws -> MLS.RFC9420.SentCommit {
-		// The bare entry commits as the sole membership; `committing(as:)` names it.
+		// The bare entry commits as the sole membership; `commit(as:)` names it.
 		try commit(
 			committerIndex: try soleMembershipIndex(), provider,
 			proposals: proposalList, proposalStore: proposalStore,

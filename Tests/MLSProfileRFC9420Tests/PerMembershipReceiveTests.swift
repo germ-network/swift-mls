@@ -11,7 +11,7 @@ import Testing
 /// membership's new-epoch path keys. Every membership must recover the same
 /// whole-group `commit_secret` (a divergence rejects the commit), and the epoch
 /// advances once. This is what lifts the N > 1 fences on `validatedDelta`,
-/// `committing`, and the sender-side `apply`.
+/// `commit`, and the sender-side `apply`.
 @Suite("Per-membership receive (D18 4a)")
 struct PerMembershipReceiveTests {
 	static let provider = ConstructedRejectionTests.provider

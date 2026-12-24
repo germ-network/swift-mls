@@ -78,7 +78,7 @@ struct ProposalValidationTests {
 	/// `group`'s own current epoch — genuinely authenticated, so a
 	/// receiver's `processing` reaches every §12.1/§12.2 rule exactly as it
 	/// would for a real peer, without going through the validating
-	/// `committing()` (which would refuse the very proposal each test
+	/// `commit()` (which would refuse the very proposal each test
 	/// crafts, since it runs the same checks). Mirrors
 	/// `ConstructedRejectionTests.craftedCommit`. `path` stays `nil` in
 	/// every test below: every rule under test throws inside
