@@ -110,6 +110,7 @@ extension MLS.RFC9420.Group {
 			sender: .member(leaf), authenticatedData: authenticatedData,
 			content: .proposal(.update(updateLeaf)))
 
+		var updated = self
 		let message: MLS.RFC9420.Message
 		let authenticated: MLS.RFC9420.AuthenticatedContent
 		switch framing {
@@ -125,7 +126,7 @@ extension MLS.RFC9420.Group {
 				wireFormat: .publicMessage, content: framed, auth: sealed.auth)
 		case .privateMessage:
 			// `ref` must cover the signature that was sent, so reuse it.
-			let (sealed, signature) = try protectContent(
+			let (sealed, signature) = try updated.protectContent(
 				membershipIndex: membershipIndex, provider,
 				content: .proposal(.update(updateLeaf)),
 				authenticatedData: authenticatedData, sign: sign,
@@ -159,15 +160,16 @@ extension MLS.RFC9420.Group {
 		else { throw MLS.CryptoError.signatureVerificationFailed }
 
 		let ref = try MLS.RFC9420.proposalRef(provider, authenticated)
-		if memberships[membershipIndex].pendingUpdate?.epoch == context.epoch {
-			memberships[membershipIndex].pendingUpdate?.updates.append(
+		if updated.memberships[membershipIndex].pendingUpdate?.epoch == context.epoch {
+			updated.memberships[membershipIndex].pendingUpdate?.updates.append(
 				(publicKey: newPublicKey, secret: newSecretKey))
 		} else {
-			memberships[membershipIndex].pendingUpdate = (
+			updated.memberships[membershipIndex].pendingUpdate = (
 				epoch: context.epoch, node: 2 * leaf.value,
 				updates: [(publicKey: newPublicKey, secret: newSecretKey)]
 			)
 		}
+		self = updated
 		return MLS.RFC9420.SentProposal(
 			message: message, ref: ref,
 			verified: MLS.RFC9420.VerifiedProposal(verified: authenticated))

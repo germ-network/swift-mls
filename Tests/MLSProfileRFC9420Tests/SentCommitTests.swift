@@ -161,8 +161,7 @@ struct SentCommitTests {
 	}
 
 	@Test(
-		"an Update proposal whose seal fails leaves the group unchanged",
-		.disabled("Update throws are not yet atomic"))
+		"an Update proposal whose seal fails leaves the group unchanged")
 	func updateWithFailingSealLeavesGroupUnchanged() throws {
 		let provider = Self.provider
 		var pair = try ConstructedRejectionTests.pair()
@@ -176,8 +175,7 @@ struct SentCommitTests {
 	}
 
 	@Test(
-		"an Update proposal framed with the wrong key leaves the group unchanged",
-		.disabled("Update throws are not yet atomic"))
+		"an Update proposal framed with the wrong key leaves the group unchanged")
 	func updateWithWrongFramingKeyLeavesGroupUnchanged() throws {
 		let provider = Self.provider
 		var pair = try ConstructedRejectionTests.pair()
