@@ -257,8 +257,7 @@ import Testing
 	}
 
 	/// Commit an `ApqInfoUpdate` attestation only — no PreSharedKey proposal — the
-	/// two-step handshake: adopt the `commit` transition's group, apply the
-	/// pending advance onto it.
+	/// two-step handshake: commit, then apply the pending advance.
 	private func commitAttesting(
 		_ group: inout MLS.RFC9420.Group, signingKey: MLS.SignatureSecretKey,
 		tEpoch: UInt64, pqEpoch: UInt64

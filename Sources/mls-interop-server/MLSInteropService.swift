@@ -456,10 +456,9 @@
 					guard let bytes = externalPsks[pskID] else { return nil }
 					return try SecretBytes(bytes: bytes)
 				})
-			// Public framing consumes no key, so the transition's group is the old
-			// epoch unchanged and `state.group` needs no adoption before the runner
-			// confirms. Store the un-applied pending (D17 §2.2): it is composed onto
-			// the live group at HandlePendingCommit, not pre-applied here.
+			// Public framing consumes no key, so `state.group` is unchanged until
+			// the runner confirms. Store the un-applied pending (D17 §2.2): it is
+			// composed onto the live group at HandlePendingCommit, not pre-applied here.
 			let commitMessage = outgoing.message
 			let welcome = outgoing.welcome
 			let pending = outgoing.takePending()
