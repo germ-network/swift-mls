@@ -277,14 +277,14 @@ extension MLS.Combiner.CombinerGroup {
 			provider, groupID: creation.groupID, leafNode: creation.leafNode,
 			leafSecretKey: creation.leafSecretKey, extensions: extensions,
 			epochSecret: creation.epochSecret, lifetimeCheck: lifetimeCheck)
-		let sent = try group.commit(
+		let outgoing = try group.commit(
 			provider,
 			proposals: [.proposal(.add(creation.peerKeyPackage))] + extraProposals,
 			signingKey: creation.signingKey, randomness: creation.randomness,
 			lifetimeCheck: lifetimeCheck, includePath: false,
 			psk: pskStore.resolver())
-		let welcome = sent.welcome
-		group = try sent.takePending().apply(onto: group).group
+		let welcome = outgoing.welcome
+		group = try outgoing.takePending().apply(onto: group).group
 		return (group, welcome)
 	}
 
