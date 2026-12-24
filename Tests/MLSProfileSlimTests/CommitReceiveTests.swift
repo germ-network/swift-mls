@@ -735,14 +735,14 @@ import Testing
 		"refusing a private handshake message leaves the group unchanged"
 	)
 	func refusedPrivateMessagesLeaveGroupUnchanged() throws {
-		let (alice, bob, a, b) = try Fixture.pair()
+		var (alice, bob, a, b) = try Fixture.pair()
 		var receiver = b
 		let before = try receiver.makeSnapshot()
 
-		let privateProposal = try a.proposing(
+		let privateProposal = try a.propose(
 			alice.provider, .remove(MLS.LeafIndex(value: 1)), sign: alice.sign,
 			framing: .encrypted
-		).output
+		)
 		#expect(throws: MLS.GroupError.notACommit) {
 			_ = try receiver.validate(
 				bob.provider,

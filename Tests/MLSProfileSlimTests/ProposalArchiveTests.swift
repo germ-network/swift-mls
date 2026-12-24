@@ -47,13 +47,13 @@ struct ProposalArchiveTests {
 	/// Bob's Update, sent in `framing`, and Alice's group.
 	static func proposed(framing: Slim.Envelope) throws -> (
 		alice: Fixture.Member, bob: Fixture.Member, a: Slim.Group,
-		sent: Slim.Transition<Slim.SentProposal>
+		b: Slim.Group, sent: Slim.SentProposal
 	) {
-		let (alice, bob, a, b) = try Fixture.pair()
+		var (alice, bob, a, b) = try Fixture.pair()
 		let keys = try bob.provider.hpkeGenerateKeyPair()
-		let sent = try b.proposingUpdate(
+		let sent = try b.proposeUpdate(
 			bob.provider, encryptionKey: keys, sign: bob.sign, framing: framing)
-		return (alice, bob, a, sent)
+		return (alice, bob, a, b, sent)
 	}
 
 	@Test("a private proposal survives a restart under the same reference")
@@ -62,14 +62,14 @@ struct ProposalArchiveTests {
 		var alice = p.a
 		let seen = try Self.verified(
 			try Self.verify(
-				&alice, p.alice.provider, proposal: p.sent.output.message,
-				carrier: p.sent.output.carrier))
+				&alice, p.alice.provider, proposal: p.sent.message,
+				carrier: p.sent.carrier))
 		let archive = try seen.archive()
 
 		let restored = try Saved.restored(alice, p.alice)
 		let loaded = try Self.verified(
 			try restored.verifying(
-				p.alice.provider, archived: archive, carrier: p.sent.output.carrier)
+				p.alice.provider, archived: archive, carrier: p.sent.carrier)
 		)
 		#expect(loaded.ref == seen.ref)
 		#expect(loaded.proposal == seen.proposal)
@@ -110,24 +110,24 @@ struct ProposalArchiveTests {
 		var alice = p.a
 		let seen = try Self.verified(
 			try Self.verify(
-				&alice, p.alice.provider, proposal: p.sent.output.message,
-				carrier: p.sent.output.carrier))
+				&alice, p.alice.provider, proposal: p.sent.message,
+				carrier: p.sent.carrier))
 		let loaded = try Self.verified(
 			try Saved.restored(alice, p.alice).verifying(
 				p.alice.provider, archived: try seen.archive(),
-				carrier: p.sent.output.carrier))
+				carrier: p.sent.carrier))
 		#expect(loaded.ref == seen.ref)
 	}
 
 	@Test("this member's own sent proposal survives a restart")
 	func thisMembersOwnSentProposalSurvivesARestart() throws {
 		let p = try Self.proposed(framing: .encrypted)
-		let restored = try Saved.restored(p.sent.group, p.bob)
+		let restored = try Saved.restored(p.b, p.bob)
 		let loaded = try Self.verified(
 			try restored.verifying(
-				p.bob.provider, archived: try p.sent.output.verified.archive(),
-				carrier: p.sent.output.carrier))
-		#expect(loaded.ref == p.sent.output.verified.ref)
+				p.bob.provider, archived: try p.sent.verified.archive(),
+				carrier: p.sent.carrier))
+		#expect(loaded.ref == p.sent.verified.ref)
 	}
 
 	@Test("a proposal archive is refused after the epoch advances")
@@ -169,15 +169,15 @@ struct ProposalArchiveTests {
 		let p = try Self.proposed(framing: .encrypted)
 		var alice = p.a
 		let verification = try Self.verify(
-			&alice, p.alice.provider, proposal: p.sent.output.message, carrier: .init())
+			&alice, p.alice.provider, proposal: p.sent.message, carrier: .init())
 		_ = try Self.held(verification)
 		let archive = try #require(try verification.archive())
 
 		let loaded = try Self.verified(
 			try Saved.restored(alice, p.alice).verifying(
-				p.alice.provider, archived: archive, carrier: p.sent.output.carrier)
+				p.alice.provider, archived: archive, carrier: p.sent.carrier)
 		)
-		#expect(loaded.ref == p.sent.output.verified.ref)
+		#expect(loaded.ref == p.sent.verified.ref)
 	}
 
 	@Test("a proposal with a signature_ref needs its carrier")
@@ -186,8 +186,8 @@ struct ProposalArchiveTests {
 		var alice = p.a
 		let seen = try Self.verified(
 			try Self.verify(
-				&alice, p.alice.provider, proposal: p.sent.output.message,
-				carrier: p.sent.output.carrier))
+				&alice, p.alice.provider, proposal: p.sent.message,
+				carrier: p.sent.carrier))
 		let archive = try seen.archive()
 		#expect(throws: Slim.UnresolvedReferences.self) {
 			_ = try alice.verifying(
@@ -195,20 +195,20 @@ struct ProposalArchiveTests {
 		}
 		_ = try Self.verified(
 			try alice.verifying(
-				p.alice.provider, archived: archive, carrier: p.sent.output.carrier)
+				p.alice.provider, archived: archive, carrier: p.sent.carrier)
 		)
 	}
 
 	@Test("this member's own sent Update needs its carrier")
 	func thisMembersOwnSentUpdateNeedsItsCarrier() throws {
 		let p = try Self.proposed(framing: .encrypted)
-		let archive = try p.sent.output.verified.archive()
+		let archive = try p.sent.verified.archive()
 		_ = try Self.held(
-			try p.sent.group.verifying(
+			try p.b.verifying(
 				p.bob.provider, archived: archive, carrier: .init()))
 		_ = try Self.verified(
-			try p.sent.group.verifying(
-				p.bob.provider, archived: archive, carrier: p.sent.output.carrier))
+			try p.b.verifying(
+				p.bob.provider, archived: archive, carrier: p.sent.carrier))
 	}
 
 	@Test("altered content of a public proposal fails the signature check")
@@ -217,28 +217,28 @@ struct ProposalArchiveTests {
 		var alice = p.a
 		let seen = try Self.verified(
 			try Self.verify(
-				&alice, p.alice.provider, proposal: p.sent.output.message,
-				carrier: p.sent.output.carrier))
+				&alice, p.alice.provider, proposal: p.sent.message,
+				carrier: p.sent.carrier))
 		var content = try Saved.content(try seen.archive())
 		content.content.authenticatedData.append(0x01)
 		#expect(throws: MLS.CryptoError.self) {
 			_ = try alice.verifying(
 				p.alice.provider, archived: try Saved.archive(of: content),
-				carrier: p.sent.output.carrier)
+				carrier: p.sent.carrier)
 		}
 	}
 
 	@Test("this member's own public proposal needs its carrier")
 	func thisMembersOwnPublicProposalNeedsItsCarrier() throws {
 		let p = try Self.proposed(framing: .clear)
-		let archive = try p.sent.output.verified.archive()
+		let archive = try p.sent.verified.archive()
 		#expect(throws: Slim.UnresolvedReferences.self) {
-			_ = try p.sent.group.verifying(
+			_ = try p.b.verifying(
 				p.bob.provider, archived: archive, carrier: .init())
 		}
 		_ = try Self.verified(
-			try p.sent.group.verifying(
-				p.bob.provider, archived: archive, carrier: p.sent.output.carrier))
+			try p.b.verifying(
+				p.bob.provider, archived: archive, carrier: p.sent.carrier))
 	}
 
 	@Test("a rejected proposal has no archive")
