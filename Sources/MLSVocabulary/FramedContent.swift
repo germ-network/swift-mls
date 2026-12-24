@@ -2,12 +2,24 @@ import Foundation
 import MLSCodec
 import MLSFraming
 
+/// We make these frames generic to facilitate SlimMLS providing its own
+/// `Commit` and `Proposal` types
 extension MLS.Framing {
-	/// `select (FramedContent.content_type) { case application: opaque
-	/// application_data<V>; case proposal: Proposal proposal; case commit:
-	/// Commit commit; };` — tagged by `ContentType`, whose values (1/2/3)
-	/// are exactly `Content`'s own wire tag; there is no separate,
-	/// independent tag byte for the select.
+	/// The end of RFC 9420 §6's `FramedContent`, a content type and the body
+	/// it selects:
+	/// ```
+	/// ContentType content_type;
+	/// select (FramedContent.content_type) {
+	///   case application: opaque application_data<V>;
+	///   case proposal:    Proposal proposal;
+	///   case commit:      Commit commit;
+	/// };
+	/// ```
+	/// `Proposal` and `Commit` are the profile's own types. Each profile names
+	/// its version with a typealias, such as `MLS.RFC9420.Content`.
+	///
+	/// A private message carries the body without `content_type`; see
+	/// `encodeBody(to:)`.
 	public enum Content<Proposal, Commit>: Sendable, Equatable
 	where
 		Proposal: Sendable & Equatable & MLSCodable,
@@ -26,9 +38,18 @@ extension MLS.Framing {
 		}
 	}
 
-	/// `struct { opaque group_id<V>; uint64 epoch; Sender sender; opaque
-	/// authenticated_data<V>; ContentType content_type; select(...){...};
-	/// } FramedContent;`
+	/// RFC 9420 §6, over the profile's own `Proposal` and `Commit`:
+	/// ```
+	/// struct {
+	///   opaque group_id<V>;
+	///   uint64 epoch;
+	///   Sender sender;
+	///   opaque authenticated_data<V>;
+	///   ContentType content_type;
+	///   select (FramedContent.content_type) { ... };
+	/// } FramedContent;
+	/// ```
+	/// ``content`` holds both `content_type` and the `select`.
 	public struct FramedContent<Proposal, Commit>: Sendable, Equatable
 	where
 		Proposal: Sendable & Equatable & MLSCodable,
@@ -54,11 +75,11 @@ extension MLS.Framing {
 }
 
 extension MLS.Framing.Content {
-	/// The body alone, with no leading `ContentType` tag — RFC 9420's
-	/// `PrivateMessageContent` select carries this shape, since the
-	/// content type there is already known from the outer (unencrypted)
-	/// `PrivateMessage.content_type` field and isn't repeated inside the
-	/// encrypted plaintext.
+	/// Encodes the body without its `content_type`, intended for
+	/// `PrivateMessageContent` (RFC 9420 §6.3.1) and
+	/// `SlimPrivateMessageContent` (SlimMLS -01 §9.2).
+	///
+	/// The type is in the enclosing `PrivateMessage`, outside the encryption.
 	package func encodeBody(to writer: inout MLS.Writer) throws {
 		switch self {
 		case .application(let data): try writer.writeOpaque(data)
@@ -67,6 +88,8 @@ extension MLS.Framing.Content {
 		}
 	}
 
+	/// Decodes a body written by `encodeBody(to:)`, given the `content_type` from
+	/// the enclosing `PrivateMessage`.
 	package static func decodeBody(
 		contentType: MLS.ContentType, from reader: inout MLS.Reader
 	) throws -> Self {

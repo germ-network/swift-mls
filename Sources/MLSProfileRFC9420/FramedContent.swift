@@ -4,7 +4,10 @@ import MLSFraming
 import MLSVocabulary
 
 extension MLS.RFC9420 {
+	/// The content type and body of a ``FramedContent``.
 	public typealias Content = MLS.Framing.Content<Proposal, Commit>
+
+	/// RFC 9420 §6's `FramedContent`.
 	public typealias FramedContent = MLS.Framing.FramedContent<Proposal, Commit>
 
 	/// `struct { WireFormat wire_format; FramedContent content;
