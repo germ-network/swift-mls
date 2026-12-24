@@ -21,12 +21,14 @@ struct SharedFramingTests {
 		switch profile {
 		case .rfc9420:
 			try checkKnownAnswers(
-				remove: MLS.RFC9420.Proposal.remove(MLS.LeafIndex(value: 2)),
-				emptyCommit: MLS.RFC9420.Commit(proposals: [], path: nil))
+				MLS.RFC9420.self,
+				remove: .remove(MLS.LeafIndex(value: 2)),
+				emptyCommit: .init(proposals: [], path: nil))
 		case .slim:
 			try checkKnownAnswers(
-				remove: MLS.Slim.Proposal.remove(MLS.LeafIndex(value: 2)),
-				emptyCommit: MLS.Slim.Commit(proposals: [], path: nil))
+				MLS.Slim.self,
+				remove: .remove(MLS.LeafIndex(value: 2)),
+				emptyCommit: .init(proposals: [], path: nil))
 		}
 	}
 
@@ -70,10 +72,10 @@ struct SharedFramingTests {
 		0x01, 0xCC,  // authenticated_data
 	])
 
-	private func checkKnownAnswers<Proposal: MLSCodable, Commit: MLSCodable>(
-		remove: Proposal, emptyCommit: Commit
-	) throws where Proposal: Sendable & Equatable, Commit: Sendable & Equatable {
-		let cases: [(MLS.Framing.Content<Proposal, Commit>, [UInt8])] = [
+	private func checkKnownAnswers<P: MLS.Framing.Profile>(
+		_: P.Type, remove: P.Proposal, emptyCommit: P.Commit
+	) throws {
+		let cases: [(MLS.Framing.Content<P>, [UInt8])] = [
 			(.application(Data([0xDD, 0xEE])), [0x01, 0x02, 0xDD, 0xEE]),
 			// proposal_type = remove, removed = 2
 			(.proposal(remove), [0x02, 0x00, 0x03, 0x00, 0x00, 0x00, 0x02]),
@@ -90,7 +92,7 @@ struct SharedFramingTests {
 			let expected = Self.header + Data(body)
 			#expect(try framed.mlsEncoded() == expected)
 			#expect(
-				try MLS.Framing.FramedContent<Proposal, Commit>(
+				try MLS.Framing.FramedContent<P>(
 					mlsEncoded: expected)
 					== framed)
 		}

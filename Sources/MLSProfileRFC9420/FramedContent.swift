@@ -3,12 +3,14 @@ import MLSCodec
 import MLSFraming
 import MLSVocabulary
 
+extension MLS.RFC9420: MLS.Framing.Profile {}
+
 extension MLS.RFC9420 {
 	/// The content type and body of a ``FramedContent``.
-	public typealias Content = MLS.Framing.Content<Proposal, Commit>
+	public typealias Content = MLS.Framing.Content<MLS.RFC9420>
 
 	/// RFC 9420 §6's `FramedContent`.
-	public typealias FramedContent = MLS.Framing.FramedContent<Proposal, Commit>
+	public typealias FramedContent = MLS.Framing.FramedContent<MLS.RFC9420>
 
 	/// `struct { WireFormat wire_format; FramedContent content;
 	/// FramedContentAuthData auth; } AuthenticatedContent;`

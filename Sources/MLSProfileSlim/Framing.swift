@@ -7,6 +7,8 @@ import MLSGroupEngine
 import MLSTreeMath
 import MLSVocabulary
 
+extension MLS.Slim: MLS.Framing.Profile {}
+
 extension MLS.Slim {
 	/// -01 §9.2's `SlimProposal`: RFC 9420's `Proposal` with Add carrying a
 	/// ``KeyPackage`` and Update a ``LeafNode``; "Other proposal variants are
@@ -99,10 +101,10 @@ extension MLS.Slim {
 
 	/// The `select (content_type)` body of -01 §9.2's `SlimFramedContent`
 	/// and `SlimPrivateMessageContent`.
-	public typealias Content = MLS.Framing.Content<Proposal, Commit>
+	public typealias Content = MLS.Framing.Content<MLS.Slim>
 
 	/// -01 §9.2's `SlimFramedContent`.
-	public typealias FramedContent = MLS.Framing.FramedContent<Proposal, Commit>
+	public typealias FramedContent = MLS.Framing.FramedContent<MLS.Slim>
 
 	/// -01 §9.2:
 	/// ```

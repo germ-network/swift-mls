@@ -2,9 +2,13 @@ import Foundation
 import MLSCodec
 import MLSFraming
 
-/// We make these frames generic to facilitate SlimMLS providing its own
-/// `Commit` and `Proposal` types
 extension MLS.Framing {
+	/// A single protocol to express the types that have a different variant under SlimMLS
+	public protocol Profile {
+		associatedtype Proposal: Sendable, Equatable, MLSCodable
+		associatedtype Commit: Sendable, Equatable, MLSCodable
+	}
+
 	/// The end of RFC 9420 §6's `FramedContent`, a content type and the body
 	/// it selects:
 	/// ```
@@ -15,19 +19,15 @@ extension MLS.Framing {
 	///   case commit:      Commit commit;
 	/// };
 	/// ```
-	/// `Proposal` and `Commit` are the profile's own types. Each profile names
-	/// its version with a typealias, such as `MLS.RFC9420.Content`.
+	/// `Proposal` and `Commit` are the profile's. Each profile has a typealias
+	/// for its version, such as `MLS.RFC9420.Content`.
 	///
 	/// A private message carries the body without `content_type`; see
 	/// `encodeBody(to:)`.
-	public enum Content<Proposal, Commit>: Sendable, Equatable
-	where
-		Proposal: Sendable & Equatable & MLSCodable,
-		Commit: Sendable & Equatable & MLSCodable
-	{
+	public enum Content<P: Profile>: Sendable, Equatable {
 		case application(Data)
-		case proposal(Proposal)
-		case commit(Commit)
+		case proposal(P.Proposal)
+		case commit(P.Commit)
 
 		public var contentType: MLS.ContentType {
 			switch self {
@@ -38,7 +38,7 @@ extension MLS.Framing {
 		}
 	}
 
-	/// RFC 9420 §6, over the profile's own `Proposal` and `Commit`:
+	/// RFC 9420 §6, with the profile's `Proposal` and `Commit`:
 	/// ```
 	/// struct {
 	///   opaque group_id<V>;
@@ -50,20 +50,16 @@ extension MLS.Framing {
 	/// } FramedContent;
 	/// ```
 	/// ``content`` holds both `content_type` and the `select`.
-	public struct FramedContent<Proposal, Commit>: Sendable, Equatable
-	where
-		Proposal: Sendable & Equatable & MLSCodable,
-		Commit: Sendable & Equatable & MLSCodable
-	{
+	public struct FramedContent<P: Profile>: Sendable, Equatable {
 		public var groupID: Data
 		public var epoch: UInt64
 		public var sender: MLS.Sender
 		public var authenticatedData: Data
-		public var content: Content<Proposal, Commit>
+		public var content: Content<P>
 
 		public init(
 			groupID: Data, epoch: UInt64, sender: MLS.Sender, authenticatedData: Data,
-			content: Content<Proposal, Commit>
+			content: Content<P>
 		) {
 			self.groupID = groupID
 			self.epoch = epoch

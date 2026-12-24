@@ -80,8 +80,8 @@ let package = Package(
             // * the RFC 9420 wire vocabulary that is so far used unchanged
             //   (GroupContext, Capabilities, proposal bodies unchanged in
             //   draft-robert-mls-slim-01)
-            // * the framed content both RFC 9420 and SlimMLS profiles
-            //   instantiate with their own Proposal and Commit
+            // * the framed content both RFC 9420 and SlimMLS profiles use,
+            //   generic over the profile
             // * the shared WireError and GroupError
             // * the per-group state value types (Membership, EpochSecrets,
             //   RetentionPolicy)
