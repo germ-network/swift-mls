@@ -39,7 +39,7 @@ struct RosterTests {
 
 		// 2. Add Bob + Join
 		let bobMember = try SelfInteropTests.member("bob")
-		let addBob = try alice.commit(
+		let addBob = try alice.commitAndApply(
 			suite, proposals: [.proposal(.add(bobMember.keyPackage))],
 			signingKey: aliceMember.signingKey, randomness: .generate(suite))
 		alice = addBob.group
@@ -65,7 +65,7 @@ struct RosterTests {
 		_ = try bobStore.insert(proposed.verified, suite)
 
 		let charlieMember = try SelfInteropTests.member("charlie")
-		let commitUpdateAndAdd = try alice.commit(
+		let commitUpdateAndAdd = try alice.commitAndApply(
 			suite,
 			proposals: [.reference(bobRef), .proposal(.add(charlieMember.keyPackage))],
 			proposalStore: store,
@@ -78,7 +78,7 @@ struct RosterTests {
 		try assertRosterParity(bob)
 
 		// 4. Remove Charlie + Path
-		let removeCharlie = try alice.commit(
+		let removeCharlie = try alice.commitAndApply(
 			suite, proposals: [.proposal(.remove(MLS.LeafIndex(value: 2)))],
 			signingKey: aliceMember.signingKey, randomness: .generate(suite))
 		alice = removeCharlie.group
@@ -88,7 +88,7 @@ struct RosterTests {
 		try assertRosterParity(bob)
 
 		// 5. Path-only commit
-		let pathOnly = try bob.commit(
+		let pathOnly = try bob.commitAndApply(
 			suite, proposals: [], signingKey: bobMember.signingKey,
 			randomness: .generate(suite))
 		bob = pathOnly.group

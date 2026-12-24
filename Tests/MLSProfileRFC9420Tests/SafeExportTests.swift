@@ -81,7 +81,7 @@ struct SafeExportTests {
 		let e0 = try groupA.safeExportSecret(provider, componentID: 1)
 
 		// commit-construct + join (epoch 1)
-		let add = try groupA.commit(
+		let add = try groupA.commitAndApply(
 			provider, proposals: [.proposal(.add(bob.keyPackage))],
 			signingKey: alice.signingKey, randomness: .generate(provider))
 		groupA = add.group
@@ -94,7 +94,7 @@ struct SafeExportTests {
 		#expect(e1a != e0)
 
 		// process (epoch 2)
-		let pcs = try groupB.commit(
+		let pcs = try groupB.commitAndApply(
 			provider, proposals: [], signingKey: bob.signingKey,
 			randomness: .generate(provider))
 		groupB = pcs.group
@@ -118,7 +118,7 @@ struct SafeExportTests {
 		#expect(groupA.exporterTrees[0] != nil)  // built at create's install
 		_ = try groupA.safeExportSecret(provider, componentID: 3)
 
-		let add = try groupA.commit(
+		let add = try groupA.commitAndApply(
 			provider, proposals: [.proposal(.add(bob.keyPackage))],
 			signingKey: alice.signingKey, randomness: .generate(provider))
 		groupA = add.group
@@ -153,7 +153,7 @@ struct SafeExportTests {
 		let bob = try SelfInteropTests.member("bob")
 
 		var groupA = try SelfInteropTests.createGroup(alice)
-		let add = try groupA.commit(
+		let add = try groupA.commitAndApply(
 			provider, proposals: [.proposal(.add(bob.keyPackage))],
 			signingKey: alice.signingKey, randomness: .generate(provider))
 		groupA = add.group

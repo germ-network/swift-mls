@@ -185,12 +185,12 @@ extension MLS.RFC9420.Group {
 
 	/// The commit-authoring counterpart to `protectContent`: seals a
 	/// commit's `FramedContent` — already framed, signed, and
-	/// transcript-chained by `committing` under the OLD epoch's
+	/// transcript-chained by `commit` under the OLD epoch's
 	/// `wireFormat: .privateMessage` (see `signPrivate`) — as a
 	/// `PrivateMessage`, advancing the committer's own handshake ratchet
 	/// exactly as `protectContent` advances it for a proposal. Takes
 	/// `oldEpoch` explicitly: a commit is sent in the epoch it closes, and
-	/// `committing` seals on a copy of the pre-commit group whose current epoch
+	/// `commit` seals on a copy of the pre-commit group whose current epoch
 	/// IS `oldEpoch` (the successor is a not-yet-applied delta).
 	mutating func sealHandshakeCommit(
 		membershipIndex: Int,

@@ -183,13 +183,13 @@ enum CombinerTestSupport {
 			let attestationProposal = MLS.RFC9420.ProposalOrRef.proposal(
 				try attestation.proposal(componentID: codepoints.apqComponentID))
 
-			let pqEpoch0 = try MLS.RFC9420.Group.create(
+			var pqGroup = try MLS.RFC9420.Group.create(
 				pqProvider, groupID: pqCreation.groupID,
 				leafNode: pqCreation.leafNode,
 				leafSecretKey: pqCreation.leafSecretKey,
 				extensions: [infoExtension], epochSecret: pqCreation.epochSecret,
 				lifetimeCheck: .unchecked)
-			let pqTransition = try pqEpoch0.committing(
+			let pqSent = try pqGroup.commit(
 				pqProvider,
 				proposals: [
 					.proposal(.add(pqCreation.peerKeyPackage)),
@@ -199,12 +199,10 @@ enum CombinerTestSupport {
 				randomness: pqCreation.randomness,
 				lifetimeCheck: .unchecked,
 				includePath: false, psk: { _ in nil })
-			let pqAdopted = pqTransition.group
-			let pqSent = pqTransition.takeOutput()
 			guard let pqWelcome = pqSent.welcome else {
 				throw MLS.Combiner.Error.missingWelcome
 			}
-			var pqGroup = try pqSent.takePending().apply(onto: pqAdopted).group
+			pqGroup = try pqSent.takePending().apply(onto: pqGroup).group
 
 			var proposals = [
 				MLS.RFC9420.ProposalOrRef.proposal(
@@ -224,20 +222,20 @@ enum CombinerTestSupport {
 			}
 			proposals.append(attestationProposal)
 
-			let classicalEpoch0 = try MLS.RFC9420.Group.create(
+			var classicalGroup = try MLS.RFC9420.Group.create(
 				provider, groupID: classicalCreation.groupID,
 				leafNode: classicalCreation.leafNode,
 				leafSecretKey: classicalCreation.leafSecretKey,
 				extensions: [infoExtension],
 				epochSecret: classicalCreation.epochSecret,
 				lifetimeCheck: .unchecked)
-			let classicalTransition = try classicalEpoch0.committing(
+			let classicalSent = try classicalGroup.commit(
 				provider, proposals: proposals,
 				signingKey: classicalCreation.signingKey,
 				randomness: classicalCreation.randomness,
 				lifetimeCheck: .unchecked, includePath: false,
 				psk: store.resolver())
-			guard let classicalWelcome = classicalTransition.takeOutput().welcome else {
+			guard let classicalWelcome = classicalSent.welcome else {
 				throw MLS.Combiner.Error.missingWelcome
 			}
 			return MLS.Combiner.APQWelcome(

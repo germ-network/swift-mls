@@ -99,15 +99,14 @@ extension Fixture {
 		psk: (MLS.PreSharedKeyIdentifier) throws -> SecretBytes? = { _ in nil },
 		newIdentity: MLS.NewSigningIdentity? = nil, sign: MLS.SigningClosure? = nil
 	) throws -> Sent {
-		let transition = try group.committing(
+		var before = group
+		let sent = try before.commit(
 			member.provider, proposals: proposals, verifiedProposals: verifiedProposals,
 			carrier: carrier, sign: sign ?? member.sign,
 			randomness: path ? try .generate(member.provider) : nil,
 			lifetimeCheck: .unchecked, framing: framing, welcome: presentation,
 			psk: psk,
 			newIdentity: newIdentity)
-		let before = transition.group
-		let sent = transition.takeOutput()
 		let message = sent.message
 		let sentCarrier = sent.carrier
 		let sentWelcome = sent.welcome

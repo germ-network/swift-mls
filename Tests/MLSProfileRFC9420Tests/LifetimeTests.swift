@@ -20,8 +20,9 @@ struct LifetimeTests {
 		as alice: SelfInteropTests.Member, in group: MLS.RFC9420.Group,
 		store: MLS.RFC9420.ProposalStore = .init(),
 		proposals: [MLS.RFC9420.ProposalOrRef]? = nil
-	) throws -> MLS.RFC9420.Transition<MLS.RFC9420.SentCommit> {
-		try group.committing(
+	) throws -> MLS.RFC9420.SentCommit {
+		var group = group
+		return try group.commit(
 			provider, proposals: proposals ?? [.proposal(.add(added.keyPackage))],
 			proposalStore: store, signingKey: alice.signingKey,
 			randomness: .generate(provider), lifetimeCheck: check)
@@ -108,9 +109,9 @@ struct LifetimeTests {
 	func committingAsMembershipRejectsAddOfExpiredKeyPackage() throws {
 		let alice = try SelfInteropTests.member("alice")
 		let bob = try SelfInteropTests.member("bob", lifetime: Self.window)
-		let group = try SelfInteropTests.createGroup(alice)
+		var group = try SelfInteropTests.createGroup(alice)
 		Self.expectOutOfRange {
-			_ = try group.committing(
+			_ = try group.commit(
 				as: group.myLeafIndex, Self.provider,
 				proposals: [.proposal(.add(bob.keyPackage))],
 				signingKey: alice.signingKey,
@@ -179,15 +180,15 @@ struct LifetimeTests {
 		sendCheck: MLS.RFC9420.LifetimeCheck = .unchecked,
 		framing: MLS.RFC9420.Group.HandshakeFraming
 	) throws -> Setup {
-		let pair = try ProposalValidationTests.pair()
+		var pair = try ProposalValidationTests.pair()
 		let carol = try SelfInteropTests.member("carol", lifetime: carolLifetime)
-		let transition = try pair.groupA.committing(
+		let sent = try pair.groupA.commit(
 			provider, proposals: [.proposal(.add(carol.keyPackage))],
 			signingKey: pair.alice.signingKey, randomness: .generate(provider),
 			lifetimeCheck: sendCheck, framing: framing)
 		return Setup(
 			alice: pair.alice, bob: pair.groupB, carol: carol,
-			message: transition.output.message)
+			message: sent.message)
 	}
 
 	private static func publicCommit(_ setup: Setup) throws -> MLS.RFC9420.PublicMessage {

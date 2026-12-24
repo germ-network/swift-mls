@@ -37,7 +37,7 @@ struct EpochExhaustionTests {
 		group.context.epoch = .max
 		for includePath in [true, false] {
 			#expect(throws: MLS.RFC9420.GroupError.epochExhausted) {
-				_ = try group.committing(
+				_ = try group.commit(
 					provider, proposals: [.proposal(.add(bob.keyPackage))],
 					signingKey: alice.signingKey,
 					randomness: .generate(provider),

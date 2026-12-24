@@ -272,24 +272,24 @@ import Testing
 		#expect(sent.after.roster.first?.presentation.signatureKey == rotated.publicKey)
 	}
 
-	@Test("committing returns the old epoch; applying its pending advances it")
-	func committingDoesNotAdvanceEpoch() throws {
+	@Test("commit leaves the epoch; applying its pending advances it")
+	func commitDoesNotAdvanceEpoch() throws {
 		let alice = try Fixture.member()
 		let bob = try Fixture.member(identity: "bob")
-		let group = try alice.create()
-		let transition = try group.committing(
+		let original = try alice.create()
+		var group = original
+		let sent = try group.commit(
 			alice.provider, proposals: [Fixture.add(bob)], carrier: bob.carrier,
 			sign: alice.sign, randomness: nil, lifetimeCheck: .unchecked)
-		let before = transition.group
-		let pending = transition.takeOutput().takePending()
+		let pending = sent.takePending()
 
-		#expect(before.epoch == 0)
-		#expect(pending.base == group.context)
+		#expect(group.epoch == 0)
+		#expect(pending.base == original.context)
 		#expect(pending.newContext.epoch == 1)
-		let applied = try pending.apply(onto: before)
+		let applied = try pending.apply(onto: group)
 		#expect(applied.group.epoch == 1)
 		#expect(applied.group.roster.count == 2)
-		#expect(group.epoch == 0)
+		#expect(original.epoch == 0)
 	}
 
 	@Test("applying this member's own commit does not run the group's post-commit check")

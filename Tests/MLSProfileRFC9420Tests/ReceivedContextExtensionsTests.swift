@@ -17,7 +17,7 @@ import Testing
 		let bob = try SelfInteropTests.member("bob", capabilityExtensions: [extType])
 
 		var groupA = try SelfInteropTests.createGroup(alice)
-		let add = try groupA.commit(
+		let add = try groupA.commitAndApply(
 			provider, proposals: [.proposal(.add(bob.keyPackage))],
 			signingKey: alice.signingKey, randomness: .generate(provider))
 		groupA = add.group
@@ -31,7 +31,7 @@ import Testing
 			MLS.RFC9420.Extension(
 				type: .init(.requiredCapabilities), data: Data(writer.bytes))
 		]
-		let gce = try groupA.commit(
+		let gce = try groupA.commitAndApply(
 			provider, proposals: [.proposal(.groupContextExtensions(proposed))],
 			signingKey: alice.signingKey, randomness: .generate(provider))
 		groupA = gce.group

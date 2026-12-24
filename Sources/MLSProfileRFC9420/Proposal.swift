@@ -41,7 +41,7 @@ extension MLS.RFC9420 {
 		/// on request: emit by constructing this case, accept by naming the type
 		/// in `MLS.RFC9420.customProposalTypes` for the receive scope. The body is
 		/// surfaced as `CommitEffect.customProposal` and never interpreted. A
-		/// default type here is refused at `committing`
+		/// default type here is refused at `commit`
 		/// (`customProposalUsesDefaultType`).
 		case custom(type: ProposalType, body: Data)
 	}
