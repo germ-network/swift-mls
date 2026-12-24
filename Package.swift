@@ -47,16 +47,6 @@ let package = Package(
         // (grpc-swift 2 requires macOS 15+; the executable target below is
         // the sole consumer). Pinned major versions keep the checked-in
         // generated stubs valid.
-        //
-        // swift-certificates is pulled in transitively by grpc-swift-nio-transport.
-        // Its released line (≤1.20.0) caps swift-crypto at `..<5.0.0`, so it
-        // cannot resolve against swift-crypto 5; main has widened the cap to
-        // `..<6.0.0` but is unreleased. Pinned to that main commit as a root
-        // constraint to override the transitive cap — replace with the released
-        // version (≥ the first 1.x that permits swift-crypto 5) once it cuts.
-        .package(
-            url: "https://github.com/apple/swift-certificates.git",
-            revision: "9ad45b63b0d6529637e61101a6ad1e41ddf7964c"),
         .package(url: "https://github.com/grpc/grpc-swift-2.git", from: "2.0.0"),
         .package(url: "https://github.com/grpc/grpc-swift-protobuf.git", from: "2.0.0"),
         .package(url: "https://github.com/grpc/grpc-swift-nio-transport.git", from: "2.0.0"),
