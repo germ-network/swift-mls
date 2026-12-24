@@ -337,8 +337,7 @@ import Testing
 		}
 		let retried = try Fixture.outcome(
 			try received.group.validating(
-				bob.provider, held: held, carrier: sent.carrier,
-				lifetimeCheck: .unchecked),
+				bob.provider, held: held, carrier: sent.carrier),
 			received.group)
 		#expect(try retried.applied.context == sent.after.context)
 	}
@@ -584,8 +583,7 @@ import Testing
 		let held = try #require(first.unresolved)
 		let retried = try Fixture.outcome(
 			try first.group.validating(
-				bob.provider, held: held, carrier: sent.carrier,
-				lifetimeCheck: .unchecked),
+				bob.provider, held: held, carrier: sent.carrier),
 			first.group)
 		#expect(retried.rejection is Rejected)
 	}
@@ -692,14 +690,12 @@ import Testing
 		let moved = try Fixture.receive(b, bob, try Fixture.commit(a, alice)).applied
 		#expect(throws: MLS.GroupError.wrongEpoch(expected: 2, actual: 1)) {
 			try moved.validating(
-				bob.provider, held: held, carrier: sent.carrier,
-				lifetimeCheck: .unchecked)
+				bob.provider, held: held, carrier: sent.carrier)
 		}
 		let other = try Fixture.pair(groupID: Data("other".utf8))
 		#expect(throws: MLS.GroupError.wrongGroup) {
 			try other.b.validating(
-				bob.provider, held: held, carrier: sent.carrier,
-				lifetimeCheck: .unchecked)
+				bob.provider, held: held, carrier: sent.carrier)
 		}
 	}
 

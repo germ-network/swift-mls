@@ -237,6 +237,9 @@ struct CustomProposalTests {
 			switch consume validation {
 			case .pending(let pending): return pending.effects.events
 			case .rejected(let rejection): throw rejection.reason
+			case .unresolved:
+				Issue.record("expected .pending, got .unresolved")
+				return []
 			}
 		}
 		#expect(events.contains(.customProposal(type: Self.typedPoint, body: Self.body)))

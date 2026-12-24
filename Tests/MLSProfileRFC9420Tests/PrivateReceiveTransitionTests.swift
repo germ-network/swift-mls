@@ -77,13 +77,15 @@ struct PrivateReceiveTransitionTests {
 			#expect(advanced.context.epoch == baseEpoch + 1)
 		case .rejected(let rejection):
 			Issue.record("expected .pending, got .rejected: \(rejection.reason)")
+		case .unresolved:
+			Issue.record("expected .pending, got .unresolved")
 		}
 	}
 
 	/// An authentic but invalid commit is `.rejected`, not thrown: its
 	/// consumption is kept (a §9.2 MUST — the AEAD opened), and the app (the AS)
-	/// learns who sent it. Here Bob's proposal store lacks the referenced
-	/// proposal Alice committed, so validation fails after a successful decrypt.
+	/// learns who sent it. Here Bob's store holds the referenced
+	/// proposal Alice committed under a stale epoch, so validation fails after a successful decrypt.
 	@Test("an authentic-but-invalid commit is .rejected with its consumption kept")
 	func validatingPrivateCommitRejectedKeepsConsumption() throws {
 		let provider = Self.provider
@@ -114,10 +116,16 @@ struct PrivateReceiveTransitionTests {
 			return
 		}
 
-		// Bob validates with an EMPTY store — the reference cannot resolve, so the
+		// Bob's store holds the referenced proposal under a stale epoch, so the
 		// (authentically framed) commit is rejected AFTER its AEAD opened.
+		var bobStore = MLS.RFC9420.ProposalStore()
+		try bobStore.insertMigratedOwnUpdate(
+			ref,
+			MLS.RFC9420.StoredProposal(
+				proposal: try #require(verified.proposal), sender: verified.sender,
+				epoch: epoch + 7, groupID: verified.groupID))
 		let validation = try bob.validate(
-			provider, decryptingCommit: privateCommit, proposals: .init(),
+			provider, decryptingCommit: privateCommit, proposals: bobStore,
 			psk: { _ in nil })
 		switch consume validation {
 		case .pending:
@@ -125,6 +133,8 @@ struct PrivateReceiveTransitionTests {
 		case .rejected(let rejection):
 			#expect(rejection.sender == aliceLeaf)
 			#expect(rejection.epoch == epoch)
+		case .unresolved:
+			Issue.record("expected .rejected, got .unresolved")
 		}
 
 		// The consumption was kept on Bob's group: a replay is rejected.
@@ -132,7 +142,7 @@ struct PrivateReceiveTransitionTests {
 			throws: MLS.RFC9420.GroupError.generationAlreadyConsumed(generation: 0)
 		) {
 			_ = try bob.validate(
-				provider, decryptingCommit: privateCommit, proposals: .init(),
+				provider, decryptingCommit: privateCommit, proposals: bobStore,
 				psk: { _ in nil })
 		}
 	}

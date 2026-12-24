@@ -394,7 +394,10 @@ extension MLS.Slim.Group {
 				verified: MLS.Slim.VerifiedProposal(
 					sender: myLeafIndex, epoch: context.epoch,
 					groupID: context.groupID,
-					proposal: proposal, ref: ref, resolved: resolved)))
+					proposal: proposal, ref: ref, resolved: resolved,
+					content: MLS.Slim.AuthenticatedContent(
+						wireFormat: framing.wireFormat, content: framed,
+						auth: auth))))
 	}
 
 	/// `framed` as a public message, with its signature_ref's bytes added to
@@ -489,10 +492,12 @@ extension MLS.Slim.Group {
 		_ list: [MLS.Slim.ProposalOrRef], sender: MLS.LeafIndex,
 		verifiedProposals: [MLS.Slim.VerifiedProposal],
 		from resolver: MLS.Slim.LargeObjectResolver,
-		using provider: any MLS.CipherSuiteProvider
+		using provider: any MLS.CipherSuiteProvider,
+		collectingUnknownProposals: Bool = false
 	) throws -> [(proposal: MLS.Slim.ResolvedProposal, sender: MLS.Sender)] {
 		var result: [(proposal: MLS.Slim.ResolvedProposal, sender: MLS.Sender)] = []
 		var missing: Set<MLS.Slim.ReferenceID> = []
+		var unknown: Set<MLS.HashReference> = []
 		for entry in list {
 			switch entry {
 			case .proposal(let proposal):
@@ -514,7 +519,13 @@ extension MLS.Slim.Group {
 					let verified = verifiedProposals.first(where: {
 						$0.ref == ref
 					})
-				else { throw MLS.GroupError.unknownProposalReference }
+				else {
+					guard collectingUnknownProposals else {
+						throw MLS.GroupError.unknownProposalReference
+					}
+					unknown.insert(ref)
+					continue
+				}
 				guard verified.groupID == context.groupID else {
 					throw MLS.GroupError.wrongGroup
 				}
@@ -524,6 +535,9 @@ extension MLS.Slim.Group {
 				}
 				result.append((verified.resolved, .member(verified.sender)))
 			}
+		}
+		if !unknown.isEmpty {
+			throw MLS.Slim.UnresolvedProposalList(objects: missing, proposals: unknown)
 		}
 		if !missing.isEmpty { throw MLS.Slim.UnresolvedReferences(missing: missing) }
 		return result

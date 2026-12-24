@@ -22,6 +22,11 @@ extension MLS.Slim {
 		}
 	}
 
+	struct UnresolvedProposalList: Error {
+		let objects: Set<ReferenceID>
+		let proposals: Set<MLS.HashReference>
+	}
+
 	/// The references a structure needs that no candidate has been supplied
 	/// for yet (-01 §6 step 3). Not a validation failure: the caller may
 	/// fetch the objects, add them to the resolver and try again, or drop

@@ -117,10 +117,9 @@ extension MLS.GroupEngine.Core {
 			groupRequirements: groupRequirements,
 			currentTime: currentTime, provider: provider)
 
-		// 3: §12.4.2 makes PSK availability its own step before the tree is
-		// touched ("Verify that all PreSharedKey proposals in the proposals
-		// vector are available"). Resolved in proposal order and reused below.
-		let resolvedPsks = try resolvedPsks(for: kinds, external: psk)
+		// 3: resumption PSKs and the checks below need no caller PSK, so they
+		// run before asking the caller for PSKs.
+		try preflightResumptionPsks(kinds)
 
 		// 4: path-required. §12.4's pseudocode and §17.4's registry table give
 		// the four-type set (update, remove, external_init,
@@ -321,6 +320,10 @@ extension MLS.GroupEngine.Core {
 				leafCount: provisionalTree.leafCount)
 		}
 
+		// Ask for PSKs last: an invalid commit should be rejected earlier.
+		// If PSKs are missing, we can still retry.
+		let resolvedPsks = try resolvedPsks(for: kinds, external: psk)
+
 		// 10-12: confirmed transcript hash from the framed commit input bytes,
 		// new context, PSK secret, key-schedule advance, and the confirmation
 		// tag, compared in constant time.
@@ -362,19 +365,45 @@ extension MLS.GroupEngine.Core {
 		return extensions
 	}
 
-	/// PSKs in proposal order, each encoded with its secret.
+	/// Throws if a resumption PSK among `kinds` is unusable.
+	func preflightResumptionPsks(
+		_ kinds: [MLS.GroupEngine.ProposalKind<P.Leaf, P.KeyPackage>]
+	) throws {
+		for kind in kinds {
+			guard case .preSharedKey(let id) = kind, case .resumption = id else {
+				continue
+			}
+			guard try resolvedPsk(for: id, external: { _ in nil }) != nil else {
+				throw MLS.GroupError.unresolvedPreSharedKey
+			}
+		}
+	}
+
+	/// PSKs in proposal order, each encoded with its secret. Every external
+	/// id is asked for, so a caller sees all that are unavailable; the first
+	/// failure in proposal order is thrown.
 	func resolvedPsks(
 		for kinds: [MLS.GroupEngine.ProposalKind<P.Leaf, P.KeyPackage>],
 		external: (MLS.PreSharedKeyIdentifier) throws -> SecretBytes?
 	) throws -> [(encodedID: Data, psk: SecretBytes)] {
+		var firstFailure: (any Error)?
 		var resolved: [(encodedID: Data, psk: SecretBytes)] = []
 		for kind in kinds {
 			guard case .preSharedKey(let id) = kind else { continue }
-			guard let secret = try resolvedPsk(for: id, external: external) else {
-				throw MLS.GroupError.unresolvedPreSharedKey
+			do {
+				guard let secret = try resolvedPsk(for: id, external: external)
+				else {
+					firstFailure =
+						firstFailure
+						?? MLS.GroupError.unresolvedPreSharedKey
+					continue
+				}
+				resolved.append((try id.mlsEncoded(), secret))
+			} catch {
+				firstFailure = firstFailure ?? error
 			}
-			resolved.append((try id.mlsEncoded(), secret))
 		}
+		if let firstFailure { throw firstFailure }
 		return resolved
 	}
 

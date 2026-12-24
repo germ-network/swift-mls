@@ -45,7 +45,8 @@ extension Fixture {
 
 	static func member(
 		_ suite: MLS.CipherSuite = .init(id: 0x0001), identity: String = "alice",
-		capabilities: MLS.Capabilities? = nil
+		capabilities: MLS.Capabilities? = nil,
+		lifetime: MLS.Lifetime = MLS.Lifetime(notBefore: 0, notAfter: .max)
 	) throws -> Member {
 		let signer = try Signer(suite, identity: identity)
 		let provider = signer.provider
@@ -55,7 +56,7 @@ extension Fixture {
 			[
 				MLS.Slim.KeyPackage.BatchEntry(
 					initKey: initKey, encryptionKey: leafKey,
-					lifetime: MLS.Lifetime(notBefore: 0, notAfter: .max),
+					lifetime: lifetime,
 					capabilities: capabilities ?? slimCapabilities(suite))
 			], signatureKey: signer.publicKey, credential: signer.credential,
 			sign: signer.signingClosure, using: provider)

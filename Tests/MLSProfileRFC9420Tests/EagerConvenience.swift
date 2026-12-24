@@ -170,6 +170,11 @@ extension MLS.RFC9420.Group {
 			try adopt(pending)
 		case .rejected(let rejection):
 			throw rejection.reason
+		case .unresolved(let held):
+			throw held.preSharedKeyFailures.first?.error
+				?? (held.missingProposals.isEmpty
+					? MLS.RFC9420.GroupError.unresolvedPreSharedKey
+					: MLS.RFC9420.GroupError.unknownProposalReference)
 		}
 	}
 

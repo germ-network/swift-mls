@@ -5,6 +5,8 @@ import MLSProfileSlim
 import MLSVocabulary
 import Testing
 
+@testable import MLSProfileSlim
+
 /// Standalone proposals and commits by reference.
 @Suite struct ProposalTests {
 	typealias Slim = MLS.Slim
@@ -156,11 +158,13 @@ import Testing
 	}
 
 	@Test(
-		"a commit naming a proposal ref absent from verifiedProposals is rejected")
+		"a commit naming a proposal ref absent from verifiedProposals is refused, or held when private"
+	)
 	func unknownReferenceRejected() throws {
 		let (alice, bob, a, b) = try Fixture.pair()
-		let unknown = Slim.ProposalOrRef.reference(
-			MLS.HashReference(Data(repeating: 3, count: alice.provider.hashSize)))
+		let unknownRef = MLS.HashReference(
+			Data(repeating: 3, count: alice.provider.hashSize))
+		let unknown = Slim.ProposalOrRef.reference(unknownRef)
 		#expect(throws: MLS.GroupError.unknownProposalReference) {
 			try Fixture.commit(a, alice, proposals: [unknown])
 		}
@@ -181,7 +185,7 @@ import Testing
 		}
 		let received = try Fixture.receive(
 			b, bob, privateForged.message, carrier: privateForged.carrier)
-		#expect(received.rejection as? MLS.GroupError == .unknownProposalReference)
+		#expect(received.unresolved?.missingProposals == [unknownRef])
 	}
 
 	@Test(
@@ -285,8 +289,13 @@ import Testing
 		}
 		#expect(throws: MLS.GroupError.notACommit) {
 			try b.validating(
-				bob.provider, held: held, carrier: sent.carrier,
-				lifetimeCheck: .unchecked)
+				bob.provider, held: held, carrier: sent.carrier)
+		}
+
+		var other = live
+		other.core.context.confirmedTranscriptHash.append(0x01)
+		#expect(throws: MLS.GroupError.staleBase) {
+			try other.verifying(bob.provider, held: held, carrier: sent.carrier)
 		}
 	}
 

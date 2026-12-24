@@ -184,7 +184,7 @@ import Testing
 	}
 
 	@Test(
-		"a psk closure that throws UnresolvedReferences rejects a private commit instead of holding it"
+		"a psk closure that throws UnresolvedReferences holds a private commit as a PSK failure"
 	)
 	func pskFailureIsNotAMissingReference() throws {
 		let (alice, bob, a, b) = try Fixture.pair()
@@ -196,10 +196,22 @@ import Testing
 		let sent = try Fixture.commit(
 			a, alice, proposals: [.proposal(.preSharedKey(identifier))], path: false,
 			framing: .encrypted, psk: { _ in secret })
-		let failure = MLS.Slim.UnresolvedReferences(missing: [])
+		let failure = MLS.Slim.UnresolvedReferences(
+			missing: [
+				MLS.Slim.ReferenceID(
+					MLS.Slim.HPKECiphertextRef(
+						Data(
+							repeating: 0x99,
+							count: alice.provider.hashSize)))
+			])
 		let received = try Fixture.receive(
 			b, bob, sent.message, carrier: sent.carrier, psk: { _ in throw failure })
-		#expect(received.rejection as? MLS.Slim.UnresolvedReferences == failure)
+		let held = try #require(received.unresolved)
+		#expect(held.missing.isEmpty)
+		#expect(held.preSharedKeyFailures.map(\.id) == [identifier])
+		#expect(
+			held.preSharedKeyFailures.first?.error as? MLS.Slim.UnresolvedReferences
+				== failure)
 	}
 
 	@Test(

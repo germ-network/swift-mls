@@ -49,7 +49,7 @@ extension MLS.Slim.Group {
 	///
 	/// - A commit with an unresolvable reference returns `.unresolved`: its key
 	///   is spent, so retry with
-	///   ``validating(_:held:carrier:verifiedProposals:psk:lifetimeCheck:)``.
+	///   ``validating(_:held:carrier:verifiedProposals:psk:)``.
 	/// - A commit that opens but isn't valid returns `.rejected`: its key is spent.
 	///
 	/// For now, save the group once you're finished with the message: either after
@@ -83,8 +83,7 @@ extension MLS.Slim.Group {
 		held message: MLS.Slim.UnresolvedMessage,
 		carrier: MLS.Slim.LargeObjectCarrier,
 		verifiedProposals: [MLS.Slim.VerifiedProposal] = [],
-		psk: (MLS.PreSharedKeyIdentifier) throws -> SecretBytes? = { _ in nil },
-		lifetimeCheck: MLS.LifetimeCheck
+		psk: (MLS.PreSharedKeyIdentifier) throws -> SecretBytes? = { _ in nil }
 	) throws -> MLS.Slim.CommitValidation {
 		try requireCurrent(message)
 		guard case .commit = message.frame.content.content.content else {
@@ -93,7 +92,7 @@ extension MLS.Slim.Group {
 		return privateCommitOutcome(
 			provider, message.frame, carrier: carrier,
 			verifiedProposals: verifiedProposals, psk: psk,
-			lifetimeCheck: lifetimeCheck)
+			lifetimeCheck: message.lifetimeCheck)
 	}
 
 	/// Verifies a public proposal and resolves its slim references. Spends no
@@ -197,6 +196,7 @@ extension MLS.Slim.Group {
 		guard held.frame.content.content.groupID == context.groupID else {
 			throw MLS.GroupError.wrongGroup
 		}
+		guard held.base == context else { throw MLS.GroupError.staleBase }
 	}
 
 	private static func notThe(_ kind: MLS.ContentType) -> MLS.GroupError {
@@ -294,6 +294,8 @@ extension MLS.Slim.Group {
 	}
 
 	/// The outcome of a private commit whose key is spent: nothing throws.
+	/// Missing objects, missing proposals and a failed PSK are held for a
+	/// retry; anything else is a rejection.
 	func privateCommitOutcome(
 		_ provider: any MLS.CipherSuiteProvider, _ frame: Frame,
 		carrier: MLS.Slim.LargeObjectCarrier,
@@ -301,6 +303,16 @@ extension MLS.Slim.Group {
 		psk: (MLS.PreSharedKeyIdentifier) throws -> SecretBytes?,
 		lifetimeCheck: MLS.LifetimeCheck
 	) -> MLS.Slim.CommitValidation {
+		var resolution = MLS.PreSharedKeyResolution()
+		func held(
+			objects: Set<MLS.Slim.ReferenceID>, proposals: Set<MLS.HashReference>
+		) -> MLS.Slim.CommitValidation {
+			.unresolved(
+				MLS.Slim.UnresolvedMessage(
+					missing: objects, missingProposals: proposals,
+					preSharedKeyFailures: resolution.failures, frame: frame,
+					base: context, lifetimeCheck: lifetimeCheck))
+		}
 		func rejected(_ reason: any Error) -> MLS.Slim.CommitValidation {
 			.rejected(
 				MLS.CommitRejection(
@@ -311,15 +323,18 @@ extension MLS.Slim.Group {
 			let outcome = try commitOutcome(
 				provider, frame, carrier: carrier,
 				verifiedProposals: verifiedProposals,
-				psk: psk, lifetimeCheck: lifetimeCheck, verifying: nil)
+				psk: { try resolution.resolve($0, with: psk) },
+				lifetimeCheck: lifetimeCheck, verifying: nil)
 			switch consume outcome {
 			case .success(let pending): return .pending(pending)
-			case .failure(let error): return rejected(error)
+			case .failure(let error):
+				return resolution.failures.isEmpty
+					? rejected(error) : held(objects: [], proposals: [])
 			}
+		} catch let error as MLS.Slim.UnresolvedProposalList {
+			return held(objects: error.objects, proposals: error.proposals)
 		} catch let error as MLS.Slim.UnresolvedReferences {
-			return .unresolved(
-				MLS.Slim.UnresolvedMessage(
-					missing: error.missing, frame: frame))
+			return held(objects: error.missing, proposals: [])
 		} catch {
 			return rejected(error)
 		}
@@ -328,9 +343,10 @@ extension MLS.Slim.Group {
 	/// -01 §9.5 on an authentic commit: resolve (path HPKE keys and
 	/// ciphertexts optional), verify a public commit's referenced signature,
 	/// then validate and derive the next epoch. Throws
-	/// ``MLS/Slim/UnresolvedReferences`` for anything unresolved, and the
-	/// resolution and signature errors. An engine failure is returned, since
-	/// `psk` can itself throw `UnresolvedReferences`.
+	/// ``MLS/Slim/UnresolvedReferences`` for anything unresolved
+	/// (``MLS/Slim/UnresolvedProposalList`` when a private commit also names
+	/// unknown proposals), and the resolution and signature errors. An engine
+	/// failure is returned, since `psk` can itself throw `UnresolvedReferences`.
 	/// `publicMessage` is the public message whose signature_ref to verify.
 	func commitOutcome(
 		_ provider: any MLS.CipherSuiteProvider, _ frame: Frame,
@@ -348,9 +364,14 @@ extension MLS.Slim.Group {
 		}
 		let resolver = try resolver(carrier: carrier, using: provider)
 		var missing: Set<Slim.ReferenceID> = []
+		var missingProposals: Set<MLS.HashReference> = []
 		func resolving<Value>(_ body: () throws -> Value) throws -> Value? {
 			do { return try body() } catch let error as Slim.UnresolvedReferences {
 				missing.formUnion(error.missing)
+				return nil
+			} catch let error as Slim.UnresolvedProposalList {
+				missing.formUnion(error.objects)
+				missingProposals.formUnion(error.proposals)
 				return nil
 			}
 		}
@@ -359,7 +380,7 @@ extension MLS.Slim.Group {
 			try resolvedProposals(
 				commit.proposals, sender: frame.sender,
 				verifiedProposals: verifiedProposals, from: resolver,
-				using: provider)
+				using: provider, collectingUnknownProposals: publicMessage == nil)
 		}
 		let pathLeafOrNone = try resolving {
 			try commit.path.map {
@@ -402,6 +423,10 @@ extension MLS.Slim.Group {
 			frame, from: resolver, using: provider, missing: &missing)
 		guard missing.isEmpty, let resolved, let pathLeaf = pathLeafOrNone, let signature
 		else {
+			if !missingProposals.isEmpty {
+				throw Slim.UnresolvedProposalList(
+					objects: missing, proposals: missingProposals)
+			}
 			throw Slim.UnresolvedReferences(missing: missing)
 		}
 		if let publicMessage {
@@ -430,13 +455,19 @@ extension MLS.Slim.Group {
 			return .success(
 				Slim.PendingCommit(
 					try core.validatedCommit(
-						input, memberships: [membership], psk: psk,
+						input, memberships: [membership],
+						psk: psk,
 						currentTime: lifetimeCheck.unixSeconds,
 						provider: provider,
 						postCommitCheck: postCommitCheck),
 					learnedKeys: learnedKeys,
 					learnedSignatures: learnedSignatures,
-					welcomeInputs: nil, confirmationTag: confirmationTag))
+					welcomeInputs: nil, confirmationTag: confirmationTag,
+					opened: publicMessage == nil
+						? Slim.PendingCommit.OpenedCommit(
+							content: frame.content,
+							lifetimeCheck: lifetimeCheck)
+						: nil))
 		} catch MLS.TreeKEM.TreeError.unresolvedPathSecretCiphertext(
 			let pathIndex, let position)
 		{
@@ -499,7 +530,9 @@ extension MLS.Slim.Group {
 		} catch let error as MLS.Slim.UnresolvedReferences {
 			return .unresolved(
 				MLS.Slim.UnresolvedMessage(
-					missing: error.missing, frame: frame))
+					missing: error.missing, missingProposals: [],
+					preSharedKeyFailures: [], frame: frame, base: context,
+					lifetimeCheck: .unchecked))
 		} catch {
 			return .rejected(
 				MLS.CommitRejection(
@@ -540,6 +573,7 @@ extension MLS.Slim.Group {
 		return MLS.Slim.VerifiedProposal(
 			sender: frame.sender, epoch: frame.content.content.epoch,
 			groupID: context.groupID, proposal: proposal,
-			ref: try frame.content.proposalRef(provider), resolved: resolved)
+			ref: try frame.content.proposalRef(provider), resolved: resolved,
+			content: frame.content)
 	}
 }

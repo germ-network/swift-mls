@@ -7,31 +7,30 @@ import MLSGroupEngine
 import MLSKeySchedule
 import MLSTreeKEM
 import MLSTreeMath
+import MLSVocabulary
 import SecretBytes
 
-// D17 — the handshake state machine expressed in types. The
+// The handshake state machine expressed in types. The
 // `Transition`/`PendingCommit` foundation (the interleaved-consumption fix); the
 // public two-step entry point for a public-framed commit is `validating(commit:)`
 // (see `CommitProcessing.swift`), and for a join `Group.joining` → `PendingJoin`
-// (see `Group.swift`). Private framing, the send side, the per-membership key
-// install, eviction, the §5.3.1 credential effects, and the join-side seam were
-// added across the D17/D18 slices.
+// (see `Group.swift`).
 
 extension MLS.RFC9420 {
-	/// D12b made structural, with a **lazy** snapshot (D17 §2/H2): a state
-	/// advance hands back the live `group` to adopt and the `output` to act on,
-	/// and `snapshot()` computes the persisted form on demand — so a receive
-	/// path that produces many transitions does not pay the snapshot encoding
-	/// for each. The three are obtainable only together, which is what keeps
-	/// outputs from separating from the state that must be persisted with them.
+	/// The result of advancing the group: the live `group` to adopt and the
+	/// `output` to act on. `snapshot()` computes the persisted form on demand,
+	/// so a receive path that produces many transitions does not pay the
+	/// snapshot encoding for each. The three are obtainable only together,
+	/// which keeps outputs from separating from the state that must be
+	/// persisted with them.
 	///
-	/// `~Copyable` when `Output` is (a `PendingCommit` output makes the whole
+	/// `~Copyable` when `Output` is (a `SentCommit` output makes the whole
 	/// transition linear); an ordinary value when `Output` is copyable.
 	///
 	/// Read `group` first (it is `Copyable`); `takeOutput()` then consumes the
 	/// transition to hand back the `output` — a transition is consumed exactly
 	/// once. That accessor, not `@frozen`, is how a `~Copyable` `output` (e.g. a
-	/// `PendingCommit`) crosses a module boundary: a non-frozen public type's
+	/// `SentCommit`) crosses a module boundary: a non-frozen public type's
 	/// stored property cannot be partially consumed by another module, and this
 	/// type deliberately makes no `@frozen` layout promise.
 	public struct Transition<Output: ~Copyable & Sendable>: ~Copyable, Sendable {
@@ -53,7 +52,7 @@ extension MLS.RFC9420 {
 
 		/// Consume the transition, handing back its output
 		///
-		/// This is the supported way to move a `~Copyable` `Output` (e.g. `PendingCommit` / `CommitValidation`)
+		/// This is the supported way to move a `~Copyable` `Output` (e.g. `SentCommit`)
 		/// out of the transition.
 		/// For a `Copyable` `Output`, reading `.output` directly is equivalent.
 		public consuming func takeOutput() -> Output {
@@ -125,6 +124,22 @@ extension MLS.RFC9420 {
 		/// it is committer misbehaviour the application (RFC 9420 §5.3.1's
 		/// Authentication Service) may act on.
 		case rejected(CommitRejection)
+		case unresolved(UnresolvedCommit)
+	}
+
+	struct OpenedCommit: Sendable {
+		let content: AuthenticatedContent
+		let lifetimeCheck: LifetimeCheck
+	}
+
+	public struct UnresolvedCommit: Sendable {
+		public let missingProposals: Set<MLS.HashReference>
+		public let preSharedKeyFailures: [MLS.PreSharedKeyFailure]
+		public let sender: MLS.LeafIndex
+		public var epoch: UInt64 { content.content.epoch }
+		let content: AuthenticatedContent
+		let base: GroupContext
+		let lifetimeCheck: LifetimeCheck
 	}
 
 	/// Sending a commit (D17 §1.1, table row 33). The committer seals the commit
@@ -187,6 +202,9 @@ extension MLS.RFC9420 {
 	public struct PendingCommit: ~Copyable, Sendable {
 		public let effects: CommitEffects
 		let delta: MLS.GroupEngine.EpochDelta<EngineProjection>
+		/// The opened private commit this was validated from, kept so it can be
+		/// archived. `nil` for a commit this member sent and for a public one.
+		let opened: OpenedCommit?
 
 		/// The **entire** `GroupContext` this delta was validated against;
 		/// `apply(onto:)` requires `live.context == base` (D17 §4).
@@ -227,9 +245,13 @@ extension MLS.RFC9420 {
 		/// exactly these memberships from the composite, leaving the survivors.
 		var removedMemberships: Set<MLS.LeafIndex> { delta.removedMemberships }
 
-		init(_ validated: consuming MLS.GroupEngine.ValidatedCommit<EngineProjection>) {
+		init(
+			_ validated: consuming MLS.GroupEngine.ValidatedCommit<EngineProjection>,
+			opened: OpenedCommit? = nil
+		) {
 			self.effects = validated.effects
 			self.delta = validated.takeDelta()
+			self.opened = opened
 		}
 
 		/// Compose the epoch advance onto `live` (D17 §4). The new-epoch state
