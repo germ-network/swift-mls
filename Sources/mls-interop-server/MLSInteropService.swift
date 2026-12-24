@@ -420,7 +420,7 @@
 			// `force_path` means "populate a path even when it is optional".
 			// When a path is *required* (empty commit, or update/remove/GCE),
 			// it is always included -- so OR the requirement in rather than
-			// letting `committing` throw `pathRequired`.
+			// letting `commit` throw `pathRequired`.
 			let resolvedForPath = proposals.compactMap {
 				entry -> MLS.RFC9420.Proposal? in
 				if case .proposal(let proposal) = entry { return proposal }
@@ -438,7 +438,7 @@
 						false
 					}
 				}
-			let transition = try state.group.committing(
+			let outgoing = try state.group.commit(
 				p, proposals: proposals, proposalStore: store,
 				signingKey: state.credentials.signingKey,
 				randomness: .generate(p),
@@ -456,14 +456,12 @@
 					guard let bytes = externalPsks[pskID] else { return nil }
 					return try SecretBytes(bytes: bytes)
 				})
-			// Public framing consumes no key, so the transition's group is the old
-			// epoch unchanged and `state.group` needs no adoption before the runner
-			// confirms. Store the un-applied pending (D17 §2.2): it is composed onto
-			// the live group at HandlePendingCommit, not pre-applied here.
-			let sent = transition.takeOutput()
-			let commitMessage = sent.message
-			let welcome = sent.welcome
-			let pending = sent.takePending()
+			// Public framing consumes no key, so `state.group` is unchanged until
+			// the runner confirms. Store the un-applied pending (D17 §2.2): it is
+			// composed onto the live group at HandlePendingCommit, not pre-applied here.
+			let commitMessage = outgoing.message
+			let welcome = outgoing.welcome
+			let pending = outgoing.takePending()
 
 			var r = MlsClient_CommitResponse()
 			r.commit = try encoded(commitMessage)

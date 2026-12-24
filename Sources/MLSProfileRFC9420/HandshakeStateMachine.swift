@@ -24,15 +24,14 @@ extension MLS.RFC9420 {
 	/// which keeps outputs from separating from the state that must be
 	/// persisted with them.
 	///
-	/// `~Copyable` when `Output` is (a `SentCommit` output makes the whole
-	/// transition linear); an ordinary value when `Output` is copyable.
+	/// `~Copyable` when `Output` is; an ordinary value when `Output` is copyable.
 	///
 	/// Read `group` first (it is `Copyable`); `takeOutput()` then consumes the
 	/// transition to hand back the `output` — a transition is consumed exactly
-	/// once. That accessor, not `@frozen`, is how a `~Copyable` `output` (e.g. a
-	/// `SentCommit`) crosses a module boundary: a non-frozen public type's
-	/// stored property cannot be partially consumed by another module, and this
-	/// type deliberately makes no `@frozen` layout promise.
+	/// once. That accessor, not `@frozen`, is how a `~Copyable` `output` crosses a
+	/// module boundary: a non-frozen public type's stored property cannot be
+	/// partially consumed by another module, and this type deliberately makes no
+	/// `@frozen` layout promise.
 	public struct Transition<Output: ~Copyable & Sendable>: ~Copyable, Sendable {
 		/// The state to adopt. Adopting it and persisting `snapshot()` together
 		/// is a MUST-level contract (D17 §3) — the type cannot force it.
@@ -52,8 +51,8 @@ extension MLS.RFC9420 {
 
 		/// Consume the transition, handing back its output
 		///
-		/// This is the supported way to move a `~Copyable` `Output` (e.g. `SentCommit`)
-		/// out of the transition.
+		/// This is the supported way to move a `~Copyable` `Output` out of the
+		/// transition.
 		/// For a `Copyable` `Output`, reading `.output` directly is equivalent.
 		public consuming func takeOutput() -> Output {
 			output
@@ -142,20 +141,19 @@ extension MLS.RFC9420 {
 		let lifetimeCheck: LifetimeCheck
 	}
 
-	/// Sending a commit (D17 §1.1, table row 33). The committer seals the commit
-	/// in the OLD epoch — a private commit spends the next generation of its own
-	/// handshake ratchet there (RFC 9420 §12.4.1 + §9.1) — so this is the output
-	/// of a `Transition` whose `group` is the old epoch with that generation
-	/// consumed: **adopt and persist it before transmitting `message`**, so a
-	/// crash-and-resend cannot reuse the generation. The epoch advance is
-	/// `pending`, applied only once the Delivery Service affirms this commit over
-	/// any competitor — exactly as a receiver applies one (`staleBase` if a
-	/// competing commit landed first). `welcome` is transmitted to the added
+	/// A commit this member has framed and signed, but not yet transmitted.
+	///
+	/// **Persist the group before transmitting `message`**: a private commit has
+	/// spent the next generation of this member's handshake ratchet in the OLD
+	/// epoch, and a crash must not let it be reused (RFC 9420 §9.1). The epoch
+	/// advance is `pending`, applied only once the Delivery Service affirms this
+	/// commit over any competitor — exactly as a receiver applies one (`staleBase`
+	/// if a competing commit landed first). `welcome` is transmitted to the added
 	/// members at that same moment.
 	///
-	/// Scope: `pending` is held in memory, not persisted with `group` (a
+	/// Scope: `pending` is held in memory, not persisted with the group (a
 	/// persisted pending slot is a later change — the interop server carries the
-	/// only such slot today). So adopting `group` makes the spent generation
+	/// only such slot today). So persisting the group makes the spent generation
 	/// reuse-safe across a crash, but recovering the *epoch advance* across a
 	/// crash between transmit and affirmation still needs that slot — a crash
 	/// there leaves the committer at the old epoch with no in-hand `pending`.
@@ -197,7 +195,7 @@ extension MLS.RFC9420 {
 	/// forking.
 	///
 	/// The delta fields are `internal`: a `PendingCommit` is produced only by
-	/// the library's receive (`validating`) and send (`committing`)
+	/// the library's receive (`validating`) and send (`commit`)
 	/// paths, never constructed by a caller.
 	public struct PendingCommit: ~Copyable, Sendable {
 		public let effects: CommitEffects

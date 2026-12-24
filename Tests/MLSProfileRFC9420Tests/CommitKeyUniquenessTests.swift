@@ -22,7 +22,7 @@ struct CommitKeyUniquenessTests {
 	) throws -> (alice: SelfInteropTests.Member, group: MLS.RFC9420.Group) {
 		let pair = try ProposalValidationTests.pair()
 		var group = pair.groupA
-		try group.commit(
+		try group.commitAndApply(
 			provider, proposals: [], signingKey: pair.alice.signingKey, randomness: used
 		)
 		return (pair.alice, group)
@@ -33,9 +33,9 @@ struct CommitKeyUniquenessTests {
 	)
 	func committingRefusesReusedRandomness() throws {
 		let used = try MLS.RFC9420.Group.CommitRandomness.generate(Self.provider)
-		let (alice, group) = try Self.afterCommit(using: used)
+		var (alice, group) = try Self.afterCommit(using: used)
 		#expect(throws: MLS.RFC9420.GroupError.updatePathReusesCommitterKey) {
-			_ = try group.committing(
+			_ = try group.commit(
 				Self.provider, proposals: [], signingKey: alice.signingKey,
 				randomness: used, lifetimeCheck: .unchecked)
 		}
@@ -44,11 +44,11 @@ struct CommitKeyUniquenessTests {
 	@Test("a refused key reuse never requests a leaf signature")
 	func refusedKeyReuseRequestsNoLeafSignature() throws {
 		let used = try MLS.RFC9420.Group.CommitRandomness.generate(Self.provider)
-		let (alice, group) = try Self.afterCommit(using: used)
+		var (alice, group) = try Self.afterCommit(using: used)
 		let recorder = SignerSeamTests.RoleRecorder(
 			provider: Self.provider, key: alice.signingKey)
 		#expect(throws: MLS.RFC9420.GroupError.updatePathReusesCommitterKey) {
-			_ = try group.committing(
+			_ = try group.commit(
 				Self.provider, proposals: [], sign: recorder.sign, randomness: used,
 				lifetimeCheck: .unchecked)
 		}
@@ -58,11 +58,11 @@ struct CommitKeyUniquenessTests {
 	@Test("committing with a reused path secret and a fresh leaf key is refused")
 	func committingRefusesReusedPathSecretWithFreshLeafKey() throws {
 		let used = try MLS.RFC9420.Group.CommitRandomness.generate(Self.provider)
-		let (alice, group) = try Self.afterCommit(using: used)
+		var (alice, group) = try Self.afterCommit(using: used)
 		var reused = try MLS.RFC9420.Group.CommitRandomness.generate(Self.provider)
 		reused.firstPathSecret = used.firstPathSecret
 		#expect(throws: MLS.RFC9420.GroupError.updatePathReusesEncryptionKey) {
-			_ = try group.committing(
+			_ = try group.commit(
 				Self.provider, proposals: [], signingKey: alice.signingKey,
 				randomness: reused, lifetimeCheck: .unchecked)
 		}
@@ -97,13 +97,13 @@ struct CommitKeyUniquenessTests {
 
 	@Test("committing with a path whose leaf key equals one of its node keys throws")
 	func committingRefusesPathWhoseLeafKeyEqualsANodeKey() throws {
-		let pair = try ProposalValidationTests.pair()
+		var pair = try ProposalValidationTests.pair()
 		var randomness = try MLS.RFC9420.Group.CommitRandomness.generate(Self.provider)
 		randomness.leafEncryptionPublicKey = try MLS.TreeKEM.nodeKeyPair(
 			Self.provider, pathSecret: randomness.firstPathSecret
 		).1
 		#expect(throws: MLS.RFC9420.GroupError.updatePathReusesEncryptionKey) {
-			_ = try pair.groupA.committing(
+			_ = try pair.groupA.commit(
 				Self.provider, proposals: [], signingKey: pair.alice.signingKey,
 				randomness: randomness, lifetimeCheck: .unchecked)
 		}
@@ -188,10 +188,10 @@ struct CommitKeyUniquenessTests {
 
 	@Test("committing an Add whose leaf key equals a parent key throws")
 	func committingRefusesAddWhoseLeafKeyEqualsAParentKey() throws {
-		let (pair, add) = try Self.pairAndParentKeyAdd()
+		var (pair, add) = try Self.pairAndParentKeyAdd()
 		for includePath in [true, false] {
 			#expect(throws: MLS.TreeKEM.TreeError.duplicateEncryptionKey(node: 4)) {
-				_ = try pair.groupA.committing(
+				_ = try pair.groupA.commit(
 					Self.provider, proposals: [.proposal(.add(add))],
 					signingKey: pair.alice.signingKey,
 					randomness: .generate(Self.provider),

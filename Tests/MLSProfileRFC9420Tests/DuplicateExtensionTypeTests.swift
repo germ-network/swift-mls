@@ -260,7 +260,7 @@ struct DuplicateExtensionTypeTests {
 		let alice = try SelfInteropTests.member("alice")
 		var group = try SelfInteropTests.createGroup(alice)
 		Self.expectDuplicateError {
-			_ = try group.commit(
+			_ = try group.commitAndApply(
 				provider,
 				proposals: [
 					.proposal(
@@ -278,7 +278,7 @@ struct DuplicateExtensionTypeTests {
 		var keyPackage = bob.keyPackage
 		keyPackage.extensions = [Self.marker, Self.marker]
 		Self.expectDuplicateError {
-			_ = try group.commit(
+			_ = try group.commitAndApply(
 				provider, proposals: [.proposal(.add(keyPackage))],
 				signingKey: alice.signingKey, randomness: .generate(provider))
 		}

@@ -126,7 +126,7 @@ maximum is `UInt64.max` unless the application sets a lower one.
 |---|---|---|
 | §7.5 | blank the sender's whole direct path | `beginCommitPath` and `applyUpdatePath` both blank it before setting the filtered path |
 | §13.4 | an extension list MUST NOT repeat a type | `WireError.duplicateExtensionType` at decode (six structures) and at encode (nine extension-list fields, including the to-be-signed forms), and in `Group.create`. A group already holding a duplicate can't restore, commit or sign |
-| §7.3 | MUST check a sent leaf's lifetime against the current time | `lifetimeCheck: .at(unixSeconds:)` on `committing`, `Group.create` and `CombinerGroup.establish`; `.unchecked` skips it and deviates from the MUST. The library reads no clock |
+| §7.3 | MUST check a sent leaf's lifetime against the current time | `lifetimeCheck: .at(unixSeconds:)` on `commit`, `Group.create` and `CombinerGroup.establish`; `.unchecked` skips it and deviates from the MUST. The library reads no clock |
 | §7.3 | receive-side check RECOMMENDED | opt-in through `lifetimeCheck` on `validating` and `validate`; the default is `.unchecked`. The join path doesn't check |
 
 Beyond the spec, this implementation also: checks by-reference Adds and a

@@ -160,7 +160,7 @@ struct ApplicationPSKTests {
 		let bob = try SelfInteropTests.member("bob")
 
 		var groupA = try SelfInteropTests.createGroup(alice)
-		let add = try groupA.commit(
+		let add = try groupA.commitAndApply(
 			provider, proposals: [.proposal(.add(bob.keyPackage))],
 			signingKey: alice.signingKey, randomness: .generate(provider))
 		groupA = add.group
@@ -183,7 +183,7 @@ struct ApplicationPSKTests {
 		let resolveA: (MLS.RFC9420.PreSharedKeyIdentifier) throws -> SecretBytes? = { id in
 			(try id.applicationStorageID()) == storageID ? pskA : nil
 		}
-		let commit = try groupA.commit(
+		let commit = try groupA.commitAndApply(
 			provider, proposals: [.proposal(.preSharedKey(appID))],
 			signingKey: alice.signingKey, randomness: .generate(provider), psk: resolveA
 		)
@@ -204,14 +204,14 @@ struct ApplicationPSKTests {
 	func applicationPSKWrongNonceLength() throws {
 		let provider = Self.provider
 		let solo = try SelfInteropTests.member("solo")
-		let group = try SelfInteropTests.createGroup(solo)
+		var group = try SelfInteropTests.createGroup(solo)
 		let badID = MLS.RFC9420.PreSharedKeyIdentifier.application(
 			componentID: 0xFF01, pskID: Data([1, 2, 3]), nonce: Data([0x00]))
 		#expect(
 			throws: MLS.RFC9420.GroupError.wrongPskNonceLength(
 				expected: provider.hashSize, actual: 1)
 		) {
-			_ = try group.committing(
+			_ = try group.commit(
 				provider, proposals: [.proposal(.preSharedKey(badID))],
 				signingKey: solo.signingKey, randomness: .generate(provider),
 				lifetimeCheck: .unchecked)

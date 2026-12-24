@@ -364,7 +364,7 @@ struct CommitArchiveTests {
 	func aPendingCommitSurvivesARestartInAGroupWithTwoLocalMemberships() throws {
 		var t = try PerMembershipReceiveTests.trio()
 		let bobLeaf = t.multi.memberships[1].leafIndex
-		let proposed = try t.multi.proposingUpdate(
+		let proposed = try t.multi.proposeUpdate(
 			as: bobLeaf, Self.provider, signingKey: t.bob.signingKey)
 		guard case .privateMessage(let framed) = proposed.message else {
 			throw Retry.Shape.unexpected
@@ -393,12 +393,12 @@ struct CommitArchiveTests {
 
 	@Test("a public-framed commit archive is refused")
 	func aPublicFramedCommitArchiveIsRefused() throws {
-		let pair = try ProposalValidationTests.pair()
-		let transition = try pair.groupA.committing(
+		var pair = try ProposalValidationTests.pair()
+		let sent = try pair.groupA.commit(
 			Self.provider, proposals: [], signingKey: pair.alice.signingKey,
 			randomness: .generate(Self.provider), lifetimeCheck: .unchecked,
 			framing: .publicMessage)
-		guard case .publicMessage(let message) = transition.output.message else {
+		guard case .publicMessage(let message) = sent.message else {
 			throw Retry.Shape.unexpected
 		}
 		let archive = try Self.archive(
@@ -417,11 +417,11 @@ struct CommitArchiveTests {
 
 	@Test("a sent commit has no archive")
 	func aSentCommitHasNoArchive() throws {
-		let pair = try ProposalValidationTests.pair()
-		let pending = try pair.groupA.committing(
+		var pair = try ProposalValidationTests.pair()
+		let pending = try pair.groupA.commit(
 			Self.provider, proposals: [], signingKey: pair.alice.signingKey,
 			randomness: .generate(Self.provider), lifetimeCheck: .unchecked
-		).takeOutput().takePending()
+		).takePending()
 		let validation = MLS.RFC9420.CommitValidation.pending(pending)
 		#expect(throws: MLS.GroupError.notADecryptedCommit) {
 			_ = try validation.archive()

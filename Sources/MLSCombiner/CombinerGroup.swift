@@ -158,7 +158,7 @@ extension MLS.Combiner.CombinerGroup {
 	/// is not Basic); both are checked before either half is built.
 	///
 	/// `lifetimeCheck` is passed to both halves' `Group.create` and
-	/// `committing`, which apply it to each creator leaf and peer KeyPackage
+	/// `commit`, which apply it to each creator leaf and peer KeyPackage
 	/// (see `MLS.RFC9420.LifetimeCheck`).
 	public static func establish(
 		classical: MLS.Combiner.HalfCreation,
@@ -253,17 +253,17 @@ extension MLS.Combiner.CombinerGroup {
 	/// Create a one-member group carrying `extensions` and commit the peer add plus
 	/// `extraProposals` (the `apq_psk` reference and/or the `AppDataUpdate`
 	/// attestation) as the founding commit; returns the group at epoch 1 and the
-	/// added member's Welcome. The two-step handshake: adopt the `committing`
-	/// transition's group, then apply the pending advance onto it.
+	/// added member's Welcome. The two-step handshake: commit, then apply the
+	/// pending advance onto the same group.
 	///
-	/// The read-`group`-then-`takeOutput()` handoff on `Transition` (a
-	/// non-frozen `~Copyable` struct) trips a Swift 6.4.0 optimizer bug under
+	/// Unoptimized because an earlier form, which moved a `~Copyable` output
+	/// out of a `Transition`, tripped a Swift 6.4.0 optimizer bug under
 	/// `-O` — SIL verification fails with "read-only scope invalidated by a
 	/// local write" once a public caller makes this function a specialization
 	/// target (the swiftlang/swift#86147 family; #86178's verifier relaxation
 	/// covered only the `destroy_addr` form, and the crash reproduces only
-	/// cross-compiling for Android). These are one-shot handshake
-	/// orchestration paths, so opt them out of optimization.
+	/// cross-compiling for Android). This form has not been tried there
+	/// optimized; it is a one-shot handshake path, so the cost is small.
 	@_optimize(none)
 	private static func createAndAdd(
 		_ provider: any MLS.CipherSuiteProvider,
@@ -273,21 +273,19 @@ extension MLS.Combiner.CombinerGroup {
 		pskStore: MLS.Combiner.PSKStore,
 		lifetimeCheck: MLS.RFC9420.LifetimeCheck
 	) throws -> (group: MLS.RFC9420.Group, welcome: MLS.RFC9420.Welcome?) {
-		let epoch0 = try MLS.RFC9420.Group.create(
+		var group = try MLS.RFC9420.Group.create(
 			provider, groupID: creation.groupID, leafNode: creation.leafNode,
 			leafSecretKey: creation.leafSecretKey, extensions: extensions,
 			epochSecret: creation.epochSecret, lifetimeCheck: lifetimeCheck)
-		let transition = try epoch0.committing(
+		let outgoing = try group.commit(
 			provider,
 			proposals: [.proposal(.add(creation.peerKeyPackage))] + extraProposals,
 			signingKey: creation.signingKey, randomness: creation.randomness,
 			lifetimeCheck: lifetimeCheck, includePath: false,
 			psk: pskStore.resolver())
-		let adopted = transition.group
-		let sent = transition.takeOutput()
-		let welcome = sent.welcome
-		let advanced = try sent.takePending().apply(onto: adopted)
-		return (advanced.group, welcome)
+		let welcome = outgoing.welcome
+		group = try outgoing.takePending().apply(onto: group).group
+		return (group, welcome)
 	}
 
 	/// Validate a combiner join from an `APQWelcome` without adopting it (PQ-first,

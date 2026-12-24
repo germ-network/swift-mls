@@ -22,14 +22,14 @@ struct PrivateReceiveTransitionTests {
 	func validatingPrivateCommitConsumesOnValidate() throws {
 		let provider = Self.provider
 		let pair = try ConstructedRejectionTests.pair()
-		let alice = pair.groupA
+		var alice = pair.groupA
 		var bob = pair.groupB
 
-		let commitOut = try alice.committing(
+		let sent = try alice.commit(
 			provider, proposals: [], signingKey: pair.alice.signingKey,
 			randomness: .generate(provider),
 			lifetimeCheck: .unchecked, framing: .privateMessage)
-		guard case .privateMessage(let privateCommit) = commitOut.output.message else {
+		guard case .privateMessage(let privateCommit) = sent.message else {
 			Issue.record("expected a privateMessage-framed commit")
 			return
 		}
@@ -55,15 +55,15 @@ struct PrivateReceiveTransitionTests {
 	func validatingPrivateCommitThenApply() throws {
 		let provider = Self.provider
 		let pair = try ConstructedRejectionTests.pair()
-		let alice = pair.groupA
+		var alice = pair.groupA
 		var bob = pair.groupB
 		let baseEpoch = bob.context.epoch
 
-		let commitOut = try alice.committing(
+		let commitOut = try alice.commit(
 			provider, proposals: [], signingKey: pair.alice.signingKey,
 			randomness: .generate(provider),
 			lifetimeCheck: .unchecked, framing: .privateMessage)
-		guard case .privateMessage(let privateCommit) = commitOut.output.message else {
+		guard case .privateMessage(let privateCommit) = commitOut.message else {
 			Issue.record("expected a privateMessage-framed commit")
 			return
 		}
@@ -106,12 +106,12 @@ struct PrivateReceiveTransitionTests {
 		let verified = try alice.verify(provider, decryptingProposal: framedProposal)
 		var aliceStore = MLS.RFC9420.ProposalStore()
 		_ = try aliceStore.insert(verified, provider)
-		let commitOut = try alice.committing(
+		let sent = try alice.commit(
 			provider, proposals: [.reference(ref)], proposalStore: aliceStore,
 			signingKey: pair.alice.signingKey, randomness: .generate(provider),
 			lifetimeCheck: .unchecked,
 			framing: .privateMessage)
-		guard case .privateMessage(let privateCommit) = commitOut.output.message else {
+		guard case .privateMessage(let privateCommit) = sent.message else {
 			Issue.record("expected a privateMessage-framed commit")
 			return
 		}
@@ -196,11 +196,11 @@ struct PrivateReceiveTransitionTests {
 		}
 		_ = try bob.verify(provider, decryptingProposal: proposal)
 
-		let sent = try alice.committing(
+		let sent = try alice.commit(
 			provider, proposals: [], signingKey: pair.alice.signingKey,
 			randomness: .generate(provider),
 			lifetimeCheck: .unchecked, framing: .privateMessage)
-		guard case .privateMessage(let commit) = sent.output.message else {
+		guard case .privateMessage(let commit) = sent.message else {
 			Issue.record("expected a privateMessage-framed commit")
 			return
 		}
@@ -224,11 +224,11 @@ struct PrivateReceiveTransitionTests {
 		var live = pair.groupB
 		let baseEpoch = live.context.epoch
 
-		let commitOut = try alice.committing(
+		let sent = try alice.commit(
 			provider, proposals: [], signingKey: pair.alice.signingKey,
 			randomness: .generate(provider),
 			lifetimeCheck: .unchecked, framing: .privateMessage)
-		guard case .privateMessage(let privateCommit) = commitOut.output.message else {
+		guard case .privateMessage(let privateCommit) = sent.message else {
 			Issue.record("expected a privateMessage-framed commit")
 			return
 		}
@@ -293,14 +293,14 @@ struct PrivateReceiveTransitionTests {
 	func appliedPrivateCommitCannotBeReopened() throws {
 		let provider = Self.provider
 		let pair = try ConstructedRejectionTests.pair()
-		let alice = pair.groupA
+		var alice = pair.groupA
 		var bob = pair.groupB
 
-		let commitOut = try alice.committing(
+		let sent = try alice.commit(
 			provider, proposals: [], signingKey: pair.alice.signingKey,
 			randomness: .generate(provider),
 			lifetimeCheck: .unchecked, framing: .privateMessage)
-		guard case .privateMessage(let privateCommit) = commitOut.output.message else {
+		guard case .privateMessage(let privateCommit) = sent.message else {
 			Issue.record("expected a privateMessage-framed commit")
 			return
 		}
@@ -339,11 +339,11 @@ struct PrivateReceiveTransitionTests {
 			Issue.record("expected a privateMessage-framed proposal")
 			return
 		}
-		let sent = try alice.committing(
+		let sent = try alice.commit(
 			provider, proposals: [], signingKey: pair.alice.signingKey,
 			randomness: .generate(provider),
 			lifetimeCheck: .unchecked, framing: .privateMessage)
-		guard case .privateMessage(let commit) = sent.output.message else {
+		guard case .privateMessage(let commit) = sent.message else {
 			Issue.record("expected a privateMessage-framed commit")
 			return
 		}

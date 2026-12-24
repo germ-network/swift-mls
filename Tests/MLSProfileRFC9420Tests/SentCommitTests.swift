@@ -1,120 +1,136 @@
 import Foundation
 import MLSCodec
 import MLSCrypto
+import SecretBytes
 import Testing
 
 @testable import MLSProfileRFC9420
 
-/// D17 slice 3a — `committing` as a send-side transition. Sealing a private
-/// commit spends the committer's own next handshake generation in the old
-/// epoch; that consumption lives in `Transition.group`, which the caller adopts
-/// before its next private send. Adopting it is what stops the committer from
-/// reusing the generation (the §9.1 key/nonce-reuse the non-mutating
-/// `committing` used to allow).
-@Suite("Send-side commit transition (D17 §1.1)")
+@Suite("Constructing a commit in place")
 struct SentCommitTests {
 	static let provider = ConstructedRejectionTests.provider
 
-	/// The generation-reuse repro, both directions: after a private commit, a private
-	/// send from the ADOPTED group uses the next generation (distinct from the
-	/// commit's), while a private send from the PRE-commit value reuses the
-	/// commit's generation — which a receiver rejects as already consumed.
-	@Test(
-		"a private send after committing uses the next generation from the adopted group, and reuses it from the pre-commit value"
-	)
-	func privateSendAfterCommitDoesNotReuseGeneration() throws {
-		let provider = Self.provider
-		let pair = try ConstructedRejectionTests.pair()
+	enum Failure: CaseIterable {
+		case signer, preSharedKey, seal
+	}
+	struct Injected: Error {}
 
-		// Alice commits privately — sealed at her handshake generation 0. The
-		// committer stays put (committing never mutates); the consumption is in
-		// the transition's group.
-		let transition = try pair.groupA.committing(
+	@Test("private messages constructed in a row use different generations")
+	func consecutivePrivateMessagesUseDifferentGenerations() throws {
+		let provider = Self.provider
+		var pair = try ConstructedRejectionTests.pair()
+		for _ in 0..<2 {
+			let sent = try pair.groupA.commit(
+				provider, proposals: [], signingKey: pair.alice.signingKey,
+				randomness: .generate(provider), lifetimeCheck: .unchecked)
+			guard case .privateMessage(let commit) = sent.message else {
+				Issue.record("expected a privateMessage-framed commit")
+				return
+			}
+			_ = try pair.groupB.validate(
+				provider, decryptingCommit: commit, proposals: .init(),
+				psk: { _ in nil })
+		}
+		let proposed = try pair.groupA.proposeUpdate(
+			provider, signingKey: pair.alice.signingKey)
+		guard case .privateMessage(let proposal) = proposed.message else {
+			Issue.record("expected a privateMessage-framed proposal")
+			return
+		}
+		_ = try pair.groupB.verify(provider, decryptingProposal: proposal)
+	}
+
+	@Test("a commit that throws leaves the group unchanged", arguments: Failure.allCases)
+	func throwingCommitLeavesGroupUnchanged(_ failure: Failure) throws {
+		let provider = Self.provider
+		var pair = try ConstructedRejectionTests.pair()
+		let before = try pair.groupA.makeSnapshot()
+		let signing = MLS.RFC9420.signingClosure(provider, pair.alice.signingKey)
+		let psk = MLS.RFC9420.PreSharedKeyIdentifier.external(
+			pskID: Data("psk".utf8), nonce: Data(repeating: 1, count: provider.hashSize)
+		)
+		do {
+			_ = try pair.groupA.commit(
+				failure == .seal
+					? FailingSealProvider(inner: provider) : provider,
+				proposals: failure == .preSharedKey
+					? [.proposal(.preSharedKey(psk))] : [],
+				sign: {
+					if failure == .signer, $0.role == .framedContent {
+						throw Injected()
+					}
+					return try signing($0)
+				},
+				randomness: .generate(provider), lifetimeCheck: .unchecked,
+				psk: { _ in throw Injected() })
+			Issue.record("expected the commit to throw")
+		} catch is Injected {
+			#expect(failure != .seal)
+		} catch is FailingSealProvider.SealFailed {
+			#expect(failure == .seal)
+		}
+		#expect(try pair.groupA.makeSnapshot() == before)
+	}
+
+	@Test("a public commit leaves the group unchanged until it is applied")
+	func publicCommitLeavesGroupUnchanged() throws {
+		let provider = Self.provider
+		var pair = try ConstructedRejectionTests.pair()
+		let before = try pair.groupA.makeSnapshot()
+		let epoch = pair.groupA.context.epoch
+		let sent = try pair.groupA.commit(
 			provider, proposals: [], signingKey: pair.alice.signingKey,
-			randomness: .generate(provider),
-			lifetimeCheck: .unchecked, framing: .privateMessage)
-		guard case .privateMessage(let commitMessage) = transition.output.message
-		else {
+			randomness: .generate(provider), lifetimeCheck: .unchecked,
+			framing: .publicMessage)
+		#expect(try pair.groupA.makeSnapshot() == before)
+		let applied = try sent.takePending().apply(onto: pair.groupA).group
+		#expect(applied.context.epoch == epoch + 1)
+	}
+
+	@Test("an unapplied commit doesn't stop the next one from applying on both sides")
+	func unappliedCommitOnlySkipsAGeneration() throws {
+		let provider = Self.provider
+		var pair = try ConstructedRejectionTests.pair()
+		_ = try pair.groupA.commit(
+			provider, proposals: [], signingKey: pair.alice.signingKey,
+			randomness: .generate(provider), lifetimeCheck: .unchecked)
+		let sent = try pair.groupA.commit(
+			provider, proposals: [], signingKey: pair.alice.signingKey,
+			randomness: .generate(provider), lifetimeCheck: .unchecked)
+		guard case .privateMessage(let commit) = sent.message else {
 			Issue.record("expected a privateMessage-framed commit")
 			return
 		}
-
-		// Bob decrypts the commit, consuming Alice's handshake generation 0 on his
-		// view of her chain.
-		var bob = pair.groupB
-		_ = try bob.validate(
-			provider, decryptingCommit: commitMessage, proposals: .init(),
-			psk: { _ in nil })
-
-		// From the ADOPTED group, Alice's next private send is generation 1 — Bob
-		// decrypts it fine (distinct generation).
-		var aliceAdopted = transition.group
-		let goodProposal = try aliceAdopted.proposeUpdate(
-			provider, signingKey: pair.alice.signingKey, framing: .privateMessage
-		).message
-		guard case .privateMessage(let goodMessage) = goodProposal else {
-			Issue.record("expected a privateMessage-framed proposal")
-			return
-		}
-		_ = try bob.verify(provider, decryptingProposal: goodMessage)
-
-		// From the PRE-commit value — the generation-reuse bug: not adopting the
-		// consumption — Alice's next private send REUSES generation 0. Bob rejects
-		// it: that generation was already spent by the commit.
-		var alicePreCommit = pair.groupA
-		let reusedProposal = try alicePreCommit.proposeUpdate(
-			provider, signingKey: pair.alice.signingKey, framing: .privateMessage
-		).message
-		guard case .privateMessage(let reusedMessage) = reusedProposal else {
-			Issue.record("expected a privateMessage-framed proposal")
-			return
-		}
-		#expect(
-			throws: MLS.RFC9420.GroupError.generationAlreadyConsumed(generation: 0)
-		) {
-			_ = try bob.verify(provider, decryptingProposal: reusedMessage)
-		}
+		let applied = try sent.takePending().apply(onto: pair.groupA).group
+		try pair.groupB.process(
+			provider, privateCommit: commit, proposals: .init(), psk: { _ in nil })
+		#expect(pair.groupB.context == applied.context)
 	}
 
-	/// The pending epoch advance applies onto the adopted group (which already
-	/// holds the seal's consumption) exactly as a receiver applies one, and
-	/// `staleBase` if a competing commit advanced the group first.
-	@Test("SentCommit.pending applies onto the adopted group, and staleBase after a competitor")
+	@Test(
+		"SentCommit.pending applies onto the sender's group, and staleBase after a competitor"
+	)
 	func pendingAppliesAfterAffirmation() throws {
 		let provider = Self.provider
-		let pair = try ConstructedRejectionTests.pair()
+		var pair = try ConstructedRejectionTests.pair()
 		let baseEpoch = pair.groupA.context.epoch
-
-		let transition = try pair.groupA.committing(
+		let first = try pair.groupA.commit(
 			provider, proposals: [], signingKey: pair.alice.signingKey,
-			randomness: .generate(provider),
-			lifetimeCheck: .unchecked, framing: .privateMessage)
-		let adopted = transition.group
-		let advanced = try transition.takeOutput().takePending().apply(onto: adopted)
-			.group
+			randomness: .generate(provider), lifetimeCheck: .unchecked)
+		let competitor = try pair.groupA.commit(
+			provider, proposals: [], signingKey: pair.alice.signingKey,
+			randomness: .generate(provider), lifetimeCheck: .unchecked)
+		let advanced = try first.takePending().apply(onto: pair.groupA).group
 		#expect(advanced.context.epoch == baseEpoch + 1)
-
-		// A second commit from the same base (the adopted old-epoch group), whose
-		// pending is then stale against the already-advanced group.
-		let competitor = try adopted.committing(
-			provider, proposals: [], signingKey: pair.alice.signingKey,
-			randomness: .generate(provider),
-			lifetimeCheck: .unchecked, framing: .privateMessage)
-		let stalePending = competitor.takeOutput().takePending()
 		do {
-			_ = try stalePending.apply(onto: advanced)
+			_ = try competitor.takePending().apply(onto: advanced)
 			Issue.record("expected staleBase")
 		} catch MLS.RFC9420.GroupError.staleBase {
-			// expected
 		}
 	}
 
-	/// A private commit is sealed in the OLD epoch, so its store must survive
-	/// until seal — even at `messageSecretsDepth == 0`, where nothing is retained
-	/// past the current epoch. The seal now runs before the retention prune (the
-	/// prune moved to `apply`), so a private commit succeeds at depth 0 where it
-	/// previously threw; the old-epoch store, with the committer's generation
-	/// consumed, lives on the adopted group and is dropped only at `apply`.
+	/// The commit is sealed in the old epoch, so that epoch's store must last
+	/// until the seal even when nothing is retained past the current epoch.
 	@Test(
 		"a private commit at messageSecretsDepth 0 succeeds; the old-epoch store is dropped only at apply"
 	)
@@ -124,32 +140,54 @@ struct SentCommitTests {
 		var alice = pair.groupA
 		alice.retention = .init(messageSecretsDepth: 0)
 		let baseEpoch = alice.context.epoch
-
-		let transition = try alice.committing(
+		let sent = try alice.commit(
 			provider, proposals: [], signingKey: pair.alice.signingKey,
-			randomness: .generate(provider),
-			lifetimeCheck: .unchecked, framing: .privateMessage)
-		guard case .privateMessage(let commitMessage) = transition.output.message
-		else {
+			randomness: .generate(provider), lifetimeCheck: .unchecked)
+		guard case .privateMessage(let commit) = sent.message else {
 			Issue.record("expected a privateMessage-framed commit")
 			return
 		}
-		// The adopted (old-epoch) group still holds the old-epoch store.
-		let adopted = transition.group
-		#expect(adopted.messageSecrets[baseEpoch] != nil)
-
-		// Applying the advance prunes to depth 0 — the old-epoch store is gone.
-		var advanced = try transition.takeOutput().takePending().apply(onto: adopted)
-			.group
+		#expect(alice.messageSecrets[baseEpoch] != nil)
+		var advanced = try sent.takePending().apply(onto: alice).group
 		#expect(advanced.context.epoch == baseEpoch + 1)
 		#expect(advanced.messageSecrets[baseEpoch] == nil)
-		// So the applied group can no longer open anything framed in the old epoch.
 		#expect(
 			throws: MLS.RFC9420.GroupError.messageFromUnretainedEpoch(epoch: baseEpoch)
 		) {
 			_ = try advanced.validate(
-				provider, decryptingCommit: commitMessage, proposals: .init(),
+				provider, decryptingCommit: commit, proposals: .init(),
 				psk: { _ in nil })
 		}
+	}
+
+	@Test(
+		"an Update proposal whose seal fails leaves the group unchanged")
+	func updateWithFailingSealLeavesGroupUnchanged() throws {
+		let provider = Self.provider
+		var pair = try ConstructedRejectionTests.pair()
+		let before = try pair.groupA.makeSnapshot()
+		#expect(throws: FailingSealProvider.SealFailed.self) {
+			_ = try pair.groupA.proposeUpdate(
+				FailingSealProvider(inner: provider),
+				signingKey: pair.alice.signingKey)
+		}
+		#expect(try pair.groupA.makeSnapshot() == before)
+	}
+
+	@Test(
+		"an Update proposal framed with the wrong key leaves the group unchanged")
+	func updateWithWrongFramingKeyLeavesGroupUnchanged() throws {
+		let provider = Self.provider
+		var pair = try ConstructedRejectionTests.pair()
+		let before = try pair.groupA.makeSnapshot()
+		let right = MLS.RFC9420.signingClosure(provider, pair.alice.signingKey)
+		let wrong = MLS.RFC9420.signingClosure(
+			provider, try SelfInteropTests.member("mallory").signingKey)
+		#expect(throws: MLS.CryptoError.self) {
+			_ = try pair.groupA.proposeUpdate(
+				provider,
+				sign: { try $0.role == .framedContent ? wrong($0) : right($0) })
+		}
+		#expect(try pair.groupA.makeSnapshot() == before)
 	}
 }

@@ -14,12 +14,12 @@ import Testing
 /// a key -- every signature it produces comes back out through
 /// `provider.sign(privateKey:content:)`, so a test-side provider wrapping
 /// the real one is the one place to observe *actual* per-signature
-/// consumption, not a proxy for it (a counter bumped once per `committing`
+/// consumption, not a proxy for it (a counter bumped once per `commit`
 /// call would not prove the same thing).
 ///
 /// No `Sources/` change backs any of this: `CustodialProvider` forwards
 /// `MLS.CipherSuiteProvider` to `SwiftCryptoProvider`'s per-suite provider,
-/// `Identity` is a plain actor built on the public `committing` /
+/// `Identity` is a plain actor built on the public `commit` /
 /// `proposeUpdate` / `protect` / `archive` / `restore` / `joining` surface.
 @Suite("Identity custodian: an isolated signer, observed at the one choke point")
 struct IdentityCustodianTests {
@@ -219,10 +219,10 @@ struct IdentityCustodianTests {
 	/// `signingKey`. `Group`/`Membership` stay values passed in and handed
 	/// back by every method; nothing here retains one across calls. Each op
 	/// wraps the caller's provider, calls straight into the public
-	/// `committing` / `proposeUpdate` / `protect` from inside the actor's own
+	/// `commit` / `proposeUpdate` / `protect` from inside the actor's own
 	/// isolation with no `await` in between the library call and reading the
-	/// ledger back out, then returns a plain `Sendable` bundle -- `Transition`
-	/// / `SentCommit` / `PendingCommit` are `~Copyable` and stay inside the
+	/// ledger back out, then returns a plain `Sendable` bundle --
+	/// `SentCommit` / `PendingCommit` are `~Copyable` and stay inside the
 	/// call that produced them, exactly as `MLSInteropService` keeps a
 	/// `PendingCommit` in a reference slot rather than a struct field.
 	actor Identity {
@@ -234,7 +234,7 @@ struct IdentityCustodianTests {
 		}
 
 		struct CommitArtifact: Sendable {
-			/// `Transition.group`: the OLD epoch with this commit's own
+			/// The group after `commit`: the OLD epoch with this commit's own
 			/// handshake generation already consumed -- persist this before
 			/// transmitting `message`.
 			let sealedGroup: MLS.RFC9420.Group
@@ -271,16 +271,16 @@ struct IdentityCustodianTests {
 		) throws -> CommitArtifact {
 			let custodial = CustodialProvider(inner: provider, ledger: ledger)
 			let before = ledger.snapshot.next
-			let transition = try group.committing(
+			var group = group
+			let sent = try group.commit(
 				custodial, proposals: proposals, signingKey: signingKey,
 				randomness: try .generate(custodial), lifetimeCheck: .unchecked,
 				includePath: includePath,
 				psk: psk)
-			let sealedGroup = transition.group
-			let sent = transition.takeOutput()
 			let message = sent.message
 			let welcome = sent.welcome
 			let pending = sent.takePending()
+			let sealedGroup = group
 			let advanced = try pending.apply(onto: sealedGroup)
 			let after = ledger.snapshot.next
 			return CommitArtifact(
@@ -450,7 +450,7 @@ struct IdentityCustodianTests {
 		#expect(ticketCounts[5]?.count == 2)
 	}
 
-	@Test("a crash before adopting the transition never lets a rebuild reissue a spent ticket")
+	@Test("a crash before the commit is saved never lets a rebuild reissue a spent ticket")
 	func crashRebuildNeverReusesTickets() async throws {
 		let provider = Self.provider
 		let alice = try SelfInteropTests.member("alice")
@@ -464,7 +464,7 @@ struct IdentityCustodianTests {
 		#expect(dropped.consumedTickets == [0, 1, 2])
 		await identity.persistIdentity()
 		// `dropped` (message, welcome, advancedGroup) is discarded right here,
-		// unadopted and untransmitted -- the crash the test name refers to.
+		// unsaved and untransmitted -- the crash the test name refers to.
 		await identity.simulateCrash()
 
 		let rebuilt = try await identity.commit(
@@ -571,11 +571,11 @@ struct IdentityCustodianTests {
 		// computes `keyPackageRef` as a pure hash of the KeyPackage, with no
 		// cross-group state), so this is the real API, not a faithful variant.
 		var groupAlice = try SelfInteropTests.createGroup(alice)
-		let addToAlice = try groupAlice.commit(
+		let addToAlice = try groupAlice.commitAndApply(
 			provider, proposals: [.proposal(.add(bob.keyPackage))],
 			signingKey: alice.signingKey, randomness: .generate(provider))
 		var groupCarol = try SelfInteropTests.createGroup(carol)
-		let addToCarol = try groupCarol.commit(
+		let addToCarol = try groupCarol.commitAndApply(
 			provider, proposals: [.proposal(.add(bob.keyPackage))],
 			signingKey: carol.signingKey, randomness: .generate(provider))
 

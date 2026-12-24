@@ -52,7 +52,7 @@ struct SignerSeamTests {
 
 	// MARK: - equivalenceLeafDeterministic
 
-	/// A closure-authored leaf signature (for both `committing`'s path leaf
+	/// A closure-authored leaf signature (for both `commit`'s path leaf
 	/// and `proposeUpdate`'s leaf) is checked against a `signWithLabel`-shaped
 	/// recompute.
 	///
@@ -109,13 +109,14 @@ struct SignerSeamTests {
 
 		// The commit's path leaf.
 		let commitSigner = CapturingSigner(provider: provider, key: alice.signingKey)
-		let transition = try SelfInteropTests.createGroup(alice).committing(
+		var groupA = try SelfInteropTests.createGroup(alice)
+		let sent = try groupA.commit(
 			provider, proposals: [.proposal(.add(bob.keyPackage))],
 			sign: commitSigner.sign, randomness: .generate(provider),
 			lifetimeCheck: .unchecked,
 			framing: .publicMessage)
 
-		guard case .publicMessage(let pub) = transition.output.message else {
+		guard case .publicMessage(let pub) = sent.message else {
 			Issue.record("expected a public commit")
 			return
 		}
@@ -174,20 +175,18 @@ struct SignerSeamTests {
 		let alice = try SelfInteropTests.member("alice")
 		let bob = try SelfInteropTests.member("bob")
 
-		let transition = try SelfInteropTests.createGroup(alice).committing(
+		var groupA = try SelfInteropTests.createGroup(alice)
+		let sent = try groupA.commit(
 			provider, proposals: [.proposal(.add(bob.keyPackage))],
 			sign: Self.plainClosure(provider, alice.signingKey),
 			randomness: .generate(provider), lifetimeCheck: .unchecked)
-		let welcomeOption: MLS.RFC9420.Welcome? = transition.output.welcome
+		let welcomeOption: MLS.RFC9420.Welcome? = sent.welcome
 		let welcome = try #require(welcomeOption)
 		var groupB = try MLS.RFC9420.Group.join(
 			provider, welcome: welcome, credentials: bob.joinCredentials,
 			psk: { _ in nil })
-		// Read the `Copyable` field first; `takeOutput()`/`takePending()` consume
-		// the `~Copyable` chain, so they cannot share an expression with `.group`.
-		let sealedGroup = transition.group
-		let pending = transition.takeOutput().takePending()
-		var groupA = try pending.apply(onto: sealedGroup).group
+		let pending = sent.takePending()
+		groupA = try pending.apply(onto: groupA).group
 
 		SelfInteropTests.assertConverged(groupA, groupB)
 
@@ -214,9 +213,9 @@ struct SignerSeamTests {
 		// Add + path (the default `includePath: true`): leaf, then
 		// framedContent, then groupInfo for the Welcome.
 		do {
-			let group = try SelfInteropTests.createGroup(alice)
+			var group = try SelfInteropTests.createGroup(alice)
 			let recorder = RoleRecorder(provider: provider, key: alice.signingKey)
-			_ = try group.committing(
+			_ = try group.commit(
 				provider, proposals: [.proposal(.add(bob.keyPackage))],
 				sign: recorder.sign, randomness: .generate(provider),
 				lifetimeCheck: .unchecked)
@@ -226,9 +225,9 @@ struct SignerSeamTests {
 		// Path, no add: an empty commit still requires a path (§12.4.1), and
 		// nothing is added, so no Welcome/groupInfo.
 		do {
-			let group = try SelfInteropTests.createGroup(alice)
+			var group = try SelfInteropTests.createGroup(alice)
 			let recorder = RoleRecorder(provider: provider, key: alice.signingKey)
-			_ = try group.committing(
+			_ = try group.commit(
 				provider, proposals: [], sign: recorder.sign,
 				randomness: .generate(provider), lifetimeCheck: .unchecked)
 			#expect(recorder.roles == [.leafNode, .framedContent])
@@ -238,9 +237,9 @@ struct SignerSeamTests {
 		// (§12.4's Path Required table), so the pathless commit consumes no
 		// leaf ticket -- framedContent then groupInfo for the Welcome.
 		do {
-			let group = try SelfInteropTests.createGroup(alice)
+			var group = try SelfInteropTests.createGroup(alice)
 			let recorder = RoleRecorder(provider: provider, key: alice.signingKey)
-			_ = try group.committing(
+			_ = try group.commit(
 				provider, proposals: [.proposal(.add(bob.keyPackage))],
 				sign: recorder.sign, randomness: .generate(provider),
 				lifetimeCheck: .unchecked,
@@ -261,9 +260,9 @@ struct SignerSeamTests {
 		// pins the role `signPublic` uses (`Protect.swift`), which nothing
 		// above exercises since every prior commit case is private-framed.
 		do {
-			let group = try SelfInteropTests.createGroup(alice)
+			var group = try SelfInteropTests.createGroup(alice)
 			let recorder = RoleRecorder(provider: provider, key: alice.signingKey)
-			_ = try group.committing(
+			_ = try group.commit(
 				provider, proposals: [.proposal(.add(bob.keyPackage))],
 				sign: recorder.sign, randomness: .generate(provider),
 				lifetimeCheck: .unchecked,
@@ -302,18 +301,18 @@ struct SignerSeamTests {
 		let alice = try SelfInteropTests.member("alice")
 		let bob = try SelfInteropTests.member("bob")
 
-		let transition = try SelfInteropTests.createGroup(alice).committing(
+		var groupA = try SelfInteropTests.createGroup(alice)
+		let sent = try groupA.commit(
 			provider, proposals: [.proposal(.add(bob.keyPackage))],
 			signingKey: alice.signingKey, randomness: .generate(provider),
 			lifetimeCheck: .unchecked)
-		let welcomeOption: MLS.RFC9420.Welcome? = transition.output.welcome
+		let welcomeOption: MLS.RFC9420.Welcome? = sent.welcome
 		let welcome = try #require(welcomeOption)
 		let groupB = try MLS.RFC9420.Group.join(
 			provider, welcome: welcome, credentials: bob.joinCredentials,
 			psk: { _ in nil })
-		let sealedGroup = transition.group
-		let pending = transition.takeOutput().takePending()
-		let groupA = try pending.apply(onto: sealedGroup).group
+		let pending = sent.takePending()
+		groupA = try pending.apply(onto: groupA).group
 
 		SelfInteropTests.assertConverged(groupA, groupB)
 	}
@@ -363,9 +362,10 @@ struct SignerSeamTests {
 		randomness: MLS.RFC9420.Group.CommitRandomness,
 		sourceLocation: SourceLocation = #_sourceLocation
 	) {
+		var group = group
 		let recorder = RoleRecorder(provider: provider, key: alice.signingKey)
 		#expect(throws: error, sourceLocation: sourceLocation) {
-			_ = try group.committing(
+			_ = try group.commit(
 				provider, proposals: proposals, sign: recorder.sign,
 				randomness: randomness,
 				lifetimeCheck: .unchecked)

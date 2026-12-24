@@ -47,17 +47,18 @@ struct CustomProposalTests {
 	}
 
 	/// Alice's FULL commit (path present) carrying one `.custom`, as the bytes she
-	/// transmits. Non-mutating: `groupA` stays at its epoch.
+	/// transmits. Commits on a copy, so `pair.groupA` is unchanged.
 	static func sentCommit(
 		_ pair: ConstructedRejectionTests.Pair, type: MLS.RFC9420.ProposalType,
 		body: Data, framing: MLS.RFC9420.Group.HandshakeFraming
 	) throws -> Data {
-		let transition = try pair.groupA.committing(
+		var pair = pair
+		let sent = try pair.groupA.commit(
 			Self.provider, proposals: [.proposal(.custom(type: type, body: body))],
 			signingKey: pair.alice.signingKey, randomness: .generate(Self.provider),
 			lifetimeCheck: .unchecked,
 			framing: framing)
-		return try transition.output.message.mlsEncoded()
+		return try sent.message.mlsEncoded()
 	}
 
 	/// Bob parses `bytes` and validates the public commit, all under the ambient.
@@ -135,11 +136,11 @@ struct CustomProposalTests {
 
 	@Test("`.custom` at a default type is refused at commit construction")
 	func customAtDefaultTypeRefused() throws {
-		let pair = try Self.pair()
+		var pair = try Self.pair()
 		#expect(
 			throws: MLS.RFC9420.GroupError.customProposalUsesDefaultType(.init(.update))
 		) {
-			_ = try pair.groupA.committing(
+			_ = try pair.groupA.commit(
 				Self.provider,
 				proposals: [
 					.proposal(.custom(type: .init(.update), body: Self.body))
@@ -151,14 +152,14 @@ struct CustomProposalTests {
 
 	@Test("`.custom` and a typed arm at one code point cannot share a commit")
 	func customConflictingWithTypedArmRefused() throws {
-		let pair = try Self.pair()
+		var pair = try Self.pair()
 		let typed = MLS.RFC9420.Proposal.appDataUpdate(
 			.init(componentID: 0xFF01, operation: .remove))
 		#expect(
 			throws: MLS.RFC9420.GroupError.customProposalConflictsWithTypedArm(
 				Self.typedPoint)
 		) {
-			_ = try pair.groupA.committing(
+			_ = try pair.groupA.commit(
 				Self.provider,
 				proposals: [
 					.proposal(.custom(type: Self.typedPoint, body: Self.body)),
@@ -249,9 +250,9 @@ struct CustomProposalTests {
 	/// stream in proposal-list order, one per proposal.
 	@Test("custom effects are reported in proposal-list order, identically on both sides")
 	func effectsInListOrder() throws {
-		let pair = try Self.pair()
+		var pair = try Self.pair()
 		let other = Data([0x01, 0x02])
-		let transition = try pair.groupA.committing(
+		let sent = try pair.groupA.commit(
 			Self.provider,
 			proposals: [
 				.proposal(.custom(type: Self.privatePoint, body: other)),
@@ -260,7 +261,7 @@ struct CustomProposalTests {
 			signingKey: pair.alice.signingKey, randomness: .generate(Self.provider),
 			lifetimeCheck: .unchecked,
 			framing: .publicMessage)
-		let bytes = try transition.output.message.mlsEncoded()
+		let bytes = try sent.message.mlsEncoded()
 		let received = try Self.receivePublic(
 			pair, bytes: bytes, accepting: [Self.privatePoint, Self.typedPoint])
 		let customs = received.filter {
@@ -271,7 +272,7 @@ struct CustomProposalTests {
 				.customProposal(type: Self.privatePoint, body: other),
 				.customProposal(type: Self.typedPoint, body: Self.body),
 			])
-		#expect(transition.takeOutput().pending.effects.events == received)
+		#expect(sent.pending.effects.events == received)
 	}
 
 	// MARK: mutations — each must fail for the RIGHT reason
@@ -348,15 +349,15 @@ struct CustomProposalTests {
 	/// re-signs, so it cannot separate body-binding from signature-binding).
 	@Test("3c: a validly framed commit tagged over a different transcript fails the tag")
 	func bodyOutsideTagRejected() throws {
-		let pair = try Self.pair()
+		var pair = try Self.pair()
 		let bodyPrime = Data(Self.body.reversed())
-		let real = try pair.groupA.committing(
+		let sent = try pair.groupA.commit(
 			Self.provider,
 			proposals: [.proposal(.custom(type: Self.typedPoint, body: bodyPrime))],
 			signingKey: pair.alice.signingKey, randomness: .generate(Self.provider),
 			lifetimeCheck: .unchecked,
 			framing: .publicMessage)
-		guard case .publicMessage(let realMessage) = real.output.message,
+		guard case .publicMessage(let realMessage) = sent.message,
 			case .commit(let realCommit) = realMessage.content.content,
 			let tagOverPrime = realMessage.auth.confirmationTag
 		else { throw TestError.unexpectedFraming }

@@ -520,10 +520,9 @@ Therefore:
    a commit does not advance the epoch — but sealing it under `PrivateMessage`
    framing spends the committer's own next handshake-ratchet generation
    (§9.1: a key/nonce pair MUST NOT encrypt two messages), a consumption that
-   rides on the returned transition and MUST be persisted before the commit
-   is transmitted, exactly as an outbound message's is (rule 4); the epoch
-   advance is the separate pending part, applied later. A `PublicMessage`-framed
-   commit consumes nothing and yields no state to persist until it is applied.
+   MUST be persisted before the commit is transmitted, exactly as an outbound
+   message's is (rule 4); the epoch advance is the separate pending part,
+   applied later. A `PublicMessage`-framed commit consumes nothing and yields no state to persist until it is applied.
    Two further consequences for a committer awaiting confirmation: the
    Welcome produced alongside a commit cannot be regenerated later and MUST
    be retained across the wait if the commit adds members; and the inputs
@@ -552,9 +551,10 @@ Therefore:
    occurred.
 
 An implementation may apply ratchet consumption to the live group **in place**:
-a mutating `protect` on the send side, a mutating `unprotect` for application
-messages, and a mutating `validate` or `verify` for a privately-framed commit or
-proposal. In this library, in place is the only form for private handshakes.
+a mutating `protect`, `commit`, `propose` or `proposeUpdate` when constructing a
+message, a mutating `unprotect` for application messages, and a mutating
+`validate` or `verify` for a privately-framed commit or proposal. In this
+library, in place is the only form for private handshakes.
 Each is a consumption point: it carries rule 4 (send) or rule 2 (receive), and a
 security review treats it as such, exactly as it treats the forms that return
 the new state.

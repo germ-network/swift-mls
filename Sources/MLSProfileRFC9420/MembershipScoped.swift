@@ -35,11 +35,12 @@ extension MLS.RFC9420.Group {
 		try memberships.index(occupying: leaf)
 	}
 
-	/// Commit as the local membership occupying `leaf` (D18), in the D17
-	/// `Transition<SentCommit>` shape. N > 1-correct (slice 4a): the delta installs
-	/// new-epoch keys for every local membership — `leaf` from the path it builds,
-	/// the others by decapping that path.
-	public func committing(
+	/// Commit as the local membership occupying `leaf` (D18). A private commit
+	/// spends only that membership's handshake generation. N > 1-correct (slice
+	/// 4a): `SentCommit.pending` installs new-epoch keys for every local
+	/// membership — `leaf` from the path it builds, the others by decapping that
+	/// path.
+	public mutating func commit(
 		as leaf: MLS.LeafIndex,
 		_ provider: any MLS.CipherSuiteProvider,
 		proposals proposalList: [MLS.RFC9420.ProposalOrRef],
@@ -54,8 +55,8 @@ extension MLS.RFC9420.Group {
 		paddingLength: Int = 0,
 		psk: (MLS.RFC9420.PreSharedKeyIdentifier) throws -> SecretBytes? = { _ in nil },
 		newIdentity: MLS.RFC9420.NewSigningIdentity? = nil
-	) throws -> MLS.RFC9420.Transition<MLS.RFC9420.SentCommit> {
-		try committing(
+	) throws -> MLS.RFC9420.SentCommit {
+		try commit(
 			committerIndex: try membershipIndex(of: leaf), provider,
 			proposals: proposalList, proposalStore: proposalStore,
 			sign: sign, randomness: randomness, lifetimeCheck: lifetimeCheck,
@@ -66,7 +67,7 @@ extension MLS.RFC9420.Group {
 	}
 
 	/// `signingKey:` sugar over the closure form above (ADR 0002).
-	public func committing(
+	public mutating func commit(
 		as leaf: MLS.LeafIndex,
 		_ provider: any MLS.CipherSuiteProvider,
 		proposals proposalList: [MLS.RFC9420.ProposalOrRef],
@@ -81,8 +82,8 @@ extension MLS.RFC9420.Group {
 		paddingLength: Int = 0,
 		psk: (MLS.RFC9420.PreSharedKeyIdentifier) throws -> SecretBytes? = { _ in nil },
 		newIdentity: MLS.RFC9420.NewSigningIdentity? = nil
-	) throws -> MLS.RFC9420.Transition<MLS.RFC9420.SentCommit> {
-		try committing(
+	) throws -> MLS.RFC9420.SentCommit {
+		try commit(
 			as: leaf, provider, proposals: proposalList, proposalStore: proposalStore,
 			sign: MLS.RFC9420.signingClosure(provider, signingKey),
 			randomness: randomness, lifetimeCheck: lifetimeCheck,
@@ -101,7 +102,7 @@ extension MLS.RFC9420.Group {
 	/// either framing, including `.privateMessage`, where it rides in
 	/// `PrivateMessage`'s own plaintext field (RFC 9420 §6.3) rather than
 	/// inside the encrypted ciphertext.
-	public mutating func proposingUpdate(
+	public mutating func proposeUpdate(
 		as leaf: MLS.LeafIndex,
 		_ provider: any MLS.CipherSuiteProvider,
 		sign: MLS.RFC9420.SigningClosure,
@@ -117,7 +118,7 @@ extension MLS.RFC9420.Group {
 
 	/// `signingKey:` sugar over the closure form above (ADR 0002), `authenticatedData`
 	/// included.
-	public mutating func proposingUpdate(
+	public mutating func proposeUpdate(
 		as leaf: MLS.LeafIndex,
 		_ provider: any MLS.CipherSuiteProvider,
 		signingKey: MLS.SignatureSecretKey,
@@ -125,7 +126,7 @@ extension MLS.RFC9420.Group {
 		newIdentity: MLS.RFC9420.NewSigningIdentity? = nil,
 		authenticatedData: Data = Data()
 	) throws -> MLS.RFC9420.SentProposal {
-		try proposingUpdate(
+		try proposeUpdate(
 			as: leaf, provider, sign: MLS.RFC9420.signingClosure(provider, signingKey),
 			framing: framing, newIdentity: newIdentity,
 			authenticatedData: authenticatedData)

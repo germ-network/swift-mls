@@ -102,7 +102,7 @@ extension MLS.Combiner.ExportedPsk {
 extension MLS.Combiner {
 	/// The combiner's PSK store: the values a group's commit/join operations resolve
 	/// `application` PSKs from, keyed by the local `storage_id`. It backs the
-	/// resolver the combiner passes to `committing`/`joining`/`validating`, and is
+	/// resolver the combiner passes to `commit`/`joining`/`validating`, and is
 	/// held on the `CombinerGroup` rather than on either half — the profile has no
 	/// per-group PSK store (resolution is a closure). `establish`/`join` forget the
 	/// founding `apq_psk` once its commit or Welcome has folded it (see `forget`),
@@ -153,7 +153,7 @@ extension MLS.Combiner {
 		/// really folded in, rather than merely present in the store.
 		///
 		/// Deliberately NOT `Sendable`: resolution happens synchronously, inline,
-		/// within a single `committing`/`joining`/`validating` call on the thread
+		/// within a single `commit`/`joining`/`validating` call on the thread
 		/// that made it — the profile's PSK closure is not `@Sendable` and is never
 		/// invoked concurrently — so there is nothing here to synchronize, and
 		/// claiming `Sendable` would advertise safety for the unsynchronized
