@@ -256,11 +256,8 @@
 					from: &welcomeReader)
 			else { throw invalid("welcome is not an mls_welcome message") }
 
-			var externalTree: [MLS.RFC9420.Node?]?
-			if !request.ratchetTree.isEmpty {
-				var treeReader = MLS.Reader(request.ratchetTree)
-				externalTree = try treeReader.decodeVector()
-			}
+			let externalTree: Data? =
+				request.ratchetTree.isEmpty ? nil : request.ratchetTree
 			// D17: joining validates the Welcome and yields a PendingJoin; the harness
 			// adopts it immediately (the runner adjudicates the roster elsewhere).
 			let group = try MLS.RFC9420.Group.joining(
@@ -476,9 +473,7 @@
 			if request.externalTree {
 				// The tree this commit will install, delivered out of band — the
 				// delta's provisional ratchet tree, read without consuming the pending.
-				var writer = MLS.Writer()
-				try writer.encodeVector(pending.newTree.nodes)
-				r.ratchetTree = Data(writer.bytes)
+				r.ratchetTree = try pending.encodedRatchetTree()
 			}
 			state.pendingCommit.pending = .some(pending)
 			entries[request.stateID] = .group(state)

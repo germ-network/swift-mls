@@ -1,0 +1,158 @@
+import Foundation
+import MLSCodec
+import MLSCrypto
+import MLSProfileSlim
+import MLSVocabulary
+import Testing
+
+/// Application messages over the shared private-message mechanism.
+@Suite struct ApplicationMessageTests {
+	@Test(
+		"a protected message unprotects at a peer with its sender, epoch and data")
+	func protectUnprotectRoundTrip() throws {
+		let (alice, bob, a, b) = try Fixture.pair()
+		var sender = a
+		let message = try sender.protect(
+			alice.provider, applicationData: Data("hello".utf8),
+			authenticatedData: Data("aad".utf8), sign: alice.sign)
+		let received = try b.unprotecting(bob.provider, message).output
+		#expect(received.sender == MLS.LeafIndex(value: 0))
+		#expect(received.epoch == 1)
+		#expect(received.senderSignatureKey == alice.signer.publicKey)
+		#expect(received.applicationData == Data("hello".utf8))
+		#expect(received.authenticatedData == Data("aad".utf8))
+
+		var receiver = b
+		let reply = try receiver.protect(
+			bob.provider, applicationData: Data("hi".utf8), sign: bob.sign)
+		let adopted = try sender.unprotect(alice.provider, message: reply)
+		#expect(adopted.sender == MLS.LeafIndex(value: 1))
+		#expect(adopted.applicationData == Data("hi".utf8))
+	}
+
+	@Test(
+		"an application message's framing signature is inline")
+	func signatureIsInline() throws {
+		let (alice, bob, a, b) = try Fixture.pair()
+		var sender = a
+		let message = try sender.protect(
+			alice.provider, applicationData: Data("hello".utf8), sign: alice.sign)
+		let content = try Fixture.openedContent(b, bob, message)
+		guard case .signature(let signature) = content.auth.signature else {
+			throw Fixture.Failure("signature is a reference")
+		}
+		#expect(content.auth.confirmationTag == nil)
+		let tbs = try MLS.Slim.FramedContent(
+			groupID: b.context.groupID, epoch: 1,
+			sender: .member(MLS.LeafIndex(value: 0)),
+			authenticatedData: Data(), content: .application(Data("hello".utf8))
+		).signedContent(
+			wireFormat: MLS.Slim.Envelope.encrypted.wireFormat, groupContext: b.context
+		).toBeSigned()
+		#expect(
+			try MLS.verifyWithLabel(
+				alice.provider, publicKey: alice.signer.publicKey,
+				label: "FramedContentTBS",
+				content: tbs, signature: signature.data))
+	}
+
+	@Test(
+		"the same message twice is rejected the second time")
+	func replayRejected() throws {
+		let (alice, bob, a, b) = try Fixture.pair()
+		var sender = a
+		let message = try sender.protect(
+			alice.provider, applicationData: Data("once".utf8), sign: alice.sign)
+		let after = try b.unprotecting(bob.provider, message).group
+		#expect(throws: MLS.GroupError.generationAlreadyConsumed(generation: 0)) {
+			try after.unprotecting(bob.provider, message)
+		}
+	}
+
+	@Test("a member cannot unprotect its own message")
+	func ownMessageRejected() throws {
+		let (alice, _, a, _) = try Fixture.pair()
+		var sender = a
+		let message = try sender.protect(
+			alice.provider, applicationData: Data("mine".utf8), sign: alice.sign)
+		#expect(throws: MLS.GroupError.cannotDecryptOwnMessage) {
+			try sender.unprotecting(alice.provider, message)
+		}
+	}
+
+	@Test(
+		"a message with a bad framing signature is rejected")
+	func badSignatureRejected() throws {
+		let (alice, bob, a, b) = try Fixture.pair()
+		let forged = try Fixture.applicationMessage(
+			a, alice, Data("forged".utf8), signature: Data(repeating: 1, count: 64))
+		#expect(throws: MLS.CryptoError.self) {
+			try b.unprotecting(bob.provider, forged)
+		}
+	}
+
+	@Test(
+		"unprotecting a proposal or commit throws wrongContentType")
+	func handshakeContentRejected() throws {
+		let (alice, bob, a, b) = try Fixture.pair()
+		let commit = try Fixture.commit(a, alice, framing: .encrypted)
+		guard case .privateMessage(let privateCommit) = commit.message else {
+			throw Fixture.Failure("not private")
+		}
+		#expect(throws: MLS.GroupError.wrongContentType(.commit)) {
+			try b.unprotecting(bob.provider, privateCommit)
+		}
+		var sender = a
+		let proposal = try Fixture.seal(
+			&sender, alice, Data(repeating: 0, count: 8), .proposal)
+		#expect(throws: MLS.GroupError.wrongContentType(.proposal)) {
+			try b.unprotecting(bob.provider, proposal)
+		}
+	}
+
+	@Test(
+		"a message from a retained previous epoch unprotects")
+	func retainedEpochMessage() throws {
+		let (alice, bob, a, b) = try Fixture.pair()
+		var sender = a
+		let old = try sender.protect(
+			alice.provider, applicationData: Data("old".utf8), sign: alice.sign)
+		let rotated = try Fixture.Signer(alice.signer.suite, identity: "alice-2")
+		let provider = alice.provider
+		let rotating = try Fixture.commit(
+			a, alice,
+			newIdentity: MLS.NewSigningIdentity(
+				credential: rotated.credential, signatureKey: rotated.publicKey),
+			sign: { request in
+				try provider.sign(
+					privateKey: request.role == .framedContent
+						? alice.signer.secretKey : rotated.secretKey,
+					content: request.signContent)
+			})
+		let bobAt2 = try Fixture.receive(b, bob, rotating).applied
+		#expect(bobAt2.epoch == 2)
+		let received = try bobAt2.unprotecting(bob.provider, old).output
+		#expect(received.epoch == 1)
+		#expect(received.senderSignatureKey == alice.signer.publicKey)
+		#expect(received.applicationData == Data("old".utf8))
+	}
+
+	@Test("a wrong signer fails protect and spends nothing; padding lengthens the ciphertext")
+	func protectSigningAndPadding() throws {
+		let (alice, bob, a, b) = try Fixture.pair()
+		var sender = a
+		#expect(throws: MLS.CryptoError.self) {
+			try sender.protect(
+				alice.provider, applicationData: Data("x".utf8), sign: bob.sign)
+		}
+		let plain = try sender.protect(
+			alice.provider, applicationData: Data("x".utf8), sign: alice.sign)
+		#expect(
+			try b.unprotecting(bob.provider, plain).output.applicationData
+				== Data("x".utf8))
+		let padded = try sender.protect(
+			alice.provider, applicationData: Data("x".utf8), sign: alice.sign,
+			paddingLength: 32)
+		#expect(padded.ciphertext.count == plain.ciphertext.count + 32)
+	}
+}

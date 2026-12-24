@@ -110,7 +110,7 @@ extension MLS.RFC9420.Group {
 		// enclosing proposal stays framed under the CALLER's CURRENT key below,
 		// which is what `verifying(proposal:)` checks against the pre-commit
 		// sender leaf.
-		updateLeaf.signature = try MLS.RFC9420.sign(
+		updateLeaf.signature = try MLS.sign(
 			sign, role: .leafNode, label: "LeafNodeTBS",
 			content: try updateLeaf.toBeSigned(
 				placement: .inGroup(

@@ -353,9 +353,10 @@ struct ProposalValidationTests {
 	@Test("an Update whose leaf signature is garbage is rejected")
 	func updateSignatureChecked() throws {
 		let p = try Self.pair()
+		let (_, encryptionKey) = try Self.provider.hpkeGenerateKeyPair()
 		let (_, signatureKey) = try GroupMutationTests.signingKeyPair(Self.provider)
 		let leaf = MLS.RFC9420.LeafNode(
-			encryptionKey: MLS.HpkePublicKey(Data([9, 9])), signatureKey: signatureKey,
+			encryptionKey: encryptionKey, signatureKey: signatureKey,
 			credential: .basic(identity: Data("upd".utf8)),
 			capabilities: .init(
 				versions: [.mls10], cipherSuites: [.curve25519Aes128],
@@ -368,9 +369,14 @@ struct ProposalValidationTests {
 		let commit = try Self.craftedCommit(
 			group: p.groupA, signingKey: p.alice.signingKey,
 			proposals: [.reference(ref)])
-		#expect(throws: MLS.CryptoError.self) {
+		do {
 			_ = try p.groupB.processing(
 				Self.provider, commit: commit, proposals: store, psk: { _ in nil })
+			Issue.record("expected signatureVerificationFailed")
+		} catch MLS.CryptoError.signatureVerificationFailed {
+			// expected
+		} catch {
+			Issue.record("expected signatureVerificationFailed, got \(error)")
 		}
 	}
 

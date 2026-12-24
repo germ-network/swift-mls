@@ -3,6 +3,7 @@ import MLSCodec
 import MLSCrypto
 import MLSExtensions
 import MLSFraming
+import MLSGroupEngine
 import MLSKeySchedule
 import MLSTreeKEM
 import MLSTreeMath
@@ -61,24 +62,6 @@ extension MLS.RFC9420 {
 		}
 	}
 
-	/// A member's identity as this commit presents it (D17 §5.3.1):
-	/// the credential plus the `signature_key` it is bound to. Surfaced old→new so
-	/// the application — RFC 9420's Authentication Service, an app responsibility
-	/// this library never performs itself — can adjudicate a replacement.
-	public struct CredentialPresentation: Sendable, Equatable {
-		public let credential: MLS.RFC9420.Credential
-		public let signatureKey: MLS.SignaturePublicKey
-	}
-
-	/// One member of a group as a join presents it (slice 4c): its leaf and the
-	/// credential/signature-key it is bound to. The `joining` roster the app
-	/// adjudicates before applying (§5.3.1), and the `JoinEffects` roster it holds
-	/// after, are both lists of these.
-	public struct RosterEntry: Sendable, Equatable {
-		public let leaf: MLS.LeafIndex
-		public let presentation: CredentialPresentation
-	}
-
 	/// What a successful join produced (slice 4c) — the join-side analogue of
 	/// `CommitEffects`: the joiner's own leaf, the Welcome's `signer`, and the
 	/// group roster it just entered.
@@ -131,74 +114,6 @@ extension MLS.RFC9420 {
 		}
 	}
 
-	/// One effect a commit had, for the application to adjudicate at the seam
-	/// between validation and apply (slice 4b surfaces the §5.3.1 membership and
-	/// credential effects). Every non-`epochAdvanced` effect is *reported*, never
-	/// acted on by the library; validating a credential replacement is the
-	/// application's MUST.
-	public enum CommitEffect: Sendable, Equatable {
-		/// The epoch advanced from `from` to `to`, committed by `committer`.
-		/// Absent from a full-eviction commit (no member could derive the epoch).
-		case epochAdvanced(from: UInt64, to: UInt64, committer: MLS.LeafIndex)
-		/// A member was added at `leaf` with `presentation` (§5.3.1 event 3).
-		case added(leaf: MLS.LeafIndex, presentation: CredentialPresentation)
-		/// A member's presentation changed — the credential bytes **or** the
-		/// `signature_key` differ from the replaced leaf's (§5.3.1 events 4/5).
-		/// Firing on a signature-key change with unchanged credential bytes is
-		/// broader than §5.3.1's literal "new credential", but §5.3.1 binds the
-		/// presented identifiers to the `signature_key`, so a new key is a new
-		/// binding the app must validate (this implementation's interpretation).
-		case credentialReplaced(
-			leaf: MLS.LeafIndex, old: CredentialPresentation,
-			new: CredentialPresentation)
-		/// A member's leaf was refreshed with its presentation unchanged — an
-		/// encryption-key-only rotation (an Update or the committer's own path).
-		case updated(leaf: MLS.LeafIndex)
-		/// A member was removed from the roster (every removed leaf, local or not).
-		case removed(leaf: MLS.LeafIndex)
-		/// One of THIS device's local memberships was removed (slice 4b, the D18
-		/// per-membership form of D17's `selfRemoved`). Emitted in addition to
-		/// `removed` for each removed local leaf. When it names *every* local
-		/// membership the commit is a full eviction: the delta is empty and only
-		/// **framing-authenticated, not tag-confirmed** (a fully-removed device
-		/// cannot derive the new epoch to check the confirmation tag), and the
-		/// terminal `apply` records the consumption without advancing — the app
-		/// tears the group down on seeing its last membership removed.
-		///
-		/// `committer` is the commit's sender. On a full eviction it is the only
-		/// report of who removed this device, since `epochAdvanced` is absent; like
-		/// the rest of that delta it is framing-authenticated, not tag-confirmed.
-		/// Reporting it is this implementation's choice, not an RFC 9420 rule.
-		case membershipRemoved(leaf: MLS.LeafIndex, committer: MLS.LeafIndex)
-		/// A commit carried an `AppDataUpdate` proposal (draft-ietf-mls-extensions
-		/// §4.7) — the profile surfaces the envelope for the application to act on;
-		/// the library itself makes no state change for it (the §4.7
-		/// `app_data_dictionary` mutation is the app/profile's, deferred). One event
-		/// per proposal, in proposal-list order.
-		case appDataUpdate(MLS.Extensions.AppDataUpdate)
-		/// A commit carried a `Proposal.custom` — a non-default proposal type the
-		/// receiver opted into via `customProposalTypes`, decoded as
-		/// `type ‖ opaque<V>(body)`. Surfaced for the application to interpret;
-		/// the library makes no state change for it and does not validate the
-		/// body. One event per proposal, in proposal-list order, after the
-		/// membership stream (no roster slot, so no §12.3 replay ordering).
-		case customProposal(type: ProposalType, body: Data)
-	}
-
-	/// The effects of one commit, in application order — the **complete** record
-	/// of which proposals it resolved. There is deliberately no per-proposal
-	/// `proposalResolved` effect (issue #32): the events already convey *which*
-	/// proposals resolved — each Add/Remove/Update/credential change/AppDataUpdate
-	/// is one — and *by whom* — the committer via `epochAdvanced(committer:)`, and
-	/// each by-reference proposal's own framer via `VerifiedProposal.sender`,
-	/// surfaced at proposal receipt. A per-proposal echo would be a second source
-	/// of truth for the same facts, so it is not emitted; future work adding an
-	/// effect keeps this the sole record.
-	public struct CommitEffects: Sendable, Equatable {
-		public let events: [CommitEffect]
-		init(_ events: [CommitEffect]) { self.events = events }
-	}
-
 	/// The outcome of `validating(commit: PrivateMessage)` (D17 §1.1). Decrypting
 	/// the frame spends the sender's handshake generation the moment its AEAD
 	/// opens (RFC 9420 §9.2), so **both** arms carry that consumption in the
@@ -216,17 +131,6 @@ extension MLS.RFC9420 {
 		/// it is committer misbehaviour the application (RFC 9420 §5.3.1's
 		/// Authentication Service) may act on.
 		case rejected(CommitRejection)
-	}
-
-	/// An authentically framed but invalid private commit (D17 §1.1). `sender` is
-	/// a leaf in `epoch`'s roster (not the current tree — the same epoch-bound
-	/// attribution `Unprotected` carries); `reason` is the validation error that
-	/// rejected it — the thrown error itself (a `GroupError`, `FramingError`, …),
-	/// so an app can pattern-match known cases (`Error` refines `Sendable`).
-	public struct CommitRejection: Sendable {
-		public let sender: MLS.LeafIndex
-		public let epoch: UInt64
-		public let reason: any Error
 	}
 
 	/// Sending a commit (D17 §1.1, table row 33). The committer seals the commit
@@ -276,44 +180,38 @@ extension MLS.RFC9420 {
 	/// paths, never constructed by a caller.
 	public struct PendingCommit: ~Copyable, Sendable {
 		public let effects: CommitEffects
+		let delta: MLS.GroupEngine.EpochDelta<EngineProjection>
+
 		/// The **entire** `GroupContext` this delta was validated against;
 		/// `apply(onto:)` requires `live.context == base` (D17 §4).
-		public let base: GroupContext
+		public var base: GroupContext { delta.base }
 		/// The local `Membership` leaf indices this delta was validated against.
 		/// `apply(onto:)` requires `live`'s local-membership set to still equal
 		/// this (D17 §4 L-2): the delta installs per-membership key material keyed
 		/// by leaf index, so composing it onto a changed membership set would
 		/// misplace or drop that material. Together with `base`, this is the whole
 		/// of what the pending assumes about the group it applies onto.
-		let baseMemberships: Set<MLS.LeafIndex>
+		var baseMemberships: Set<MLS.LeafIndex> { delta.baseMemberships }
 
-		// The epoch advance, derivable from the commit and `base` alone —
-		// nothing here is read from `base`'s message-secret state (D17 §4's
-		// invariant), so composing onto a more-consumed `live` is sound.
-		//
 		// `newContext` and `newTree` are the delta's **public** half: the
 		// `GroupContext` and ratchet tree this commit *will install if applied* —
 		// provisional, not group state until `apply(onto:)`. Both are public wire
 		// data the committer transmits anyway (the `ratchet_tree` extension /
-		// GroupInfo), so a caller may inspect them before adopting — the strongest
-		// form of the "inspect before apply" seam the effects begin. The rest of
+		// GroupInfo). `newContext` is inspectable before adopting — the strongest
+		// form of the "inspect before apply" seam the effects begin; the tree is
+		// exposed as its encoding, `encodedRatchetTree()`. The rest of
 		// the delta (epoch secrets, installed keys, message store, exporter tree,
 		// resumption PSK) is secret and stays internal.
-		public let newContext: GroupContext
-		public let newTree: MLS.TreeKEM.RatchetTree
-		let newEpoch: Group.EpochSecrets
-		/// The new-epoch HPKE secret keys **per local membership**, keyed by that
-		/// membership's leaf index (slice 4a). Each membership decaps the commit's
-		/// path against its own held keys, so the map has one entry per **surviving**
-		/// membership (`baseMemberships` minus `removedMemberships`); `apply`
-		/// installs each onto its membership. The keys were validated to agree on a
-		/// single `commit_secret` across those memberships before this delta was
-		/// built. Empty for a full eviction (nothing advances).
-		let newSecretKeysByLeaf: [MLS.LeafIndex: [UInt32: MLS.HpkeSecretKey]]
-		let newInterimTranscriptHash: Data
-		let newMessageStore: Group.MessageSecrets
-		let newExporterTree: MLS.Extensions.ExporterTree
-		let newResumptionPsk: SecretBytes
+		public var newContext: GroupContext { delta.newContext }
+		package var newTree: MLS.RFC9420.RatchetTree { delta.newTree }
+
+		/// The TLS-encoded `optional<Node> ratchet_tree<V>` of the tree this
+		/// commit will install, for delivery out of band: pass it to
+		/// `Group.joining(_:welcome:credentials:externalTree:psk:)`.
+		public func encodedRatchetTree() throws -> Data {
+			try newTree.encodedRatchetTree()
+		}
+
 		/// The local memberships this commit removes (slice 4b eviction), by leaf.
 		/// Empty for an ordinary commit. When it equals `baseMemberships` the
 		/// commit is a **full eviction**: `apply` is terminal — the epoch does not
@@ -321,12 +219,12 @@ extension MLS.RFC9420 {
 		/// consumption, and the `membershipRemoved` effects tell the app to tear
 		/// down. Otherwise it is a **partial** eviction: `apply` advances and drops
 		/// exactly these memberships from the composite, leaving the survivors.
-		let removedMemberships: Set<MLS.LeafIndex>
+		var removedMemberships: Set<MLS.LeafIndex> { delta.removedMemberships }
 
-		// The memberwise initializer stays `internal` (the delta fields are
-		// internal), so a `PendingCommit` is produced only by the library's
-		// receive (`validating`) and send (`committing`) paths —
-		// never constructed by a caller.
+		init(_ validated: consuming MLS.GroupEngine.ValidatedCommit<EngineProjection>) {
+			self.effects = validated.effects
+			self.delta = validated.takeDelta()
+		}
 
 		/// Compose the epoch advance onto `live` (D17 §4). The new-epoch state
 		/// comes from the delta; the retained **old**-epoch message-secret
@@ -338,81 +236,11 @@ extension MLS.RFC9420 {
 		public consuming func apply(onto live: Group) throws
 			-> Transition<CommitEffects>
 		{
-			guard live.context == base else {
-				throw MLS.RFC9420.GroupError.staleBase
-			}
-			// The count check makes the comparison insensitive to nothing: a `Set`
-			// alone would let a live group with a *duplicated* leaf index match a
-			// base that names it once, and the positional install below would then
-			// leave the duplicate membership with stale keys — the silent-loss the
-			// guard exists to exclude.
-			let liveLeaves = live.memberships.map(\.leafIndex)
-			guard liveLeaves.count == baseMemberships.count,
-				Set(liveLeaves) == baseMemberships
-			else {
-				throw MLS.RFC9420.GroupError.membershipMismatch
-			}
-			// Full eviction (slice 4b): every local membership was removed, so no
-			// member could derive the new epoch — the delta is empty and terminal.
-			// Return `live` unchanged (it already carries any private-frame
-			// consumption); the `membershipRemoved` effects mark the group ended,
-			// and the memberships never shrink to zero (D17 §5 — the app tears down
-			// on the effects, there is no `ended` group state).
-			if !removedMemberships.isEmpty, removedMemberships == baseMemberships {
-				return Transition(group: live, output: effects)
-			}
+			let (coreState, memberships) = try delta.apply(
+				onto: live.core.state, memberships: live.memberships)
 			var result = live
-			result.context = newContext
-			result.tree = newTree
-			result.epoch = newEpoch
-			result.interimTranscriptHash = newInterimTranscriptHash
-			// Partial eviction drops exactly the removed memberships, keeping the
-			// survivors (there is at least one, else this would be a full eviction
-			// handled above). For an ordinary commit `removedMemberships` is empty
-			// and this is a no-op.
-			result.memberships = result.memberships.filter {
-				!removedMemberships.contains($0.leafIndex)
-			}
-			// Install each SURVIVING membership's own new-epoch path keys (slice 4a).
-			// Every survivor has an entry (the delta was built for them). Throw
-			// rather than install an empty set: an empty key map would silently
-			// strand the membership at `notAMember` — the exact silent-loss this
-			// per-membership slice exists to remove.
-			for index in result.memberships.indices {
-				guard
-					let keys = newSecretKeysByLeaf[
-						result.memberships[index].leafIndex]
-				else {
-					throw MLS.RFC9420.GroupError.membershipMismatch
-				}
-				result.memberships[index].secretKeys = keys
-			}
-			// Proposed-but-uncommitted self-Update secrets do not outlive the
-			// epoch (forward secrecy) — the advance retires the whole set.
-			for index in result.memberships.indices {
-				result.memberships[index].pendingUpdate = nil
-			}
-			// Likewise each local membership's own send ratchet: the retired
-			// epoch's head secret is dropped, and the new epoch starts unseeded
-			// (re-seeded lazily from the new secret tree on its first send). The
-			// send path also self-corrects on an epoch-tag mismatch, so this is
-			// forward secrecy, not correctness — it just drops the old secret now
-			// rather than at the next send (slice 3b).
-			for index in result.memberships.indices {
-				result.memberships[index].ownSend =
-					MLS.RFC9420.Membership.OwnSendState(epoch: newContext.epoch)
-			}
-			// live's retained old-epoch stores are already in `result`; add the
-			// new epoch's, then prune to the retention window against the NEW
-			// epoch (pruning against the old could evict the entry just added).
-			result.messageSecrets[newContext.epoch] = newMessageStore
-			let depth = UInt64(result.retention.messageSecretsDepth)
-			let floor = newContext.epoch >= depth ? newContext.epoch - depth : 0
-			result.messageSecrets = result.messageSecrets.filter { $0.key >= floor }
-			// Single-epoch (past epochs' export seeds are not retained).
-			result.exporterTrees = [newContext.epoch: newExporterTree]
-			result.resumptionPsks[newContext.epoch] = newResumptionPsk
-			result.pruneResumptionPsks(currentEpoch: newContext.epoch)
+			result.core.state = coreState
+			result.memberships = memberships
 			return Transition(group: result, output: effects)
 		}
 	}

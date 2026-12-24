@@ -9,11 +9,15 @@ public enum VectorFile {
 		case resourceNotFound(String)
 	}
 
-	public static func load<T: Decodable>(_ name: String, as type: T.Type = T.self) throws -> T
-	{
+	/// `subdirectory` is relative to the bundle root: `"Vectors/slim-01"`
+	/// for the vectors a profile of this package emits.
+	public static func load<T: Decodable>(
+		_ name: String, as type: T.Type = T.self, subdirectory: String = "Vectors"
+	) throws -> T {
 		guard
 			let url = Bundle.module.url(
-				forResource: name, withExtension: "json", subdirectory: "Vectors")
+				forResource: name, withExtension: "json", subdirectory: subdirectory
+			)
 		else {
 			throw LoadError.resourceNotFound(name)
 		}

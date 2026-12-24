@@ -21,7 +21,8 @@ struct RatchetTreeDecodeLimitTests {
 	@Test("a tree node costs one word in a ratchet tree's storage")
 	func treeNodeIsCompact() throws {
 		#expect(
-			MemoryLayout<MLS.TreeKEM.TreeNode?>.stride == MemoryLayout<Int>.stride)
+			MemoryLayout<MLS.TreeKEM.TreeNode<MLS.HpkePublicKey>?>.stride
+				== MemoryLayout<Int>.stride)
 	}
 
 	@Test("maxRatchetTreeNodeCount is the longest array LeafCount admits")
@@ -102,7 +103,7 @@ struct RatchetTreeDecodeLimitTests {
 			repeating: nil, count: MLS.RFC9420.maxRatchetTreeNodeCount + 1)
 		nodes[0] = .leaf(unencodable)
 		#expect(throws: MLS.TreeMathError.invalidLeafCount(1 << 24)) {
-			_ = try MLS.TreeKEM.RatchetTree(nodes)
+			_ = try MLS.TreeKEM.RatchetTree<MLS.HpkePublicKey>(nodes)
 		}
 	}
 

@@ -77,7 +77,7 @@ extension MLS.RFC9420.GroupInfo {
 	/// if this `GroupInfo` carries none. Lives in `extensions`, **not**
 	/// `groupContext.extensions` — the two are distinct vectors, and only
 	/// this one is where RFC 9420 puts the out-of-band tree.
-	public func ratchetTreeExtension() throws -> [MLS.RFC9420.Node?]? {
+	package func ratchetTreeExtension() throws -> [MLS.RFC9420.Node?]? {
 		guard
 			let treeExtension = extensions.first(where: {
 				$0.type == MLS.RFC9420.ExtensionType(.ratchetTree)
