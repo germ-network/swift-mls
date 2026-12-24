@@ -142,40 +142,30 @@ extension MLS.Slim.Group {
 		return privateProposalOutcome(provider, message.frame, carrier: carrier)
 	}
 
-	/// Decrypts and verifies an application message. Throws
-	/// `wrongContentType` for a proposal or commit; route those to
+	/// Decrypts and verifies an application message, spending its key in place.
+	/// Any throw leaves the group unchanged. Throws `wrongContentType` for a
+	/// proposal or commit; route those to
 	/// ``verify(_:decryptingProposal:carrier:)`` and
 	/// ``validate(_:decryptingCommit:carrier:verifiedProposals:psk:lifetimeCheck:)``.
-	public func unprotecting(
-		_ provider: any MLS.CipherSuiteProvider,
-		_ message: MLS.PrivateMessage
-	) throws -> MLS.Slim.Transition<MLS.Slim.Unprotected> {
-		guard message.contentType == .application else {
-			throw MLS.GroupError.wrongContentType(message.contentType)
-		}
-		var group = self
-		let frame = try group.openedFrame(provider, message)
-		guard case .application(let data) = frame.content.content.content else {
-			throw MLS.GroupError.wrongContentType(message.contentType)
-		}
-		return MLS.Slim.Transition(
-			group: group,
-			output: MLS.Slim.Unprotected(
-				sender: frame.sender, epoch: message.epoch,
-				senderSignatureKey: frame.signatureKey,
-				authenticatedData: message.authenticatedData, applicationData: data)
-		)
-	}
-
-	/// ``unprotecting(_:_:)`` adopted in place.
+	///
+	/// Save the group before acting on the plaintext (spec/snapshot.md §6).
 	@discardableResult
 	public mutating func unprotect(
 		_ provider: any MLS.CipherSuiteProvider,
 		message: MLS.PrivateMessage
 	) throws -> MLS.Slim.Unprotected {
-		let transition = try unprotecting(provider, message)
-		self = transition.group
-		return transition.output
+		guard message.contentType == .application else {
+			throw MLS.GroupError.wrongContentType(message.contentType)
+		}
+		let frame = try openedFrame(provider, message)
+		guard case .application(let data) = frame.content.content.content else {
+			// Unreachable: the content was decoded for the content type checked above.
+			throw MLS.GroupError.wrongContentType(message.contentType)
+		}
+		return MLS.Slim.Unprotected(
+			sender: frame.sender, epoch: message.epoch,
+			senderSignatureKey: frame.signatureKey,
+			authenticatedData: message.authenticatedData, applicationData: data)
 	}
 }
 

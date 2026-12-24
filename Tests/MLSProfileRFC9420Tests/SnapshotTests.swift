@@ -13,11 +13,10 @@ import Testing
 
 /// Round-trip coverage for `Group.archive()/restore()` (spec/snapshot.md,
 /// format 2 — the client-aware `core` + `memberships` shape; format 1 stays
-/// decode-only, exercised by `MlsRsMigrationTests`). The §8 golden-vector and
-/// hostile-decode suites, and the peer differential test, are separately gated;
-/// these are the round-trip obligations of the archive/restore PR, with the
-/// fatal cases — frontier + chains, retired chains, the on-wire retirement
-/// bound — mutation-verified.
+/// decode-only, exercised by `MlsRsMigrationTests`). The exact bytes are
+/// pinned by `SnapshotGoldenTests`, and snapshots written by earlier releases
+/// by `SnapshotEarlierReleaseTests`. The restore rejections here are only part
+/// of §8's hostile-decode suite.
 @Suite("Snapshot archive/restore (spec/snapshot.md format 2)")
 struct SnapshotTests {
 	static let provider = SelfInteropTests.provider
@@ -458,7 +457,7 @@ struct SnapshotTests {
 			try SelfInteropTests.member("solo")
 		).makeSnapshot()
 		snapshot.core.config = Group.SnapshotConfig()
-		// Round-trip through a real SecretArchive so key 10 (an empty CBOR map)
+		// Round-trip through a real SecretArchive so core key 7 (an empty CBOR map)
 		// is actually encoded and decoded — exercising the decodeIfPresent path,
 		// not just the in-memory guard.
 		let archive = try SecretArchive(encoding: snapshot)
@@ -482,10 +481,10 @@ struct SnapshotTests {
 		}
 	}
 
-	// MARK: - The send side (own_next_generation must survive — no key/nonce reuse)
+	// MARK: - The send side (the send generation must survive — no key/nonce reuse)
 
 	/// The fatal send-side case: every other test archives a non-sender, so a
-	/// `restore` that reset `own_next_generation` to (0,0) would pass them all
+	/// `restore` that reset the own send chains to generation 0 would pass them all
 	/// yet make a restored sender reuse generation 0 — an AEAD key/nonce reuse.
 	@Test("a restored sender keeps its own generation counter and does not reuse a generation")
 	func senderRoundTripsWithoutGenerationReuse() throws {
@@ -506,7 +505,7 @@ struct SnapshotTests {
 			Self.provider, applicationData: Data("second".utf8),
 			signingKey: duo.alice.signingKey)
 
-		// bob decrypts BOTH. Had restore reset own_next_generation, `second`
+		// bob decrypts BOTH. Had restore reset the own send chains, `second`
 		// would reuse generation 0 and collide with `first` (already consumed).
 		let opened0 = try duo.groupB.unprotect(Self.provider, message: first)
 		let opened1 = try duo.groupB.unprotect(Self.provider, message: second)

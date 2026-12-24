@@ -18,11 +18,9 @@ import SecretBytes
 
 extension MLS.RFC9420 {
 	/// The result of advancing the group: the live `group` to adopt and the
-	/// `output` to act on. `snapshot()` computes the persisted form on demand,
-	/// so a receive path that produces many transitions does not pay the
-	/// snapshot encoding for each. The three are obtainable only together,
-	/// which keeps outputs from separating from the state that must be
-	/// persisted with them.
+	/// `output` to act on. `snapshot()` computes the persisted form on demand.
+	/// The three are obtainable only together, which keeps outputs from
+	/// separating from the state that must be persisted with them.
 	///
 	/// `~Copyable` when `Output` is; an ordinary value when `Output` is copyable.
 	///

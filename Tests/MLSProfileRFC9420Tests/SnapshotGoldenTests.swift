@@ -10,10 +10,8 @@ import Testing
 @testable import MLSProfileRFC9420
 
 /// Byte-pins the format-2 encoding (spec/snapshot.md §4) of a `Snapshot` with
-/// every section populated, so a renamed, renumbered or de-integer-keyed
-/// coding key fails here even though value round-trips still pass. The value
-/// is hand-built: the encoder does not validate content, and fixed bytes keep
-/// the vector deterministic.
+/// every section populated except the reserved `config`.
+/// The value is hand-built.
 @Suite("Snapshot format-2 golden bytes")
 struct SnapshotGoldenTests {
 	private typealias Group = MLS.RFC9420.Group
@@ -108,6 +106,13 @@ struct SnapshotGoldenTests {
 		+ "b1b1b101a20041b20144b3b3b3b302a200a300020144d1d1d1d102a001a300050144d2d2d2d202a1"
 		+ "04a200445a5a5a5a01424e4f02a100a10344a3a3a3a3"
 
+	static let emptyMapsHex =
+		"a3000201a80042c00101427ee00242171703a4004401010101014402020202024103034404040404"
+		+ "04a204444444444405444545454505a105a50042c00101445d5d5d5d02a200415101415203a20002"
+		+ "01a004a006a4000101020203030408a2001a0001000001a201449090909002449191919102a200a3"
+		+ "00a10144a1a1a1a101a200a20041b00144b1b1b1b101a20041b20144b3b3b3b302a200a300020144"
+		+ "d1d1d1d102a001a300050144d2d2d2d202a002a100a10344a3a3a3a3"
+
 	/// SHA-256 of the format-2 plaintext `archive()` emits for the restored
 	/// mls-rs format-1 fixture plus fixed own send, pending update, skipped-key
 	/// and retired chains, and distinct retention values: pins the live-to-
@@ -141,6 +146,22 @@ struct SnapshotGoldenTests {
 		let decoded = try SecretArchive(decodingPlaintext: bytes).decode(
 			Group.Snapshot.self)
 		#expect(decoded == (try Self.fullyPopulated()))
+	}
+
+	@Test(
+		"empty chains, node_secrets and skipped maps match the pinned format-2 bytes both ways"
+	)
+	func emptyMapsMatchGoldenBytes() throws {
+		var value = try Self.fullyPopulated()
+		value.core.messageSecrets.entries[5]?.secretTree.nodeSecrets.entries = [:]
+		value.core.messageSecrets.entries[5]?.chains.entries = [:]
+		value.memberships.entries[0]?.ownSend?.applicationChain.skipped.entries = [:]
+		let bytes = try Self.plaintext(try SecretArchive(encoding: value))
+		#expect(Self.hex(bytes) == Self.emptyMapsHex)
+		let pinned = try #require(Data(hexString: Self.emptyMapsHex))
+		let decoded = try SecretArchive(decodingPlaintext: pinned).decode(
+			Group.Snapshot.self)
+		#expect(decoded == value)
 	}
 
 	@Test("the restored mls-rs fixture re-archives to the pinned format-2 bytes")
@@ -182,7 +203,8 @@ struct SnapshotGoldenTests {
 		store.chains[.init(leaf: MLS.LeafIndex(value: 1), isHandshake: false)] =
 			retiredChain
 		group.core.messageSecrets[epoch] = store
-		var ownSend = MLS.Membership.OwnSendState(epoch: epoch)
+		var ownSend = group.memberships[0].ownSend
+		ownSend.epoch = epoch
 		ownSend.handshakeChain = MLS.KeySchedule.RatchetChain(
 			headGeneration: 1, headSecret: try Self.secret(0xD5, 32), skipped: [:])
 		ownSend.applicationChain = MLS.KeySchedule.RatchetChain(

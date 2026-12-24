@@ -6,8 +6,7 @@ import Testing
 @testable import MLSProfileRFC9420
 
 /// Decrypting a `PrivateMessage` advances a ratchet (a §9.2 consumption).
-/// `validate` and `verify` record it on the group in place; `unprotecting`
-/// returns it in a `Transition`.
+/// `validate` and `verify` record it on the group in place.
 @Suite("Private receive (D17 §1.1)")
 struct PrivateReceiveTransitionTests {
 	static let provider = ConstructedRejectionTests.provider
@@ -147,34 +146,83 @@ struct PrivateReceiveTransitionTests {
 		}
 	}
 
-	/// `unprotecting` an application message consumes and carries the epoch-bound
-	/// attribution 2a added; the transition's group reflects the consumption.
-	@Test("unprotecting carries epoch-bound attribution and consumes")
-	func unprotectingApplicationMessage() throws {
+	@Test("unprotect carries epoch-bound attribution and consumes")
+	func unprotectApplicationMessage() throws {
 		let provider = Self.provider
 		let pair = try ConstructedRejectionTests.pair()
 		var alice = pair.groupA
-		let bob = pair.groupB
+		var bob = pair.groupB
 		let epoch = bob.context.epoch
 
 		let message = try alice.protect(
 			provider, applicationData: Data("hi".utf8),
 			signingKey: pair.alice.signingKey)
 
-		let transition = try bob.unprotecting(provider, message)
-		#expect(transition.output.epoch == epoch)
-		#expect(transition.output.sender == alice.myLeafIndex)
-		let data = transition.output.applicationData
-		#expect(data == Data("hi".utf8))
+		let output = try bob.unprotect(provider, message: message)
+		#expect(output.epoch == epoch)
+		#expect(output.sender == alice.myLeafIndex)
+		#expect(output.applicationData == Data("hi".utf8))
 
-		// The transition's group has the consumption: replaying the same message
-		// against it is rejected.
-		var adopted = transition.group
 		#expect(
 			throws: MLS.RFC9420.GroupError.generationAlreadyConsumed(generation: 0)
 		) {
-			_ = try adopted.unprotect(provider, message: message)
+			_ = try bob.unprotect(provider, message: message)
 		}
+	}
+
+	@Test("an application message that fails to open leaves the group unchanged")
+	func refusedApplicationMessagesLeaveGroupUnchanged() throws {
+		let provider = Self.provider
+		let pair = try ProposalValidationTests.pair()
+		var alice = pair.groupA
+		var bob = pair.groupB
+		let aliceKey = pair.alice.signingKey
+		func message(_ text: String) throws -> MLS.RFC9420.PrivateMessage {
+			try alice.protect(
+				provider, applicationData: Data(text.utf8), signingKey: aliceKey)
+		}
+		let zero = try message("0")
+		let one = try message("1")
+		let two = try message("2")
+		var forger = alice
+		let badlySigned = try forger.protect(
+			provider, applicationData: Data("3".utf8),
+			signingKey: pair.bob.signingKey)
+		let three = try message("3")
+
+		_ = try bob.unprotect(provider, message: zero)
+		_ = try bob.unprotect(provider, message: two)
+		let before = try bob.makeSnapshot()
+
+		var corrupted = one
+		corrupted.ciphertext[corrupted.ciphertext.count - 1] ^= 0xFF
+		#expect {
+			_ = try bob.unprotect(provider, message: corrupted)
+		} throws: {
+			if case MLS.CryptoError.aeadOpenFailed = $0 { true } else { false }
+		}
+		#expect(try bob.makeSnapshot() == before)
+
+		#expect {
+			_ = try bob.unprotect(provider, message: badlySigned)
+		} throws: {
+			if case MLS.CryptoError.signatureVerificationFailed = $0 {
+				true
+			} else {
+				false
+			}
+		}
+		#expect(try bob.makeSnapshot() == before)
+
+		#expect(throws: MLS.RFC9420.GroupError.generationAlreadyConsumed(generation: 2)) {
+			_ = try bob.unprotect(provider, message: two)
+		}
+		#expect(try bob.makeSnapshot() == before)
+
+		#expect(try bob.unprotect(provider, message: one).applicationData == Data("1".utf8))
+		#expect(
+			try bob.unprotect(provider, message: three).applicationData
+				== Data("3".utf8))
 	}
 
 	@Test("unprotect refuses handshake messages without consuming them")
@@ -246,7 +294,7 @@ struct PrivateReceiveTransitionTests {
 		let appMessage = try alice.protect(
 			provider, applicationData: Data("interleaved".utf8),
 			signingKey: pair.alice.signingKey)
-		live = try live.unprotecting(provider, appMessage).group
+		try live.unprotect(provider, message: appMessage)
 
 		var advanced = try pending.apply(onto: live).group
 		// Both consumptions survived: the epoch advanced, and a replay of the

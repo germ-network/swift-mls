@@ -37,12 +37,12 @@ import Testing
 	) throws {
 		#expect(a.context == b.context)
 		var sender = a
+		var receiver = b
 		let hello = try sender.protect(
 			alice.provider, applicationData: Data("hello".utf8), sign: alice.sign)
 		#expect(
-			try b.unprotecting(bob.provider, hello).output.applicationData
+			try receiver.unprotect(bob.provider, message: hello).applicationData
 				== Data("hello".utf8))
-		var receiver = b
 		let reply = try receiver.protect(
 			bob.provider, applicationData: Data("hi".utf8), sign: bob.sign)
 		#expect(
