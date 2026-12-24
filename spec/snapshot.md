@@ -492,7 +492,7 @@ obligations below are the same. Three operation shapes, three obligations:
 - **Decryption without persisting** — by a process that displays messages but
   does not own the persisted state, such as a notification extension — yields
   the same Transition. That process holds a fork of the stored group. While it
-  runs, it MUST continue from the resulting group of each Transition, so that it
+  runs, it MUST keep using the group each decryption updated, so that it
   never reuses a key it has consumed, and it MUST NOT write the fork over the
   stored Snapshot. It MUST decrypt application messages only. The stored group
   has not consumed those keys, so its owner still processes the same messages;
@@ -554,7 +554,7 @@ An implementation may apply ratchet consumption to the live group **in place**:
 a mutating `protect`, `commit`, `propose` or `proposeUpdate` when constructing a
 message, a mutating `unprotect` for application messages, and a mutating
 `validate` or `verify` for a privately-framed commit or proposal. In this
-library, in place is the only form for private handshakes.
+library, in place is the only form for private messages, sent or received.
 Each is a consumption point: it carries rule 4 (send) or rule 2 (receive), and a
 security review treats it as such, exactly as it treats the forms that return
 the new state.
