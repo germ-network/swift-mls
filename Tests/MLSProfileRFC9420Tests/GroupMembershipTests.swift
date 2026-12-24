@@ -27,7 +27,7 @@ struct GroupMembershipTests {
 		let provider = Self.provider
 		let pair = try ConstructedRejectionTests.pair()
 		var group = pair.groupA
-		let output = try group.commit(
+		let output = try group.commitAndApply(
 			as: group.myLeafIndex, provider, proposals: [],
 			signingKey: pair.alice.signingKey, randomness: .generate(provider))
 		// Advanced the epoch exactly as the plain `commit` would.
@@ -66,7 +66,7 @@ struct GroupMembershipTests {
 				signingKey: pair.alice.signingKey)
 		}
 		#expect(throws: MLS.RFC9420.GroupError.ambiguousMembership(count: 2)) {
-			_ = try group.commit(
+			_ = try group.commitAndApply(
 				provider, proposals: [], signingKey: pair.alice.signingKey,
 				randomness: .generate(provider))
 		}

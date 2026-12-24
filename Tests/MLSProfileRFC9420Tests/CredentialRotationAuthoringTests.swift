@@ -868,7 +868,7 @@ struct CredentialRotationAuthoringTests {
 		let bob = try Self.memberSupportingX509("bob-sc2")
 
 		var groupA = try SelfInteropTests.createGroup(alice)
-		let addBob = try groupA.commit(
+		let addBob = try groupA.commitAndApply(
 			provider, proposals: [.proposal(.add(bob.keyPackage))],
 			signingKey: alice.signingKey, randomness: .generate(provider),
 			framing: .publicMessage)

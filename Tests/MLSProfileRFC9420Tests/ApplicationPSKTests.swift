@@ -160,7 +160,7 @@ struct ApplicationPSKTests {
 		let bob = try SelfInteropTests.member("bob")
 
 		var groupA = try SelfInteropTests.createGroup(alice)
-		let add = try groupA.commit(
+		let add = try groupA.commitAndApply(
 			provider, proposals: [.proposal(.add(bob.keyPackage))],
 			signingKey: alice.signingKey, randomness: .generate(provider))
 		groupA = add.group
@@ -183,7 +183,7 @@ struct ApplicationPSKTests {
 		let resolveA: (MLS.RFC9420.PreSharedKeyIdentifier) throws -> SecretBytes? = { id in
 			(try id.applicationStorageID()) == storageID ? pskA : nil
 		}
-		let commit = try groupA.commit(
+		let commit = try groupA.commitAndApply(
 			provider, proposals: [.proposal(.preSharedKey(appID))],
 			signingKey: alice.signingKey, randomness: .generate(provider), psk: resolveA
 		)

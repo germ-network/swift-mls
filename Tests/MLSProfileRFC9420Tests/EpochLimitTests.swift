@@ -104,7 +104,7 @@ struct EpochLimitTests {
 			from: try Self.snapshot(of: founder, atEpoch: limit - 2, rekey: true),
 			provider)
 
-		let add = try groupA.commit(
+		let add = try groupA.commitAndApply(
 			provider, proposals: [.proposal(.add(bob.keyPackage))],
 			signingKey: alice.signingKey, randomness: .generate(provider))
 		groupA = add.group
@@ -114,7 +114,7 @@ struct EpochLimitTests {
 			credentials: bob.joinCredentials, psk: { _ in nil })
 		#expect(groupB.context.epoch == limit - 1)
 
-		let commit = try groupB.commit(
+		let commit = try groupB.commitAndApply(
 			provider, proposals: [], signingKey: bob.signingKey,
 			randomness: .generate(provider))
 		groupB = commit.group

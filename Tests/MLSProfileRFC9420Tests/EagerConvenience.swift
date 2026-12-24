@@ -29,7 +29,7 @@ extension MLS.RFC9420.Group {
 
 	/// Sole-membership eager commit: `committing` then adopt + apply.
 	@discardableResult
-	mutating func commit(
+	mutating func commitAndApply(
 		_ provider: any MLS.CipherSuiteProvider,
 		proposals proposalList: [MLS.RFC9420.ProposalOrRef],
 		proposalStore: MLS.RFC9420.ProposalStore = MLS.RFC9420.ProposalStore(),
@@ -42,7 +42,7 @@ extension MLS.RFC9420.Group {
 		paddingLength: Int = 0,
 		psk: (MLS.RFC9420.PreSharedKeyIdentifier) throws -> SecretBytes? = { _ in nil }
 	) throws -> CommitOutput {
-		try commit(
+		try commitAndApply(
 			committerIndex: try soleMembershipIndex(), provider,
 			proposals: proposalList, proposalStore: proposalStore,
 			signingKey: signingKey, randomness: randomness, includePath: includePath,
@@ -52,7 +52,7 @@ extension MLS.RFC9420.Group {
 
 	/// Membership-scoped eager commit: `committing(as:)` then adopt + apply.
 	@discardableResult
-	mutating func commit(
+	mutating func commitAndApply(
 		as leaf: MLS.LeafIndex,
 		_ provider: any MLS.CipherSuiteProvider,
 		proposals proposalList: [MLS.RFC9420.ProposalOrRef],
@@ -66,7 +66,7 @@ extension MLS.RFC9420.Group {
 		paddingLength: Int = 0,
 		psk: (MLS.RFC9420.PreSharedKeyIdentifier) throws -> SecretBytes? = { _ in nil }
 	) throws -> CommitOutput {
-		try commit(
+		try commitAndApply(
 			committerIndex: try membershipIndex(of: leaf), provider,
 			proposals: proposalList, proposalStore: proposalStore,
 			signingKey: signingKey, randomness: randomness, includePath: includePath,
@@ -78,7 +78,7 @@ extension MLS.RFC9420.Group {
 	/// consumption and apply the epoch advance, so a commit authored by any local
 	/// membership installs every membership's new-epoch keys before returning.
 	@discardableResult
-	mutating func commit(
+	mutating func commitAndApply(
 		committerIndex: Int,
 		_ provider: any MLS.CipherSuiteProvider,
 		proposals proposalList: [MLS.RFC9420.ProposalOrRef],

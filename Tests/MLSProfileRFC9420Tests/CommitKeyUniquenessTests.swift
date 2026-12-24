@@ -22,7 +22,7 @@ struct CommitKeyUniquenessTests {
 	) throws -> (alice: SelfInteropTests.Member, group: MLS.RFC9420.Group) {
 		let pair = try ProposalValidationTests.pair()
 		var group = pair.groupA
-		try group.commit(
+		try group.commitAndApply(
 			provider, proposals: [], signingKey: pair.alice.signingKey, randomness: used
 		)
 		return (pair.alice, group)

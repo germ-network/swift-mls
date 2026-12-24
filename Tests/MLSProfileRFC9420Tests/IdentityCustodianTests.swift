@@ -571,11 +571,11 @@ struct IdentityCustodianTests {
 		// computes `keyPackageRef` as a pure hash of the KeyPackage, with no
 		// cross-group state), so this is the real API, not a faithful variant.
 		var groupAlice = try SelfInteropTests.createGroup(alice)
-		let addToAlice = try groupAlice.commit(
+		let addToAlice = try groupAlice.commitAndApply(
 			provider, proposals: [.proposal(.add(bob.keyPackage))],
 			signingKey: alice.signingKey, randomness: .generate(provider))
 		var groupCarol = try SelfInteropTests.createGroup(carol)
-		let addToCarol = try groupCarol.commit(
+		let addToCarol = try groupCarol.commitAndApply(
 			provider, proposals: [.proposal(.add(bob.keyPackage))],
 			signingKey: carol.signingKey, randomness: .generate(provider))
 

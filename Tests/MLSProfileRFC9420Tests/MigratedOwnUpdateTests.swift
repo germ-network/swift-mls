@@ -54,7 +54,7 @@ struct MigratedOwnUpdateTests {
 		let bob = try SelfInteropTests.member("migrated-bob")
 
 		var groupA = try SelfInteropTests.createGroup(alice)
-		let add = try groupA.commit(
+		let add = try groupA.commitAndApply(
 			provider, proposals: [.proposal(.add(bob.keyPackage))],
 			signingKey: alice.signingKey, randomness: .generate(provider))
 		groupA = add.group
@@ -168,7 +168,7 @@ struct MigratedOwnUpdateTests {
 			groupID: f.groupA.context.groupID)
 
 		var groupB = f.groupB
-		let commit = try groupB.commit(
+		let commit = try groupB.commitAndApply(
 			Self.provider, proposals: [.reference(f.ref)], proposalStore: f.bobStore,
 			signingKey: f.bob.signingKey, randomness: .generate(Self.provider),
 			framing: .publicMessage)
@@ -205,7 +205,7 @@ struct MigratedOwnUpdateTests {
 			groupID: restoredGroupA.context.groupID)
 
 		var groupB = f.groupB
-		let commit = try groupB.commit(
+		let commit = try groupB.commitAndApply(
 			Self.provider, proposals: [.reference(f.ref)], proposalStore: f.bobStore,
 			signingKey: f.bob.signingKey, randomness: .generate(Self.provider),
 			framing: .publicMessage)
@@ -331,7 +331,7 @@ struct MigratedOwnUpdateTests {
 		// never referencing it. The epoch advances and Alice's pendingUpdate
 		// is cleared — exactly what happens when a migrated proposal is never
 		// actually committed before some other commit moves the epoch on.
-		let other = try groupB.commit(
+		let other = try groupB.commitAndApply(
 			Self.provider, proposals: [], signingKey: f.bob.signingKey,
 			randomness: .generate(Self.provider), framing: .publicMessage)
 		guard case .publicMessage(let otherCommit) = other.commit else {
@@ -597,7 +597,7 @@ struct MigratedOwnUpdateTests {
 		#expect(migratedStore[f.ref] == nil)
 
 		var groupB = f.groupB
-		let commit = try groupB.commit(
+		let commit = try groupB.commitAndApply(
 			Self.provider, proposals: [.reference(f.ref)], proposalStore: f.bobStore,
 			signingKey: f.bob.signingKey, randomness: .generate(Self.provider),
 			framing: .publicMessage)
@@ -648,7 +648,7 @@ struct MigratedOwnUpdateTests {
 		// tree hash, and confirmation tag are all computed over U1's
 		// application, not U2's.
 		var groupB = f.groupB
-		let commit = try groupB.commit(
+		let commit = try groupB.commitAndApply(
 			Self.provider, proposals: [.reference(f.ref)], proposalStore: f.bobStore,
 			signingKey: f.bob.signingKey, randomness: .generate(Self.provider),
 			framing: .publicMessage)
@@ -712,7 +712,7 @@ struct MigratedOwnUpdateTests {
 		let bob = try SelfInteropTests.member("migrated-secret-bob")
 
 		var groupWithHistory = try SelfInteropTests.createGroup(alice)
-		let add = try groupWithHistory.commit(
+		let add = try groupWithHistory.commitAndApply(
 			provider, proposals: [.proposal(.add(bob.keyPackage))],
 			signingKey: alice.signingKey, randomness: .generate(provider))
 		groupWithHistory = add.group
@@ -818,7 +818,7 @@ struct MigratedOwnUpdateTests {
 		#expect(try groupA.makeSnapshot() == snapshotBeforeInsert)
 
 		var groupB = f.groupB
-		let commit = try groupB.commit(
+		let commit = try groupB.commitAndApply(
 			Self.provider, proposals: [.reference(f.ref)], proposalStore: f.bobStore,
 			signingKey: f.bob.signingKey, randomness: .generate(Self.provider),
 			framing: .publicMessage)
@@ -861,7 +861,7 @@ struct MigratedOwnUpdateTests {
 			groupID: groupA.context.groupID, leafSecret: f.leafSecret)
 
 		var groupB = f.groupB
-		let commit = try groupB.commit(
+		let commit = try groupB.commitAndApply(
 			Self.provider, proposals: [.reference(f.ref)], proposalStore: f.bobStore,
 			signingKey: f.bob.signingKey, randomness: .generate(Self.provider),
 			framing: .publicMessage)
@@ -915,7 +915,7 @@ struct MigratedOwnUpdateTests {
 				migratedLeafSecret: wrongSecret))
 
 		var groupB = f.groupB
-		let commit = try groupB.commit(
+		let commit = try groupB.commitAndApply(
 			Self.provider, proposals: [.reference(f.ref)], proposalStore: f.bobStore,
 			signingKey: f.bob.signingKey, randomness: .generate(Self.provider),
 			framing: .publicMessage)
@@ -977,7 +977,7 @@ struct MigratedOwnUpdateTests {
 				migratedLeafSecret: originalSecret))
 
 		var groupB = f.groupB
-		let commit = try groupB.commit(
+		let commit = try groupB.commitAndApply(
 			Self.provider, proposals: [.reference(f.ref)], proposalStore: f.bobStore,
 			signingKey: f.bob.signingKey, randomness: .generate(Self.provider),
 			framing: .publicMessage)
@@ -1344,7 +1344,7 @@ struct MigratedOwnUpdateTests {
 		let carol = try SelfInteropTests.member("migrated-send-carol")
 
 		var groupA = try SelfInteropTests.createGroup(alice)
-		let add = try groupA.commit(
+		let add = try groupA.commitAndApply(
 			provider,
 			proposals: [
 				.proposal(.add(bob.keyPackage)), .proposal(.add(carol.keyPackage)),
@@ -1401,7 +1401,7 @@ struct MigratedOwnUpdateTests {
 			core: restoredAlice.core,
 			memberships: [restoredAlice.memberships[0], groupB.memberships[0]])
 
-		let result = try composite.commit(
+		let result = try composite.commitAndApply(
 			as: bobLeaf, provider, proposals: [.reference(ref)],
 			proposalStore: committingStore, signingKey: bob.signingKey,
 			randomness: .generate(provider), framing: .publicMessage)
@@ -1454,7 +1454,7 @@ struct MigratedOwnUpdateTests {
 				migratedLeafSecret: wrongSecret))
 
 		var groupB = f.groupB
-		let commit = try groupB.commit(
+		let commit = try groupB.commitAndApply(
 			Self.provider, proposals: [.reference(f.ref)], proposalStore: f.bobStore,
 			signingKey: f.bob.signingKey, randomness: .generate(Self.provider),
 			framing: .publicMessage)
@@ -1495,7 +1495,7 @@ struct MigratedOwnUpdateTests {
 				migratedLeafSecret: f.leafSecret))
 
 		var groupB = f.groupB
-		let commit = try groupB.commit(
+		let commit = try groupB.commitAndApply(
 			Self.provider, proposals: [.reference(f.ref)], proposalStore: f.bobStore,
 			signingKey: f.bob.signingKey, randomness: .generate(Self.provider),
 			framing: .publicMessage)

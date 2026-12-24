@@ -129,7 +129,7 @@ struct SelfInteropTests {
 
 		// Epoch 0 -> 1: Alice adds Bob, full commit, Welcome.
 		var groupA = try Self.createGroup(alice)
-		let add = try groupA.commit(
+		let add = try groupA.commitAndApply(
 			provider,
 			proposals: [.proposal(.add(bob.keyPackage))],
 			signingKey: alice.signingKey,
@@ -141,7 +141,7 @@ struct SelfInteropTests {
 		Self.assertConverged(groupA, groupB)
 
 		// Epoch 1 -> 2: Bob answers with an empty commit (pure PCS).
-		let pcs = try groupB.commit(
+		let pcs = try groupB.commitAndApply(
 			provider, proposals: [], signingKey: bob.signingKey,
 			randomness: .generate(provider))
 		groupB = pcs.group
@@ -150,7 +150,7 @@ struct SelfInteropTests {
 		Self.assertConverged(groupA, groupB)
 
 		// Epoch 2 -> 3: Alice adds Carol *pathlessly* (§12.4's MAY).
-		let addCarol = try groupA.commit(
+		let addCarol = try groupA.commitAndApply(
 			provider,
 			proposals: [.proposal(.add(carol.keyPackage))],
 			signingKey: alice.signingKey,
@@ -171,7 +171,7 @@ struct SelfInteropTests {
 			guard case .external(let id, _) = id, id == pskID else { return nil }
 			return try SecretBytes(bytes: pskSecret)
 		}
-		let psk = try groupB.commit(
+		let psk = try groupB.commitAndApply(
 			provider,
 			proposals: [
 				.proposal(
@@ -192,7 +192,7 @@ struct SelfInteropTests {
 		Self.assertConverged(groupB, groupC)
 
 		// Epoch 4 -> 5: Alice removes Carol; Carol learns she is out.
-		let remove = try groupA.commit(
+		let remove = try groupA.commitAndApply(
 			provider,
 			proposals: [.proposal(.remove(groupC.myLeafIndex))],
 			signingKey: alice.signingKey,
@@ -211,7 +211,7 @@ struct SelfInteropTests {
 		let alice = try Self.member("alice")
 		let bob = try Self.member("bob")
 		var groupA = try Self.createGroup(alice)
-		let add = try groupA.commit(
+		let add = try groupA.commitAndApply(
 			provider,
 			proposals: [.proposal(.add(bob.keyPackage))],
 			signingKey: alice.signingKey,
@@ -241,7 +241,7 @@ struct SelfInteropTests {
 		let carol = try Self.member("carol")
 
 		var groupA = try Self.createGroup(alice)
-		let addBoth = try groupA.commit(
+		let addBoth = try groupA.commitAndApply(
 			provider,
 			proposals: [
 				.proposal(.add(bob.keyPackage)), .proposal(.add(carol.keyPackage)),
@@ -261,7 +261,7 @@ struct SelfInteropTests {
 		let resolve: (MLS.RFC9420.PreSharedKeyIdentifier) throws -> SecretBytes? = { _ in
 			try SecretBytes(bytes: secret)
 		}
-		let pathless = try groupA.commit(
+		let pathless = try groupA.commitAndApply(
 			provider,
 			proposals: [
 				.proposal(
@@ -279,7 +279,7 @@ struct SelfInteropTests {
 
 		// Carol answers with a full-path commit; Alice must still be able
 		// to decap it.
-		let full = try groupC.commit(
+		let full = try groupC.commitAndApply(
 			provider, proposals: [], signingKey: carol.signingKey,
 			randomness: .generate(provider))
 		groupC = full.group
@@ -303,7 +303,7 @@ struct SelfInteropTests {
 		let bob = try Self.member("bob")  // does NOT support 99
 
 		var groupA = try Self.createGroup(alice)
-		let add = try groupA.commit(
+		let add = try groupA.commitAndApply(
 			provider, proposals: [.proposal(.add(bob.keyPackage))],
 			signingKey: alice.signingKey, randomness: .generate(provider))
 		groupA = add.group
@@ -319,13 +319,13 @@ struct SelfInteropTests {
 
 		// Bob is a member and cannot satisfy it: construction refuses.
 		#expect(throws: MLS.RFC9420.GroupError.requiredCapabilitiesNotMet) {
-			_ = try groupA.commit(
+			_ = try groupA.commitAndApply(
 				provider, proposals: [.proposal(gce)],
 				signingKey: alice.signingKey, randomness: .generate(provider))
 		}
 
 		// Removing Bob in the same commit lifts the objection, end to end.
-		let removeAndRequire = try groupA.commit(
+		let removeAndRequire = try groupA.commitAndApply(
 			provider,
 			proposals: [.proposal(gce), .proposal(.remove(groupB.myLeafIndex))],
 			signingKey: alice.signingKey, randomness: .generate(provider))
@@ -346,7 +346,7 @@ struct SelfInteropTests {
 		let carol = try Self.member("carol")
 
 		var groupA = try Self.createGroup(alice)
-		let add = try groupA.commit(
+		let add = try groupA.commitAndApply(
 			provider, proposals: [.proposal(.add(bob.keyPackage))],
 			signingKey: alice.signingKey, randomness: .generate(provider))
 		groupA = add.group
@@ -370,7 +370,7 @@ struct SelfInteropTests {
 
 		// Alice commits it by reference; both existing members converge,
 		// and Carol joins from the Welcome.
-		let commit = try groupA.commit(
+		let commit = try groupA.commitAndApply(
 			provider, proposals: [.reference(ref)], proposalStore: store,
 			signingKey: alice.signingKey, randomness: .generate(provider))
 		groupA = commit.group
@@ -394,7 +394,7 @@ struct SelfInteropTests {
 		let bob = try Self.member("bob")
 
 		var groupA = try Self.createGroup(alice)
-		let add = try groupA.commit(
+		let add = try groupA.commitAndApply(
 			provider, proposals: [.proposal(.add(bob.keyPackage))],
 			signingKey: alice.signingKey, randomness: .generate(provider))
 		groupA = add.group
@@ -423,7 +423,7 @@ struct SelfInteropTests {
 		#expect(insertedRef == ref)
 
 		// Alice commits it by reference.
-		let commit = try groupA.commit(
+		let commit = try groupA.commitAndApply(
 			provider, proposals: [.reference(ref)], proposalStore: store,
 			signingKey: alice.signingKey, randomness: .generate(provider))
 		groupA = commit.group
@@ -436,7 +436,7 @@ struct SelfInteropTests {
 		Self.assertConverged(groupA, groupB)
 
 		// Both sides keep working: Bob commits the next epoch.
-		let next = try groupB.commit(
+		let next = try groupB.commitAndApply(
 			provider, proposals: [], signingKey: bob.signingKey,
 			randomness: .generate(provider))
 		groupB = next.group
@@ -459,7 +459,7 @@ struct SelfInteropTests {
 		let bob = try Self.member("bob")
 
 		var groupA = try Self.createGroup(alice)
-		let add = try groupA.commit(
+		let add = try groupA.commitAndApply(
 			provider, proposals: [.proposal(.add(bob.keyPackage))],
 			signingKey: alice.signingKey, randomness: .generate(provider))
 		groupA = add.group
@@ -470,7 +470,7 @@ struct SelfInteropTests {
 		// Bob proposes, but never gets to reference it: Alice commits an
 		// unrelated, pathful, proposal-less PCS in the same epoch.
 		_ = try groupB.proposeUpdate(provider, signingKey: bob.signingKey)
-		let other = try groupA.commit(
+		let other = try groupA.commitAndApply(
 			provider, proposals: [], signingKey: alice.signingKey,
 			randomness: .generate(provider))
 		groupA = other.group
@@ -492,7 +492,7 @@ struct SelfInteropTests {
 		let bob = try Self.member("bob")
 
 		var groupA = try Self.createGroup(alice)
-		let add = try groupA.commit(
+		let add = try groupA.commitAndApply(
 			provider, proposals: [.proposal(.add(bob.keyPackage))],
 			signingKey: alice.signingKey, randomness: .generate(provider))
 		groupA = add.group
@@ -518,7 +518,7 @@ struct SelfInteropTests {
 		let insertedRef = try store.insert(verified, provider)
 		#expect(insertedRef == refA)
 
-		let commit = try groupA.commit(
+		let commit = try groupA.commitAndApply(
 			provider, proposals: [.reference(refA)], proposalStore: store,
 			signingKey: alice.signingKey, randomness: .generate(provider))
 		groupA = commit.group
@@ -532,7 +532,7 @@ struct SelfInteropTests {
 		#expect(groupB.pendingUpdates == nil)
 
 		// State stays consistent: Bob commits the next epoch.
-		let next = try groupB.commit(
+		let next = try groupB.commitAndApply(
 			provider, proposals: [], signingKey: bob.signingKey,
 			randomness: .generate(provider))
 		groupB = next.group

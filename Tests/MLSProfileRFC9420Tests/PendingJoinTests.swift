@@ -23,7 +23,7 @@ struct PendingJoinTests {
 		let alice = try SelfInteropTests.member("alice")
 		let bob = try SelfInteropTests.member("bob")
 		var groupA = try SelfInteropTests.createGroup(alice)
-		let add = try groupA.commit(
+		let add = try groupA.commitAndApply(
 			provider, proposals: [.proposal(.add(bob.keyPackage))],
 			signingKey: alice.signingKey, randomness: .generate(provider))
 		groupA = add.group
@@ -151,7 +151,7 @@ struct PendingJoinTests {
 		let dave = try SelfInteropTests.member("dave")
 
 		var groupA = try SelfInteropTests.createGroup(alice)
-		groupA = try groupA.commit(
+		groupA = try groupA.commitAndApply(
 			provider,
 			proposals: [
 				.proposal(.add(bob.keyPackage)), .proposal(.add(carol.keyPackage)),
@@ -160,7 +160,7 @@ struct PendingJoinTests {
 		).group  // Bob → leaf 1, Carol → leaf 2
 
 		// Remove Bob and add Dave in one commit: Dave fills Bob's freed leaf 1.
-		let commit = try groupA.commit(
+		let commit = try groupA.commitAndApply(
 			provider,
 			proposals: [
 				.proposal(.remove(MLS.LeafIndex(value: 1))),

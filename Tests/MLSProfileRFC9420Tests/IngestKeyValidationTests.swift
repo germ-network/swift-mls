@@ -442,7 +442,7 @@ struct IngestKeyValidationTests {
 		let pair = try ProposalValidationTests.pair()
 		var groupA = pair.groupA
 		// Empty commit populates parent node 1 (between Alice=0 and Bob=1).
-		let emptyCommit = try groupA.commit(
+		let emptyCommit = try groupA.commitAndApply(
 			provider, proposals: [], signingKey: pair.alice.signingKey,
 			randomness: .generate(provider))
 		groupA = emptyCommit.group

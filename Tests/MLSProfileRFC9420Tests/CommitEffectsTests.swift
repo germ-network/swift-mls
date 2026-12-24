@@ -140,7 +140,7 @@ struct CommitEffectsTests {
 		let bobLeaf = t.multi.memberships[1].leafIndex
 		let baseEpoch = t.multi.context.epoch
 
-		let out = try t.carolView.commit(
+		let out = try t.carolView.commitAndApply(
 			provider, proposals: [.proposal(.remove(bobLeaf))],
 			signingKey: t.carol.signingKey, randomness: .generate(provider),
 			framing: .publicMessage)
@@ -172,7 +172,7 @@ struct CommitEffectsTests {
 		let bobLeaf = t.bobView.myLeafIndex  // Bob's own single-membership view
 
 		var alice = t.aliceView
-		let out = try alice.commit(
+		let out = try alice.commitAndApply(
 			provider, proposals: [.proposal(.remove(bobLeaf))],
 			signingKey: t.alice.signingKey, randomness: .generate(provider),
 			framing: .publicMessage)
@@ -209,7 +209,7 @@ struct CommitEffectsTests {
 		let bobLeaf = t.bobView.myLeafIndex
 
 		var alice = t.aliceView
-		let out = try alice.commit(
+		let out = try alice.commitAndApply(
 			provider, proposals: [.proposal(.remove(bobLeaf))],
 			signingKey: t.alice.signingKey, randomness: .generate(provider),
 			framing: .privateMessage)
@@ -280,7 +280,7 @@ struct CommitEffectsTests {
 		let bobLeaf = t.multi.memberships[1].leafIndex
 
 		// Carol removes BOTH Alice and Bob — every local membership of the composite.
-		let out = try t.carolView.commit(
+		let out = try t.carolView.commitAndApply(
 			provider,
 			proposals: [.proposal(.remove(aliceLeaf)), .proposal(.remove(bobLeaf))],
 			signingKey: t.carol.signingKey, randomness: .generate(provider),

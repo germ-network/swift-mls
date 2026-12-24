@@ -39,7 +39,7 @@ struct ConstructedRejectionTests {
 		let bob = try SelfInteropTests.member(
 			"bob", capabilityProposals: capabilityProposals)
 		var groupA = try SelfInteropTests.createGroup(alice)
-		let add = try groupA.commit(
+		let add = try groupA.commitAndApply(
 			Self.provider, proposals: [.proposal(.add(bob.keyPackage))],
 			signingKey: alice.signingKey, randomness: .generate(provider))
 		groupA = add.group
@@ -235,7 +235,7 @@ struct ConstructedRejectionTests {
 			extensions: [requirement],
 			epochSecret: SecretBytes(randomByteCount: provider.hashSize),
 			lifetimeCheck: .unchecked)
-		let add = try groupA.commit(
+		let add = try groupA.commitAndApply(
 			provider, proposals: [.proposal(.add(bob.keyPackage))],
 			signingKey: alice.signingKey, randomness: .generate(provider))
 		groupA = add.group

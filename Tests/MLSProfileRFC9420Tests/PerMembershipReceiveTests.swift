@@ -42,7 +42,7 @@ struct PerMembershipReceiveTests {
 			"carol", capabilityProposals: [.init(.appDataUpdate)])
 
 		var groupA = try SelfInteropTests.createGroup(alice)
-		let addBob = try groupA.commit(
+		let addBob = try groupA.commitAndApply(
 			provider, proposals: [.proposal(.add(bob.keyPackage))],
 			signingKey: alice.signingKey, randomness: .generate(provider),
 			framing: .publicMessage)
@@ -51,7 +51,7 @@ struct PerMembershipReceiveTests {
 			provider, welcome: try #require(addBob.welcome),
 			credentials: bob.joinCredentials, psk: { _ in nil })
 
-		let addCarol = try groupA.commit(
+		let addCarol = try groupA.commitAndApply(
 			provider, proposals: [.proposal(.add(carol.keyPackage))],
 			signingKey: alice.signingKey, randomness: .generate(provider),
 			framing: .publicMessage)
@@ -81,7 +81,7 @@ struct PerMembershipReceiveTests {
 	)
 		throws -> MLS.RFC9420.PublicMessage
 	{
-		let out = try carolView.commit(
+		let out = try carolView.commitAndApply(
 			provider, proposals: [], signingKey: carol.signingKey,
 			randomness: .generate(provider), framing: .publicMessage)
 		guard case .publicMessage(let message) = out.commit else {
@@ -145,7 +145,7 @@ struct PerMembershipReceiveTests {
 		// Bob (a local membership) commits; Alice (the other local membership) is
 		// installed by decapping Bob's own path.
 		var multi = t.multi
-		let out = try multi.commit(
+		let out = try multi.commitAndApply(
 			as: bobLeaf, provider, proposals: [], signingKey: t.bob.signingKey,
 			randomness: .generate(provider), framing: .publicMessage)
 		#expect(multi.context.epoch == epoch + 1)
@@ -217,7 +217,7 @@ struct PerMembershipReceiveTests {
 		let epoch = multi.context.epoch
 
 		var bob = t.bobView
-		let out = try bob.commit(
+		let out = try bob.commitAndApply(
 			provider, proposals: [], signingKey: t.bob.signingKey,
 			randomness: .generate(provider), framing: .publicMessage)
 		guard case .publicMessage(let bobCommit) = out.commit else {
@@ -230,7 +230,7 @@ struct PerMembershipReceiveTests {
 
 		// A second commit exercises the differing key sets each membership just
 		// installed: both must decap it against their own (different) node keys.
-		let out2 = try bob.commit(
+		let out2 = try bob.commitAndApply(
 			provider, proposals: [], signingKey: t.bob.signingKey,
 			randomness: .generate(provider), framing: .publicMessage)
 		guard case .publicMessage(let bobCommit2) = out2.commit else {

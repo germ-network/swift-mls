@@ -102,7 +102,7 @@ struct AppDataUpdateProposalTests {
 		let update = Self.anUpdate()
 
 		var alice = t.aliceView
-		let out = try alice.commit(
+		let out = try alice.commitAndApply(
 			provider, proposals: [.proposal(.appDataUpdate(update))],
 			signingKey: t.alice.signingKey, randomness: .generate(provider),
 			framing: .publicMessage)

@@ -134,7 +134,7 @@ struct ExportSecretTests {
 		let atEpoch0 = try groupA.exportSecret(
 			provider, label: "rendezvous", context: Data(), length: 32)
 
-		let add = try groupA.commit(
+		let add = try groupA.commitAndApply(
 			provider, proposals: [.proposal(.add(bob.keyPackage))],
 			signingKey: alice.signingKey, randomness: .generate(provider))
 		groupA = add.group
