@@ -461,11 +461,11 @@ import Testing
 	/// archive was taken.
 	@Test func restoredReceiverOpensApplicationMessage() throws {
 		let (alice, bob, a, b) = try Fixture.pair()
-		let restored = try roundTrip(b)
+		var restored = try roundTrip(b)
 		var sender = a
 		let message = try sender.protect(
 			alice.provider, applicationData: Data("after".utf8), sign: alice.sign)
-		let opened = try restored.unprotecting(bob.provider, message).output
+		let opened = try restored.unprotect(bob.provider, message: message)
 		#expect(opened.applicationData == Data("after".utf8))
 		#expect(opened.sender == MLS.LeafIndex(value: 0))
 	}

@@ -164,15 +164,6 @@ extension MLS.Slim.Group {
 			senderSignatureKey: frame.signatureKey,
 			authenticatedData: message.authenticatedData, applicationData: data)
 	}
-
-	public func unprotecting(
-		_ provider: any MLS.CipherSuiteProvider,
-		_ message: MLS.PrivateMessage
-	) throws -> MLS.Slim.Transition<MLS.Slim.Unprotected> {
-		var group = self
-		let output = try group.unprotect(provider, message: message)
-		return MLS.Slim.Transition(group: group, output: output)
-	}
 }
 
 /// Receiving private and public messages: the framing checks, then resolution.

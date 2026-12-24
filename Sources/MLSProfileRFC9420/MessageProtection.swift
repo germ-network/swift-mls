@@ -285,13 +285,4 @@ extension MLS.RFC9420.Group {
 			authenticatedData: message.authenticatedData,
 			applicationData: applicationData)
 	}
-
-	public func unprotecting(
-		_ provider: any MLS.CipherSuiteProvider,
-		_ message: MLS.RFC9420.PrivateMessage
-	) throws -> MLS.RFC9420.Transition<Unprotected> {
-		var group = self
-		let output = try group.unprotect(provider, message: message)
-		return MLS.RFC9420.Transition(group: group, output: output)
-	}
 }

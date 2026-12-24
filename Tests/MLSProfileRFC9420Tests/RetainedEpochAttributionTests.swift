@@ -64,10 +64,7 @@ struct RetainedEpochAttributionTests {
 			signingKey: mallory.signingKey)
 		#expect(message.epoch == epochN)
 
-		// Through the transition API: `unprotecting` hands back the epoch-bound
-		// attribution on `output`, and a `group` to adopt — this test only reads
-		// the attribution, so it never adopts.
-		let opened = try aliceGroup.unprotecting(provider, message).output
+		let opened = try aliceGroup.unprotect(provider, message: message)
 		let data = opened.applicationData
 		#expect(data == Data("it is I, the new member".utf8))
 

@@ -6,8 +6,7 @@ import Testing
 @testable import MLSProfileRFC9420
 
 /// Decrypting a `PrivateMessage` advances a ratchet (a §9.2 consumption).
-/// `validate` and `verify` record it on the group in place; `unprotecting`
-/// returns it in a `Transition`.
+/// `validate` and `verify` record it on the group in place.
 @Suite("Private receive (D17 §1.1)")
 struct PrivateReceiveTransitionTests {
 	static let provider = ConstructedRejectionTests.provider
@@ -147,33 +146,27 @@ struct PrivateReceiveTransitionTests {
 		}
 	}
 
-	/// `unprotecting` an application message consumes and carries the epoch-bound
-	/// attribution 2a added; the transition's group reflects the consumption.
-	@Test("unprotecting carries epoch-bound attribution and consumes")
-	func unprotectingApplicationMessage() throws {
+	@Test("unprotect carries epoch-bound attribution and consumes")
+	func unprotectApplicationMessage() throws {
 		let provider = Self.provider
 		let pair = try ConstructedRejectionTests.pair()
 		var alice = pair.groupA
-		let bob = pair.groupB
+		var bob = pair.groupB
 		let epoch = bob.context.epoch
 
 		let message = try alice.protect(
 			provider, applicationData: Data("hi".utf8),
 			signingKey: pair.alice.signingKey)
 
-		let transition = try bob.unprotecting(provider, message)
-		#expect(transition.output.epoch == epoch)
-		#expect(transition.output.sender == alice.myLeafIndex)
-		let data = transition.output.applicationData
-		#expect(data == Data("hi".utf8))
+		let output = try bob.unprotect(provider, message: message)
+		#expect(output.epoch == epoch)
+		#expect(output.sender == alice.myLeafIndex)
+		#expect(output.applicationData == Data("hi".utf8))
 
-		// The transition's group has the consumption: replaying the same message
-		// against it is rejected.
-		var adopted = transition.group
 		#expect(
 			throws: MLS.RFC9420.GroupError.generationAlreadyConsumed(generation: 0)
 		) {
-			_ = try adopted.unprotect(provider, message: message)
+			_ = try bob.unprotect(provider, message: message)
 		}
 	}
 
@@ -301,7 +294,7 @@ struct PrivateReceiveTransitionTests {
 		let appMessage = try alice.protect(
 			provider, applicationData: Data("interleaved".utf8),
 			signingKey: pair.alice.signingKey)
-		live = try live.unprotecting(provider, appMessage).group
+		try live.unprotect(provider, message: appMessage)
 
 		var advanced = try pending.apply(onto: live).group
 		// Both consumptions survived: the epoch advanced, and a replay of the
