@@ -251,7 +251,7 @@ extension MLS.RFC9420 {
 		/// Compose the epoch advance onto `live` (D17 §4). The new-epoch state
 		/// comes from the delta; the retained **old**-epoch message-secret
 		/// stores and resumption PSKs come from `live` (more consumed than at
-		/// validation); `pendingUpdates` is cleared by the epoch advance;
+		/// validation); `pendingUpdate` is cleared by the epoch advance;
 		/// retention pruning runs on the composed result. Throws `staleBase`
 		/// unless `live.context == base`, and `membershipMismatch` unless `live`'s
 		/// membership is still at `baseLeaf`.

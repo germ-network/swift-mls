@@ -10,7 +10,7 @@ import SecretBytes
 
 extension MLS.GroupEngine {
 	/// The client-agnostic half of a group: the state identical for every
-	/// local membership, one copy per group on a device. Retained history is
+	/// member. Retained history is
 	/// bounded by `retention` at all times: changing the policy prunes at once.
 	package struct Core<P: GroupProjection>: Sendable {
 		package var context: MLS.GroupContext

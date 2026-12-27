@@ -400,7 +400,7 @@ extension MLS.RFC9420.Group {
 	/// commit installs. Safe to key by public key alone: `applyProposals`'s
 	/// own post-application sweep (`MLS.TreeKEM.TreeError.duplicateEncryptionKey`)
 	/// already rejected any commit whose resulting tree has two leaves
-	/// sharing an encryption key, before either caller below ever reaches
+	/// sharing an encryption key, before the caller below ever reaches
 	/// this — and an Update proposal only ever replaces its own sender's
 	/// leaf besides, so a match here is already scoped to the right
 	/// membership. Used by `validatedDelta`.

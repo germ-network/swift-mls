@@ -485,7 +485,6 @@ import Testing
 		_ = try construct(group, proposals: [newMember()], path: .some(nil))
 	}
 
-	/// Every surviving local membership other than the committer decaps the
 	/// An added leaf gets the path secret at its lowest common ancestor with
 	/// the committer; a pathless commit gives none.
 	@Test func addedLeafGetsAncestorPathSecret() throws {

@@ -8,8 +8,7 @@ import Testing
 /// D18 slice 4b — the §5.3.1 membership/credential effects and eviction. A
 /// commit reports, at the validate→apply seam, every member it added, removed,
 /// or re-credentialed (§5.3.1: the app is the Authentication Service). A
-/// commit that removes one of THIS device's local memberships evicts it —
-/// partial (a survivor advances) or, when it removes the last one, a terminal
+/// commit that removes this device's local member evicts it — a terminal
 /// full eviction.
 @Suite("Commit effects & eviction (D18 4b)")
 struct CommitEffectsTests {
