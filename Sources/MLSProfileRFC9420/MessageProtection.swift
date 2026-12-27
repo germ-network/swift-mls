@@ -155,7 +155,6 @@ extension MLS.RFC9420.Group {
 			throw MLS.RFC9420.GroupError.messageFromUnretainedEpoch(
 				epoch: epochNumber)
 		}
-		let isHandshake = content.contentType != .application
 
 		let framed = MLS.RFC9420.FramedContent(
 			groupID: context.groupID, epoch: epochNumber,

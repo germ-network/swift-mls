@@ -247,9 +247,6 @@ extension MLS.RFC9420.Group {
 				if let newIdentity {
 					// A rejected rotation never requests a `.leafNode` signature:
 					// a stateful signer may not be able to un-consume one.
-					var memberCapabilities: [MLS.RFC9420.Capabilities] = []
-					var memberCredentialTypes: Set<MLS.RFC9420.CredentialType> =
-						[]
 					let others = try newTree.nonBlankLeaves()
 						.filter { $0.0 != committerLeaf }
 						.map {

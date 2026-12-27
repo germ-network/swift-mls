@@ -2,6 +2,7 @@ import Foundation
 import MLSCodec
 import MLSCrypto
 import MLSExtensions
+import MLSFraming
 import MLSGroupEngine
 import MLSTreeMath
 import MLSVocabulary
