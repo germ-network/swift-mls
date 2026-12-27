@@ -98,7 +98,7 @@ let package = Package(
         .target(
             name: "MLSKeySchedule",
             dependencies: [
-                "MLSCodec", "MLSCrypto", "MLSTreeMath",
+                "MLSCodec", "MLSCrypto",
                 .product(name: "SecretBytes", package: "swift-secret-bytes"),
             ]
         ),
@@ -233,7 +233,7 @@ let package = Package(
             // sender-data-key vector's own test lives in MLSFramingTests.
             name: "MLSKeySchedTests",
             dependencies: [
-                "MLSKeySchedule", "MLSCrypto", "MLSFraming", "MLSVectorSupport",
+                "MLSKeySchedule", "MLSCrypto", "MLSVectorSupport",
                 .product(name: "SecretBytes", package: "swift-secret-bytes"),
             ]
         ),
