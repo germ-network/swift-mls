@@ -727,6 +727,62 @@ import Testing
 		}
 	}
 
+	@Test func pathLeafPolicyRosterIncludesSameCommitAdds() throws {
+		let basic = MLS.CredentialType(.basic)
+		let x509 = MLS.CredentialType(.x509)
+		let certificate = MLS.Credential.other(type: x509, data: Data("cert".utf8))
+		let core = try makeCore(
+			tree: try syntheticTree([
+				syntheticLeaf("a", at: 0, credentials: [basic, x509]),
+				syntheticLeaf("b", at: 1, credentials: [basic, x509]),
+			]))
+
+		let unsupportedByAdded = try commitError(
+			from: core, adding: syntheticLeaf("c", at: 2),
+			pathLeaf: syntheticLeaf(
+				"a-next", at: 0, credential: certificate,
+				credentials: [basic, x509], source: .commit(parentHash: Data())))
+		#expect(unsupportedByAdded == .credentialTypeUnsupportedByMember)
+
+		let addedUnsupportedByLeaf = try commitError(
+			from: core,
+			adding: syntheticLeaf(
+				"c", at: 2, credential: certificate, credentials: [basic, x509]),
+			pathLeaf: syntheticLeaf(
+				"a-next", at: 0, source: .commit(parentHash: Data())))
+		#expect(addedUnsupportedByLeaf == .memberCredentialUnsupportedByLeaf)
+	}
+
+	@Test func pathKeyReusingSameCommitAddKeyIsRejected() throws {
+		let core = try makeCore(
+			tree: try syntheticTree([
+				syntheticLeaf("a", at: 0), syntheticLeaf("b", at: 1),
+			]))
+		let error = try commitError(
+			from: core, adding: syntheticLeaf("c", at: 2),
+			pathLeaf: syntheticLeaf(
+				"c", sigKey: "a-next", at: 0, source: .commit(parentHash: Data())))
+		#expect(error == .updatePathReusesEncryptionKey)
+	}
+
+	private func commitError(
+		from core: MLS.GroupEngine.Core<SyntheticProjection>,
+		adding added: SyntheticLeaf, pathLeaf: SyntheticLeaf
+	) throws -> MLS.GroupError? {
+		let input = MLS.GroupEngine.CommitInput<SyntheticProjection>(
+			committer: index(0),
+			proposals: [(.add(syntheticKeyPackage(added)), .member(index(0)))],
+			path: (leaf: pathLeaf, nodes: []),
+			confirmedTranscriptHashInput: Data("same-commit-add".utf8),
+			confirmationTag: MLS.ConfirmationTag(Data(repeating: 0, count: 32)))
+		let memberships = [makeMembership(1, secretKeys: [2: try makeSecretKey(0x21)])]
+		return #expect(throws: MLS.GroupError.self) {
+			_ = try core.validatedCommit(
+				input, memberships: memberships, psk: { _ in nil },
+				currentTime: nil, provider: SpyKeyProvider())
+		}
+	}
+
 	/// A path's keys are validated before the path is merged, so an invalid
 	/// key is reported ahead of a malformed path.
 	@Test func pathKeyValidationPrecedesMerge() throws {

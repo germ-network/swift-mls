@@ -171,6 +171,29 @@ import Testing
 		constructed.takeValidated().takeDelta()
 	}
 
+	@Test func receivedPathLeafIsStoredAsItsRecordView() throws {
+		let nonCanonical = MLS.Credential.other(
+			type: MLS.CredentialType(.basic), data: Data("x".utf8))
+		let group = try makeGroup(leaves: 2, locals: [0])
+		let trace = Trace()
+		let constructed = try construct(
+			group, trace: trace, tweakLeaf: { $0.view.credential = nonCanonical })
+		let receiver = MLS.Membership(
+			leafIndex: index(1), secretKeys: [2: group.keys[1].0])
+
+		let received = try group.core.validatedCommit(
+			input(trace, tag: constructed.confirmationTag),
+			memberships: [receiver], psk: { _ in nil }, currentTime: nil,
+			provider: group.provider
+		).takeDelta()
+
+		let pathLeaf = try #require(trace.framedPath).leaf
+		let recordView = try SyntheticProjection.storage(for: pathLeaf).view
+		let stored = received.newMemberViews[index(0)]?.credential
+		#expect(stored == recordView.credential)
+		#expect(stored != nonCanonical)
+	}
+
 	/// The committer's own delta matches what another membership derives by
 	/// processing the same commit: same new context (so the provisional tree
 	/// hash covered the signed leaf), tree and commit secret.
