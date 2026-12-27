@@ -58,3 +58,13 @@ extension MLS.Slim.LargeObjectCarrier: MLSCodable {
 			signatures: try reader.decodeVector())
 	}
 }
+
+extension MLS.Slim.LargeObjectCarrier {
+	mutating func merge(_ other: Self) {
+		hpkePublicKeys += other.hpkePublicKeys
+		signaturePublicKeys += other.signaturePublicKeys
+		credentials += other.credentials
+		hpkeCiphertexts += other.hpkeCiphertexts
+		signatures += other.signatures
+	}
+}
