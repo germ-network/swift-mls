@@ -159,7 +159,7 @@ extension Fixture {
 	) throws -> MLS.Slim.PrivateMessageContent {
 		var copy = group
 		return try copy.core.openPrivate(
-			message, localLeaves: [copy.myLeafIndex], member.provider,
+			message, localLeaf: copy.myLeafIndex, member.provider,
 			decode: { reader in
 				try MLS.Slim.PrivateMessageContent.decode(
 					Data(try reader.readBytes(reader.bytesRemaining)),

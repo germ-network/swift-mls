@@ -88,13 +88,6 @@ import Testing
 		let updateKey = try provider.hpkeGenerateKeyPair()
 		var updateLeaf = syntheticLeaf("b2", at: 1, source: .update)
 		updateLeaf.view.encryptionKey = TagSlot(updateKey.1.data)
-		let membership1WithPending = MLS.Membership(
-			leafIndex: index(1),
-			secretKeys: [2: keys1.0],
-			pendingUpdate: (
-				epoch: core.context.epoch, node: 2,
-				updates: [(publicKey: updateKey.1, secret: updateKey.0)]
-			))
 		let proposals: [(proposal: SyntheticProposal, sender: MLS.Sender)] = [
 			(.update(updateLeaf), .member(index(1))),
 			(.remove(index(2)), .member(index(0))),
@@ -103,7 +96,6 @@ import Testing
 
 		let newPathLeafKey = try provider.hpkeGenerateKeyPair()
 		let constructed = try core.constructedCommit(
-			committer: index(0),
 			proposals: proposals,
 			pathRandomness: (
 				firstPathSecret: try SecretBytes(bytes: provider.randomBytes(32)),
@@ -111,8 +103,7 @@ import Testing
 				leafSecretKey: newPathLeafKey.0
 			),
 			requiresPath: false,
-			memberships: [membership0, membership1WithPending],
-			migratedUpdateSecrets: [:],
+			membership: membership0,
 			psk: { _ in nil },
 			currentTime: nil,
 			provider: provider,
@@ -127,7 +118,7 @@ import Testing
 
 		let delta = constructed.takeValidated().takeDelta()
 		let (nextCore, _) = try delta.apply(
-			onto: core, memberships: [membership0, membership1WithPending])
+			onto: core, membership: membership0)
 
 		#expect(
 			Set(nextCore.memberViews.keys)
@@ -160,12 +151,10 @@ import Testing
 		let addedLeaf = syntheticLeaf("b", at: 1, credential: nonCanonical)
 
 		let constructed = try core.constructedCommit(
-			committer: index(0),
 			proposals: [(.add(syntheticKeyPackage(addedLeaf)), .newMemberCommit)],
 			pathRandomness: nil,
 			requiresPath: false,
-			memberships: [membership0],
-			migratedUpdateSecrets: [:],
+			membership: membership0,
 			psk: { _ in nil },
 			currentTime: nil,
 			provider: provider,
@@ -185,7 +174,7 @@ import Testing
 		}
 
 		let delta = validated.takeDelta()
-		let (nextCore, _) = try delta.apply(onto: core, memberships: [membership0])
+		let (nextCore, _) = try delta.apply(onto: core, membership: membership0)
 		let expectedStoredView = try Projection.storage(for: addedLeaf).view
 		#expect(nextCore.memberViews[index(1)]?.credential == expectedStoredView.credential)
 		#expect(nextCore.memberViews[index(1)]?.credential != nonCanonical)
@@ -273,7 +262,6 @@ import Testing
 		let membership0 = MLS.Membership(leafIndex: index(0), secretKeys: [0: keys0.0])
 		let newLeafKey = try provider.hpkeGenerateKeyPair()
 		let constructed = try core.constructedCommit(
-			committer: index(0),
 			proposals: [],
 			pathRandomness: (
 				firstPathSecret: try SecretBytes(bytes: provider.randomBytes(32)),
@@ -281,8 +269,7 @@ import Testing
 				leafSecretKey: newLeafKey.0
 			),
 			requiresPath: false,
-			memberships: [membership0],
-			migratedUpdateSecrets: [:],
+			membership: membership0,
 			psk: { _ in nil },
 			currentTime: nil,
 			provider: provider,

@@ -46,9 +46,7 @@ extension MLS.RFC9420.Group {
 		let context = core.context
 
 		// D18: at least one membership (spec/snapshot.md §4.1: `memberships` is
-		// never empty). The composite
-		// `init(core:memberships:)` has a matching precondition, but that guards a
-		// library invariant — a decoded archive is wire-reachable, so an empty
+		// never empty). A decoded archive is wire-reachable, so an empty
 		// map throws rather than trapping.
 		guard !snapshot.memberships.entries.isEmpty else {
 			throw MLS.RFC9420.SnapshotError.unexpectedlyEmpty(field: "memberships")

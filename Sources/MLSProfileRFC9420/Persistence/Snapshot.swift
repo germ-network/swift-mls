@@ -48,8 +48,7 @@ extension MLS.RFC9420.Group {
 		var core: CoreArchive
 		/// One entry per local membership, keyed by leaf index (membership
 		/// identity, D18). Never empty — a group with no local membership is not a
-		/// thing a client holds; restore rejects an empty map and the composite
-		/// `init(core:memberships:)` has a matching precondition.
+		/// thing a client holds; restore rejects an empty map.
 		var memberships: MLS.RFC9420.IntegerKeyedMap<MembershipArchive>
 
 		enum CodingKeys: Int, CodingKey, ArchiveIntegerCodingKey {

@@ -55,18 +55,16 @@ extension MLS.RFC9420.Group {
 		return CommitOutput(group: self, commit: message, welcome: welcome)
 	}
 
-	/// Mirrors the retired `applyingOrEvicted`: a full self-eviction (every local
-	/// membership removed — the delta is empty and terminal) throws
-	/// `removedFromGroup`, the pre-two-step signal the eager convenience gave; a
-	/// partial eviction or ordinary commit applies normally. The public two-step
+	/// Mirrors the retired `applyingOrEvicted`: a self-eviction
+	/// (the delta is empty and terminal) throws
+	/// `removedFromGroup`, the pre-two-step signal the eager convenience gave; an
+	/// ordinary commit applies normally. The public two-step
 	/// `validating(commit:)` surfaces a full eviction as a `membershipRemoved`
 	/// effect instead (D17 §5) — this throw is a test-helper convenience.
 	private mutating func adopt(
 		_ pending: consuming MLS.RFC9420.PendingCommit
 	) throws {
-		if !pending.removedMemberships.isEmpty,
-			pending.removedMemberships == pending.baseMemberships
-		{
+		if pending.removesMember {
 			throw MLS.RFC9420.GroupError.removedFromGroup
 		}
 		self = try pending.apply(onto: self).group

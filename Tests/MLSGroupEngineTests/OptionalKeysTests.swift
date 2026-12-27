@@ -72,7 +72,6 @@ import Testing
 		var capturedLeaf: SyntheticLeaf?
 		let transcriptInput = Data("commit-frame".utf8)
 		let constructed = try core.constructedCommit(
-			committer: index(0),
 			proposals: [],
 			pathRandomness: (
 				firstPathSecret: try SecretBytes(bytes: provider.randomBytes(32)),
@@ -80,8 +79,7 @@ import Testing
 				leafSecretKey: newLeafKey.0
 			),
 			requiresPath: false,
-			memberships: [m0, m1],
-			migratedUpdateSecrets: [:],
+			membership: m0,
 			psk: { _ in nil },
 			currentTime: nil,
 			provider: provider,
@@ -133,7 +131,7 @@ import Testing
 			confirmationTag: setup.pathResult.confirmationTag)
 
 		let validated = try setup.core.validatedCommit(
-			input, memberships: [setup.memberships[1]],
+			input, membership: setup.memberships[1],
 			psk: { _ in nil }, currentTime: nil, provider: Self.suite)
 		let delta = validated.takeDelta()
 		#expect(delta.newContext.epoch == 2)
@@ -160,7 +158,7 @@ import Testing
 
 		#expect(throws: MLS.TreeKEM.TreeError.publicKeyMismatch) {
 			_ = try setup.core.validatedCommit(
-				input, memberships: [setup.memberships[1]],
+				input, membership: setup.memberships[1],
 				psk: { _ in nil }, currentTime: nil, provider: Self.suite)
 		}
 	}
@@ -181,7 +179,7 @@ import Testing
 			confirmedTranscriptHashInput: setup.pathResult.transcriptInput,
 			confirmationTag: setup.pathResult.confirmationTag)
 		_ = try setup.core.validatedCommit(
-			input, memberships: [setup.memberships[1]],
+			input, membership: setup.memberships[1],
 			psk: { _ in nil }, currentTime: nil, provider: spy)
 		#expect(spy.validatedKeys == [leafKey, nodeKey])
 
@@ -200,7 +198,7 @@ import Testing
 			confirmedTranscriptHashInput: setup.pathResult.transcriptInput,
 			confirmationTag: setup.pathResult.confirmationTag)
 		_ = try setup.core.validatedCommit(
-			inputOmitted, memberships: [setup.memberships[1]],
+			inputOmitted, membership: setup.memberships[1],
 			psk: { _ in nil }, currentTime: nil, provider: spyOmitted)
 		#expect(spyOmitted.validatedKeys.isEmpty)
 	}

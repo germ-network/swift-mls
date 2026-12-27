@@ -12,8 +12,8 @@ extension MLS.RFC9420 {
 	/// for every member — the `GroupContext`, public tree, transcript hash,
 	/// epoch secrets, resumption PSKs, the receive-side message-secret state
 	/// (the consuming secret tree and remote senders' ratchet chains), and the
-	/// exporter tree. **One copy per group on a device**, shared by every local
-	/// `Membership`; the composite an app holds is `Group { core, memberships }`.
+	/// exporter tree. **One copy per group on a device**; the `Group` an app holds is
+	/// `Group { core, membership }`.
 	///
 	/// Slice 1a keeps the per-epoch `MessageSecrets` whole here; the send-side
 	/// slice moves each local leaf's own chains and send positions onto its

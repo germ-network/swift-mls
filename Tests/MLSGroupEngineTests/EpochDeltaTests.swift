@@ -90,33 +90,29 @@ import Testing
 
 	private func makeDelta(
 		base: MLS.GroupContext? = nil,
-		baseMemberships: Set<MLS.LeafIndex> = [MLS.LeafIndex(value: 0)],
+		baseLeaf: MLS.LeafIndex = MLS.LeafIndex(value: 0),
 		newContext: MLS.GroupContext? = nil,
 		newTree: MLS.TreeKEM.RatchetTree<TagSlot>? = nil,
 		newEpoch: MLS.EpochSecrets? = nil,
-		newSecretKeysByLeaf: [MLS.LeafIndex: [UInt32: MLS.HpkeSecretKey]]? = nil,
+		newSecretKeys: [UInt32: MLS.HpkeSecretKey]? = nil,
 		newInterimTranscriptHash: Data = Data([0x22]),
 		newMessageStore: MLS.GroupEngine.MessageSecrets? = nil,
 		newExporterTree: MLS.Extensions.ExporterTree? = nil,
 		newResumptionPsk: SecretBytes? = nil,
-		removedMemberships: Set<MLS.LeafIndex> = []
+		removesMember: Bool = false
 	) throws -> MLS.GroupEngine.EpochDelta<Projection> {
 		let resolvedBase = base ?? makeContext(epoch: 2)
 		let resolvedNewContext = newContext ?? makeContext(epoch: resolvedBase.epoch + 1)
 		let resolvedNewTree = try newTree ?? syntheticTree([syntheticLeaf("b", at: 0)])
 		let resolvedNewEpoch = try newEpoch ?? makeEpochSecrets(seed: 0x20)
-		let resolvedKeys: [MLS.LeafIndex: [UInt32: MLS.HpkeSecretKey]]
-		if let newSecretKeysByLeaf {
-			resolvedKeys = newSecretKeysByLeaf
+		let resolvedKeys: [UInt32: MLS.HpkeSecretKey]
+		if let newSecretKeys {
+			resolvedKeys = newSecretKeys
 		} else {
-			var defaults: [MLS.LeafIndex: [UInt32: MLS.HpkeSecretKey]] = [:]
-			for leaf in baseMemberships.subtracting(removedMemberships) {
-				defaults[leaf] = [
-					2 * leaf.value: try makeHpkeSecret(
-						tag: UInt8(0x50 + leaf.value))
-				]
-			}
-			resolvedKeys = defaults
+			resolvedKeys = [
+				2 * baseLeaf.value: try makeHpkeSecret(
+					tag: UInt8(0x50 + baseLeaf.value))
+			]
 		}
 		let resolvedStore =
 			try newMessageStore
@@ -129,132 +125,77 @@ import Testing
 			try newResumptionPsk
 			?? SecretBytes(bytes: Data(repeating: 0xA0, count: 32))
 		return MLS.GroupEngine.EpochDelta<Projection>(
-			base: resolvedBase, baseMemberships: baseMemberships,
+			base: resolvedBase, baseLeaf: baseLeaf,
 			newContext: resolvedNewContext, newTree: resolvedNewTree,
 			newMemberViews: try syntheticMembers(of: resolvedNewTree),
-			newEpoch: resolvedNewEpoch, newSecretKeysByLeaf: resolvedKeys,
+			newEpoch: resolvedNewEpoch, newSecretKeys: resolvedKeys,
 			newInterimTranscriptHash: newInterimTranscriptHash,
 			newMessageStore: resolvedStore, newExporterTree: resolvedExporter,
-			newResumptionPsk: resolvedPsk, removedMemberships: removedMemberships)
+			newResumptionPsk: resolvedPsk, removesMember: removesMember)
 	}
 
 	/// A delta applies only onto the context it was validated against.
 	@Test
 	func applyRejectsStaleBase() throws {
 		let core = try makeCore(context: makeContext(epoch: 2))
-		let memberships = [try makeMembership(leaf: 0)]
+		let membership = try makeMembership(leaf: 0)
 
 		// Epoch mismatch.
 		#expect(throws: MLS.GroupError.staleBase) {
 			let delta = try makeDelta(base: makeContext(epoch: 1))
-			_ = try delta.apply(onto: core, memberships: memberships)
+			_ = try delta.apply(onto: core, membership: membership)
 		}
 
 		// Same epoch, different treeHash — the entire GroupContext must match.
 		#expect(throws: MLS.GroupError.staleBase) {
 			let delta = try makeDelta(
 				base: makeContext(epoch: 2, treeHash: Data([0xFF])))
-			_ = try delta.apply(onto: core, memberships: memberships)
+			_ = try delta.apply(onto: core, membership: membership)
 		}
 
 		// Same epoch and treeHash, different confirmedTranscriptHash.
 		#expect(throws: MLS.GroupError.staleBase) {
 			let delta = try makeDelta(
 				base: makeContext(epoch: 2, confirmedTranscriptHash: Data([0xEE])))
-			_ = try delta.apply(onto: core, memberships: memberships)
+			_ = try delta.apply(onto: core, membership: membership)
 		}
 
-		// Stale base is rejected even on a full-eviction delta.
+		// Stale base is rejected even on an eviction delta.
 		#expect(throws: MLS.GroupError.staleBase) {
-			let leaf: Set<MLS.LeafIndex> = [MLS.LeafIndex(value: 0)]
-			let delta = try makeDelta(
-				base: makeContext(epoch: 1), baseMemberships: leaf,
-				removedMemberships: leaf)
-			_ = try delta.apply(onto: core, memberships: memberships)
+			let delta = try makeDelta(base: makeContext(epoch: 1), removesMember: true)
+			_ = try delta.apply(onto: core, membership: membership)
 		}
 
-		// When both base context and memberships mismatch, staleBase wins.
+		// When both base context and leaf mismatch, staleBase wins.
 		#expect(throws: MLS.GroupError.staleBase) {
 			let delta = try makeDelta(
-				base: makeContext(epoch: 1),
-				baseMemberships: [MLS.LeafIndex(value: 9)])
-			_ = try delta.apply(onto: core, memberships: memberships)
+				base: makeContext(epoch: 1), baseLeaf: MLS.LeafIndex(value: 9))
+			_ = try delta.apply(onto: core, membership: membership)
 		}
 	}
 
-	/// A delta applies only onto exactly its base membership leaves.
+	/// A delta applies only onto the membership at its base leaf.
 	@Test
 	func applyRejectsMembershipMismatch() throws {
 		let core = try makeCore()
-		let memberships = [try makeMembership(leaf: 0), try makeMembership(leaf: 1)]
+		let membership = try makeMembership(leaf: 1)
 
-		// Subset base (live has an extra membership).
 		#expect(throws: MLS.GroupError.membershipMismatch) {
-			let delta = try makeDelta(baseMemberships: [MLS.LeafIndex(value: 0)])
-			_ = try delta.apply(onto: core, memberships: memberships)
+			let delta = try makeDelta(baseLeaf: MLS.LeafIndex(value: 0))
+			_ = try delta.apply(onto: core, membership: membership)
 		}
 
-		// Same count, different leaf set — even when keys cover live's leaves.
+		// Rejected even on an eviction delta.
 		#expect(throws: MLS.GroupError.membershipMismatch) {
 			let delta = try makeDelta(
-				baseMemberships: [
-					MLS.LeafIndex(value: 0), MLS.LeafIndex(value: 2),
-				],
-				newSecretKeysByLeaf: [
-					MLS.LeafIndex(value: 0): [0: try makeHpkeSecret(tag: 0x50)],
-					MLS.LeafIndex(value: 1): [2: try makeHpkeSecret(tag: 0x51)],
-					MLS.LeafIndex(value: 2): [4: try makeHpkeSecret(tag: 0x52)],
-				])
-			_ = try delta.apply(onto: core, memberships: memberships)
-		}
-
-		// Same count, different leaf set on a full-eviction delta (never reaches key install).
-		#expect(throws: MLS.GroupError.membershipMismatch) {
-			let base: Set<MLS.LeafIndex> = [
-				MLS.LeafIndex(value: 0), MLS.LeafIndex(value: 2),
-			]
-			let delta = try makeDelta(
-				baseMemberships: base, removedMemberships: base)
-			_ = try delta.apply(onto: core, memberships: memberships)
-		}
-
-		// Superset base (live is missing a membership).
-		#expect(throws: MLS.GroupError.membershipMismatch) {
-			let delta = try makeDelta(
-				baseMemberships: [
-					MLS.LeafIndex(value: 0), MLS.LeafIndex(value: 1),
-					MLS.LeafIndex(value: 2),
-				])
-			_ = try delta.apply(onto: core, memberships: memberships)
-		}
-
-		// Membership mismatch is rejected even on a full-eviction delta.
-		#expect(throws: MLS.GroupError.membershipMismatch) {
-			let leaf: Set<MLS.LeafIndex> = [MLS.LeafIndex(value: 0)]
-			let delta = try makeDelta(
-				baseMemberships: leaf, removedMemberships: leaf)
-			_ = try delta.apply(onto: core, memberships: memberships)
+				baseLeaf: MLS.LeafIndex(value: 0), removesMember: true)
+			_ = try delta.apply(onto: core, membership: membership)
 		}
 	}
 
-	/// Two memberships on one leaf never match the base leaf set.
+	/// An eviction returns the core and membership unchanged.
 	@Test
-	func applyRejectsDuplicateLeafMemberships() throws {
-		let core = try makeCore()
-		let duplicated = [
-			try makeMembership(leaf: 0, keyTag: 0x10),
-			try makeMembership(leaf: 0, keyTag: 0x11),
-		]
-
-		#expect(throws: MLS.GroupError.membershipMismatch) {
-			let delta = try makeDelta(baseMemberships: [MLS.LeafIndex(value: 0)])
-			_ = try delta.apply(onto: core, memberships: duplicated)
-		}
-	}
-
-	/// A full eviction returns the core and memberships unchanged.
-	@Test
-	func applyLeavesStateUnchangedOnFullEviction() throws {
+	func applyLeavesStateUnchangedOnEviction() throws {
 		let oldContext = makeContext(epoch: 2, treeHash: Data([0x01]))
 		let oldTree = try syntheticTree([syntheticLeaf("old", at: 0)])
 		let oldEpoch = try makeEpochSecrets(seed: 0x05)
@@ -281,26 +222,22 @@ import Testing
 				)
 			]
 		)
-		let memberships = [
-			try makeMembership(
-				leaf: 0, keyTag: 0x11, pendingUpdate: pending, ownSend: ownSend),
-			try makeMembership(leaf: 1, keyTag: 0x12, ownSend: ownSend),
-		]
+		let membership = try makeMembership(
+			leaf: 0, keyTag: 0x11, pendingUpdate: pending, ownSend: ownSend)
 
-		let leaves: Set<MLS.LeafIndex> = [MLS.LeafIndex(value: 0), MLS.LeafIndex(value: 1)]
 		let delta = try makeDelta(
-			base: oldContext, baseMemberships: leaves,
+			base: oldContext,
 			newContext: makeContext(epoch: 3, treeHash: Data([0x99])),
 			newTree: try syntheticTree([
 				syntheticLeaf("n0", at: 0), syntheticLeaf("n1", at: 1),
 			]),
 			newEpoch: try makeEpochSecrets(seed: 0x77),
-			newSecretKeysByLeaf: [:],
+			newSecretKeys: [:],
 			newInterimTranscriptHash: Data([0x99]),
-			removedMemberships: leaves)
+			removesMember: true)
 
-		let (outCore, outMemberships) = try delta.apply(
-			onto: core, memberships: memberships)
+		let (outCore, outMembership) = try delta.apply(
+			onto: core, membership: membership)
 
 		#expect(outCore.context == oldContext)
 		#expect(outCore.tree.leafCount == oldTree.leafCount)
@@ -311,100 +248,35 @@ import Testing
 		#expect(outCore.messageSecrets[2]?.senderDataSecret == oldStore.senderDataSecret)
 		#expect(Set(outCore.exporterTrees.keys) == [2])
 
-		#expect(outMemberships.map(\.leafIndex) == memberships.map(\.leafIndex))
-		#expect(outMemberships[0].secretKeys[0]?.data == memberships[0].secretKeys[0]?.data)
-		#expect(outMemberships[0].pendingUpdate != nil)
-		#expect(outMemberships[0].ownSend.epoch == 2)
-		#expect(outMemberships[0].ownSend.applicationChain?.headGeneration == 4)
+		#expect(outMembership.leafIndex == membership.leafIndex)
+		#expect(outMembership.secretKeys[0]?.data == membership.secretKeys[0]?.data)
+		#expect(outMembership.pendingUpdate != nil)
+		#expect(outMembership.ownSend.epoch == 2)
+		#expect(outMembership.ownSend.applicationChain?.headGeneration == 4)
 	}
 
-	/// The memberships the commit removes are dropped; the rest survive.
+	/// The membership gets exactly its new secret keys.
 	@Test
-	func applyDropsRemovedMemberships() throws {
+	func applyInstallsNewKeys() throws {
 		let core = try makeCore()
-		let leaves: Set<MLS.LeafIndex> = [
-			MLS.LeafIndex(value: 0), MLS.LeafIndex(value: 1), MLS.LeafIndex(value: 2),
-		]
-		let memberships = [
-			try makeMembership(leaf: 0), try makeMembership(leaf: 1),
-			try makeMembership(leaf: 2),
-		]
-
-		// Partial eviction removes leaf 1 and keeps leaves 0 and 2 in order.
-		let partialDelta = try makeDelta(
-			baseMemberships: leaves, removedMemberships: [MLS.LeafIndex(value: 1)])
-		let (_, survivors) = try partialDelta.apply(onto: core, memberships: memberships)
-		#expect(
-			survivors.map(\.leafIndex) == [
-				MLS.LeafIndex(value: 0), MLS.LeafIndex(value: 2),
-			])
-
-		// Ordinary commit (no removals) retains every membership.
-		let ordinaryDelta = try makeDelta(baseMemberships: leaves, removedMemberships: [])
-		let (_, allKept) = try ordinaryDelta.apply(onto: core, memberships: memberships)
-		#expect(
-			allKept.map(\.leafIndex) == [
-				MLS.LeafIndex(value: 0), MLS.LeafIndex(value: 1),
-				MLS.LeafIndex(value: 2),
-			])
-	}
-
-	/// Each surviving membership gets exactly its new secret keys.
-	@Test
-	func applyInstallsSurvivorKeys() throws {
-		let core = try makeCore()
-		let leaves: Set<MLS.LeafIndex> = [MLS.LeafIndex(value: 0), MLS.LeafIndex(value: 2)]
-		let memberships = [
-			try makeMembership(leaf: 0, keyTag: 0x01),
-			try makeMembership(leaf: 2, keyTag: 0x02),
-		]
-		let keys0: [UInt32: MLS.HpkeSecretKey] = [
+		let membership = try makeMembership(leaf: 0, keyTag: 0x01)
+		let keys: [UInt32: MLS.HpkeSecretKey] = [
 			0: try makeHpkeSecret(tag: 0xA1), 1: try makeHpkeSecret(tag: 0xA2),
 		]
-		let keys2: [UInt32: MLS.HpkeSecretKey] = [
-			4: try makeHpkeSecret(tag: 0xB1), 3: try makeHpkeSecret(tag: 0xB2),
-		]
-		let delta = try makeDelta(
-			baseMemberships: leaves,
-			newSecretKeysByLeaf: [
-				MLS.LeafIndex(value: 0): keys0,
-				MLS.LeafIndex(value: 2): keys2,
-			])
+		let delta = try makeDelta(newSecretKeys: keys)
 
-		let (_, outMemberships) = try delta.apply(onto: core, memberships: memberships)
+		let (_, out) = try delta.apply(onto: core, membership: membership)
 
-		#expect(Set(outMemberships[0].secretKeys.keys) == [0, 1])
-		#expect(outMemberships[0].secretKeys[0]?.data == keys0[0]?.data)
-		#expect(outMemberships[0].secretKeys[1]?.data == keys0[1]?.data)
-
-		#expect(Set(outMemberships[1].secretKeys.keys) == [4, 3])
-		#expect(outMemberships[1].secretKeys[4]?.data == keys2[4]?.data)
-		#expect(outMemberships[1].secretKeys[3]?.data == keys2[3]?.data)
+		#expect(Set(out.secretKeys.keys) == [0, 1])
+		#expect(out.secretKeys[0]?.data == keys[0]?.data)
+		#expect(out.secretKeys[1]?.data == keys[1]?.data)
 	}
 
-	/// A surviving membership without new keys is an error.
-	@Test
-	func applyThrowsWhenASurvivorHasNoKeys() throws {
-		let core = try makeCore()
-		let leaves: Set<MLS.LeafIndex> = [MLS.LeafIndex(value: 0), MLS.LeafIndex(value: 1)]
-		let memberships = [try makeMembership(leaf: 0), try makeMembership(leaf: 1)]
-
-		#expect(throws: MLS.GroupError.membershipMismatch) {
-			let delta = try makeDelta(
-				baseMemberships: leaves,
-				newSecretKeysByLeaf: [
-					MLS.LeafIndex(value: 0): [0: try makeHpkeSecret(tag: 0xA1)]
-				])
-			_ = try delta.apply(onto: core, memberships: memberships)
-		}
-	}
-
-	/// The advance clears every survivor's pending updates.
+	/// The advance clears the pending updates.
 	@Test
 	func applyRetiresPendingUpdates() throws {
 		let core = try makeCore()
-		let leaves: Set<MLS.LeafIndex> = [MLS.LeafIndex(value: 0), MLS.LeafIndex(value: 1)]
-		let pending0 = (
+		let pending = (
 			epoch: UInt64(2), node: UInt32(0),
 			updates: [
 				(
@@ -413,32 +285,18 @@ import Testing
 				)
 			]
 		)
-		let pending1 = (
-			epoch: UInt64(2), node: UInt32(2),
-			updates: [
-				(
-					publicKey: MLS.HpkePublicKey(Data([0x02])),
-					secret: try makeHpkeSecret(tag: 0x22)
-				)
-			]
-		)
-		let memberships = [
-			try makeMembership(leaf: 0, pendingUpdate: pending0),
-			try makeMembership(leaf: 1, pendingUpdate: pending1),
-		]
-		let delta = try makeDelta(baseMemberships: leaves)
+		let membership = try makeMembership(leaf: 0, pendingUpdate: pending)
+		let delta = try makeDelta()
 
-		let (_, outMemberships) = try delta.apply(onto: core, memberships: memberships)
+		let (_, out) = try delta.apply(onto: core, membership: membership)
 
-		#expect(outMemberships[0].pendingUpdate == nil)
-		#expect(outMemberships[1].pendingUpdate == nil)
+		#expect(out.pendingUpdate == nil)
 	}
 
 	/// Own-send state resets to the new epoch, dropping a seeded ratchet chain.
 	@Test
 	func applyResetsOwnSendToNewEpoch() throws {
 		let core = try makeCore(context: makeContext(epoch: 2))
-		let leaves: Set<MLS.LeafIndex> = [MLS.LeafIndex(value: 0), MLS.LeafIndex(value: 1)]
 		var seeded = MLS.Membership.OwnSendState(epoch: 2)
 		seeded.handshakeChain = MLS.KeySchedule.RatchetChain(
 			headGeneration: 3,
@@ -446,23 +304,17 @@ import Testing
 		seeded.applicationChain = MLS.KeySchedule.RatchetChain(
 			headGeneration: 7,
 			headSecret: try SecretBytes(bytes: Data(repeating: 0x32, count: 32)))
-		let memberships = [
-			try makeMembership(leaf: 0, ownSend: seeded),
-			try makeMembership(leaf: 1, ownSend: seeded),
-		]
+		let membership = try makeMembership(leaf: 0, ownSend: seeded)
 		let delta = try makeDelta(
-			base: makeContext(epoch: 2), baseMemberships: leaves,
-			newContext: makeContext(epoch: 3))
+			base: makeContext(epoch: 2), newContext: makeContext(epoch: 3))
 
-		let (_, outMemberships) = try delta.apply(onto: core, memberships: memberships)
+		let (_, out) = try delta.apply(onto: core, membership: membership)
 
-		for membership in outMemberships {
-			#expect(membership.ownSend.epoch == 3)
-			#expect(membership.ownSend.handshakeChain == nil)
-			#expect(membership.ownSend.applicationChain == nil)
-			#expect(membership.ownSend.nextGeneration(isHandshake: true) == 0)
-			#expect(membership.ownSend.nextGeneration(isHandshake: false) == 0)
-		}
+		#expect(out.ownSend.epoch == 3)
+		#expect(out.ownSend.handshakeChain == nil)
+		#expect(out.ownSend.applicationChain == nil)
+		#expect(out.ownSend.nextGeneration(isHandshake: true) == 0)
+		#expect(out.ownSend.nextGeneration(isHandshake: false) == 0)
 	}
 
 	/// The advance installs the new context, tree, epoch secrets and transcript hash.
@@ -475,7 +327,7 @@ import Testing
 			tree: try syntheticTree([syntheticLeaf("old", at: 0)]),
 			interimTranscriptHash: Data([0x12]),
 			epoch: try makeEpochSecrets(seed: 0x01))
-		let memberships = [try makeMembership(leaf: 0)]
+		let membership = try makeMembership(leaf: 0)
 
 		let newContext = makeContext(
 			epoch: 3, treeHash: Data([0x20]), confirmedTranscriptHash: Data([0x21]))
@@ -488,7 +340,7 @@ import Testing
 			base: oldContext, newContext: newContext, newTree: newTree,
 			newEpoch: newEpoch, newInterimTranscriptHash: newTranscript)
 
-		let (outCore, _) = try delta.apply(onto: core, memberships: memberships)
+		let (outCore, _) = try delta.apply(onto: core, membership: membership)
 
 		#expect(outCore.context == newContext)
 		#expect(outCore.tree.leafCount == newTree.leafCount)
@@ -523,14 +375,14 @@ import Testing
 			context: makeContext(epoch: 2),
 			retention: MLS.RetentionPolicy(messageSecretsDepth: 2),
 			messageSecrets: [2: consumedStore])
-		let memberships = [try makeMembership(leaf: 0)]
+		let membership = try makeMembership(leaf: 0)
 
 		let newStore = try makeMessageStore(epoch: 3, tag: 0x33)
 		let delta = try makeDelta(
 			base: makeContext(epoch: 2), newContext: makeContext(epoch: 3),
 			newMessageStore: newStore)
 
-		let (outCore, _) = try delta.apply(onto: core, memberships: memberships)
+		let (outCore, _) = try delta.apply(onto: core, membership: membership)
 
 		#expect(Set(outCore.messageSecrets.keys) == [2, 3])
 		let retained = try #require(outCore.messageSecrets[2])
@@ -551,13 +403,13 @@ import Testing
 			context: makeContext(epoch: 4),
 			retention: MLS.RetentionPolicy(messageSecretsDepth: 2),
 			messageSecrets: existing)
-		let memberships = [try makeMembership(leaf: 0)]
+		let membership = try makeMembership(leaf: 0)
 
 		// New epoch 5 with depth 2 retains {3, 4, 5} and drops epoch 2.
 		let delta = try makeDelta(
 			base: makeContext(epoch: 4), newContext: makeContext(epoch: 5),
 			newMessageStore: try makeMessageStore(epoch: 5, tag: 0x55))
-		let (outCore, _) = try delta.apply(onto: core, memberships: memberships)
+		let (outCore, _) = try delta.apply(onto: core, membership: membership)
 		#expect(Set(outCore.messageSecrets.keys) == [3, 4, 5])
 
 		// Depth 0 keeps only the new epoch.
@@ -568,7 +420,7 @@ import Testing
 		let deltaZero = try makeDelta(
 			base: makeContext(epoch: 4), newContext: makeContext(epoch: 5))
 		let (outZero, _) = try deltaZero.apply(
-			onto: depthZeroCore, memberships: memberships)
+			onto: depthZeroCore, membership: membership)
 		#expect(Set(outZero.messageSecrets.keys) == [5])
 
 		// Below depth, pruning saturates at 0 and keeps every epoch.
@@ -582,7 +434,7 @@ import Testing
 		let deltaShallow = try makeDelta(
 			base: makeContext(epoch: 1), newContext: makeContext(epoch: 2))
 		let (outShallow, _) = try deltaShallow.apply(
-			onto: shallowCore, memberships: memberships)
+			onto: shallowCore, membership: membership)
 		#expect(Set(outShallow.messageSecrets.keys) == [0, 1, 2])
 	}
 
@@ -598,13 +450,13 @@ import Testing
 			context: makeContext(epoch: 4),
 			retention: MLS.RetentionPolicy(resumptionPskDepth: 2),
 			resumptionPsks: psks)
-		let memberships = [try makeMembership(leaf: 0)]
+		let membership = try makeMembership(leaf: 0)
 
 		let newPsk = try SecretBytes(bytes: Data(repeating: 0xEE, count: 32))
 		let delta = try makeDelta(
 			base: makeContext(epoch: 4), newContext: makeContext(epoch: 5),
 			newResumptionPsk: newPsk)
-		let (outCore, _) = try delta.apply(onto: core, memberships: memberships)
+		let (outCore, _) = try delta.apply(onto: core, membership: membership)
 
 		// New epoch 5 with depth 2 retains {3, 4, 5} and drops epoch 2.
 		#expect(Set(outCore.resumptionPsks.keys) == [3, 4, 5])
@@ -621,7 +473,7 @@ import Testing
 			base: makeContext(epoch: 4), newContext: makeContext(epoch: 5),
 			newResumptionPsk: newPsk)
 		let (outZero, _) = try deltaZero.apply(
-			onto: depthZeroCore, memberships: memberships)
+			onto: depthZeroCore, membership: membership)
 		#expect(outZero.resumptionPsks == [5: newPsk])
 	}
 
@@ -635,7 +487,7 @@ import Testing
 		let core = try makeCore(
 			context: makeContext(epoch: 2),
 			exporterTrees: [1: oldExporter1, 2: oldExporter2])
-		let memberships = [try makeMembership(leaf: 0)]
+		let membership = try makeMembership(leaf: 0)
 
 		let newExportSecret = try SecretBytes(bytes: Data(repeating: 0x77, count: 32))
 		let newExporter = try MLS.Extensions.ExporterTree(
@@ -644,7 +496,7 @@ import Testing
 			base: makeContext(epoch: 2), newContext: makeContext(epoch: 3),
 			newExporterTree: newExporter)
 
-		let (outCore, _) = try delta.apply(onto: core, memberships: memberships)
+		let (outCore, _) = try delta.apply(onto: core, membership: membership)
 
 		#expect(Set(outCore.exporterTrees.keys) == [3])
 		let provider = try #require(

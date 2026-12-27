@@ -81,15 +81,15 @@ extension MLS.GroupEngine {
 extension MLS.GroupEngine.Core {
 	/// RFC 9420 §12.4.2 from proposal validation onward, for a commit whose
 	/// framing is already authenticated. Never mutates `self` or
-	/// `memberships`: every change is in the returned delta.
+	/// `membership`: every change is in the returned delta.
 	///
-	/// A commit that removes every local membership is a full eviction: its
+	/// A commit that removes the local membership is an eviction: its
 	/// delta is terminal and its effects report only the removals.
 	/// `postCommitCheck` sees the new context and tree of any other commit
 	/// after its confirmation tag verifies, and rejects the commit by throwing.
 	package func validatedCommit(
 		_ commit: MLS.GroupEngine.CommitInput<P>,
-		memberships: [MLS.Membership],
+		membership: MLS.Membership,
 		psk: (MLS.PreSharedKeyIdentifier) throws -> SecretBytes?,
 		currentTime: UInt64?,
 		provider: any MLS.CipherSuiteProvider,
@@ -160,23 +160,17 @@ extension MLS.GroupEngine.Core {
 		}
 		let addedLeaves = Set(applied.added.map(\.leaf))
 
-		// 7: eviction partition over local memberships. A removed member is
-		// framing-authenticated but cannot derive the new epoch's key schedule
-		// or verify the confirmation tag (§12.4.2). Full eviction returns a
-		// terminal delta with only removal effects; partial eviction advances
-		// using the surviving memberships.
+		// 7: eviction. A removed member is framing-authenticated but cannot
+		// derive the new epoch's key schedule or verify the confirmation tag
+		// (§12.4.2), so the delta is terminal and carries only removal effects.
 		let removedLeaves = kinds.compactMap { kind -> MLS.LeafIndex? in
 			if case .remove(let leaf) = kind { return leaf }
 			return nil
 		}
-		let localLeaves = Set(memberships.map(\.leafIndex))
-		let removedLocal = localLeaves.intersection(removedLeaves)
-		let survivingMemberships = memberships.filter {
-			!removedLocal.contains($0.leafIndex)
-		}
+		let localLeaf = membership.leafIndex
 
-		if !removedLocal.isEmpty, survivingMemberships.isEmpty {
-			// Full eviction: framing-authenticated, not tag-confirmed. The
+		if removedLeaves.contains(localLeaf) {
+			// Framing-authenticated, not tag-confirmed. The
 			// advance fields below are placeholders `apply` never reads; the
 			// exporter tree falls back if absent on a migration-restored group.
 			guard let store = messageSecrets[context.epoch],
@@ -191,15 +185,15 @@ extension MLS.GroupEngine.Core {
 			let effects = MLS.GroupEngine.commitEffects(
 				committer: commit.committer, epochAdvanced: nil, added: [],
 				updateChanges: [], committerChange: nil,
-				removedLeaves: removedLeaves, localMembershipLeaves: localLeaves,
+				removedLeaves: removedLeaves, localLeaf: localLeaf,
 				appDataUpdates: [], customProposals: [])
 			let delta = MLS.GroupEngine.EpochDelta<P>(
-				base: context, baseMemberships: localLeaves,
+				base: context, baseLeaf: localLeaf,
 				newContext: context, newTree: tree, newMemberViews: memberViews,
-				newEpoch: epoch, newSecretKeysByLeaf: [:],
+				newEpoch: epoch, newSecretKeys: [:],
 				newInterimTranscriptHash: interimTranscriptHash,
 				newMessageStore: store, newExporterTree: exporter,
-				newResumptionPsk: resumption, removedMemberships: removedLocal)
+				newResumptionPsk: resumption, removesMember: true)
 			return MLS.GroupEngine.ValidatedCommit(effects: effects, delta: delta)
 		}
 
@@ -208,7 +202,7 @@ extension MLS.GroupEngine.Core {
 				leaf: MLS.LeafIndex, old: MLS.CredentialPresentation,
 				new: MLS.CredentialPresentation
 			)?
-		var newSecretKeysByLeaf: [MLS.LeafIndex: [UInt32: MLS.HpkeSecretKey]] = [:]
+		let newSecretKeys: [UInt32: MLS.HpkeSecretKey]
 		let commitSecret: SecretBytes
 
 		if let path = commit.path {
@@ -295,28 +289,29 @@ extension MLS.GroupEngine.Core {
 			}
 
 			// 9: provisional context (new epoch, post-merge tree hash, old
-			// confirmed transcript hash, provisional extensions) and per-
-			// membership decap with commit_secret agreement across survivors.
+			// confirmed transcript hash, provisional extensions) and the
+			// membership's decap.
 			let provisionalContextEncoded = try provisionalContext(
 				tree: provisionalTree, extensions: provisionalExtensions, provider
 			).mlsEncoded()
-			let (keysByLeaf, agreed) = try decappedMemberships(
-				survivingMemberships, expecting: nil, pathNodes: pathNodeSlots,
+			let (keys, derived) = try decappedKeys(
+				for: membership, pathNodes: pathNodeSlots,
 				provisionalTree: provisionalTree, committer: commit.committer,
 				provisionalContextEncoded: provisionalContextEncoded,
 				blankedNodes: blankedNodes, addedLeaves: addedLeaves,
-				migratedUpdateSecrets: commit.migratedUpdateSecrets,
+				migratedUpdateSecrets: try migratedSecretsBySlot(
+					commit.migratedUpdateSecrets, provider),
 				provider: provider)
-			guard let agreed else { throw MLS.GroupError.membershipMismatch }
-			newSecretKeysByLeaf = keysByLeaf
-			commitSecret = agreed
+			newSecretKeys = keys
+			commitSecret = derived
 		} else {
 			// §12.4.2: a commit without a path contributes an all-zero
 			// commit_secret of the hash's length.
 			commitSecret = try SecretBytes(
 				bytes: Data(repeating: 0, count: provider.hashSize))
-			newSecretKeysByLeaf = prunedMemberships(
-				survivingMemberships, blankedNodes: blankedNodes,
+			newSecretKeys = MLS.GroupEngine.prunedSecretKeys(
+				heldSecretKeys: membership.secretKeys, ownLeaf: localLeaf,
+				blankedNodes: blankedNodes, senderIndex: nil,
 				leafCount: provisionalTree.leafCount)
 		}
 
@@ -346,9 +341,9 @@ extension MLS.GroupEngine.Core {
 			committer: commit.committer, proposals: commit.proposals,
 			updateChanges: updateChanges, added: added,
 			committerChange: committerChange, removedLeaves: removedLeaves,
-			localLeaves: localLeaves, removedLocal: removedLocal,
+			localLeaf: localLeaf,
 			advance: advance, tree: provisionalTree, memberViews: provisionalMembers,
-			newSecretKeysByLeaf: newSecretKeysByLeaf, provider)
+			newSecretKeys: newSecretKeys, provider)
 	}
 
 	/// The extensions in force after the commit: the last GroupContextExtensions
@@ -421,60 +416,15 @@ extension MLS.GroupEngine.Core {
 			extensions: extensions)
 	}
 
-	/// Each membership decaps the committer's path. With `expecting` nil, the
-	/// first membership's commit secret is the one the rest must match; the
-	/// returned secret is nil only when `memberships` is empty and `expecting` is nil.
-	func decappedMemberships(
-		_ memberships: [MLS.Membership], expecting: SecretBytes?,
-		pathNodes: [MLS.TreeKEM.PathNode<P.Slot>],
-		provisionalTree: MLS.TreeKEM.RatchetTree<P.Slot>,
-		committer: MLS.LeafIndex, provisionalContextEncoded: Data,
-		blankedNodes: Set<UInt32>, addedLeaves: Set<MLS.LeafIndex>,
-		migratedUpdateSecrets: [MLS.HpkePublicKey: MLS.HpkeSecretKey],
-		provider: any MLS.CipherSuiteProvider
-	) throws -> (
-		keysByLeaf: [MLS.LeafIndex: [UInt32: MLS.HpkeSecretKey]],
-		commitSecret: SecretBytes?
-	) {
-		let migratedSecretsBySlot = Dictionary(
+	/// `migratedUpdateSecrets` keyed by the slot each public key commits to.
+	func migratedSecretsBySlot(
+		_ migratedUpdateSecrets: [MLS.HpkePublicKey: MLS.HpkeSecretKey],
+		_ provider: any MLS.CipherSuiteProvider
+	) throws -> [P.Slot: MLS.HpkeSecretKey] {
+		Dictionary(
 			try migratedUpdateSecrets.map { key, secret in
 				(try P.Slot.commitment(to: key, provider), secret)
 			}, uniquingKeysWith: { first, _ in first })
-		var agreedCommitSecret = expecting
-		var keysByLeaf: [MLS.LeafIndex: [UInt32: MLS.HpkeSecretKey]] = [:]
-		for membership in memberships {
-			let (keys, derived) = try decappedKeys(
-				for: membership, pathNodes: pathNodes,
-				provisionalTree: provisionalTree, committer: committer,
-				provisionalContextEncoded: provisionalContextEncoded,
-				blankedNodes: blankedNodes, addedLeaves: addedLeaves,
-				migratedUpdateSecrets: migratedSecretsBySlot, provider: provider)
-			if let agreed = agreedCommitSecret {
-				guard derived == agreed else {
-					throw MLS.GroupError.divergentCommitSecret
-				}
-			} else {
-				agreedCommitSecret = derived
-			}
-			keysByLeaf[membership.leafIndex] = keys
-		}
-		return (keysByLeaf, agreedCommitSecret)
-	}
-
-	/// Keys each membership keeps after a pathless commit: only those at
-	/// blanked nodes go.
-	func prunedMemberships(
-		_ memberships: [MLS.Membership], blankedNodes: Set<UInt32>,
-		leafCount: MLS.LeafCount
-	) -> [MLS.LeafIndex: [UInt32: MLS.HpkeSecretKey]] {
-		var keysByLeaf: [MLS.LeafIndex: [UInt32: MLS.HpkeSecretKey]] = [:]
-		for membership in memberships {
-			keysByLeaf[membership.leafIndex] = MLS.GroupEngine.prunedSecretKeys(
-				heldSecretKeys: membership.secretKeys,
-				ownLeaf: membership.leafIndex,
-				blankedNodes: blankedNodes, senderIndex: nil, leafCount: leafCount)
-		}
-		return keysByLeaf
 	}
 
 	/// The transcript hash, new context, key-schedule advance and
@@ -521,15 +471,14 @@ extension MLS.GroupEngine.Core {
 			leaf: MLS.LeafIndex, old: MLS.CredentialPresentation,
 			new: MLS.CredentialPresentation
 		)?,
-		removedLeaves: [MLS.LeafIndex], localLeaves: Set<MLS.LeafIndex>,
-		removedLocal: Set<MLS.LeafIndex>,
+		removedLeaves: [MLS.LeafIndex], localLeaf: MLS.LeafIndex,
 		advance: (
 			confirmedTranscriptHash: Data, context: MLS.GroupContext,
 			epoch: MLS.KeySchedule.Epoch, confirmationTag: MLS.ConfirmationTag
 		),
 		tree: MLS.TreeKEM.RatchetTree<P.Slot>,
 		memberViews: [MLS.LeafIndex: MLS.GroupEngine.LeafView<P.Slot>],
-		newSecretKeysByLeaf: [MLS.LeafIndex: [UInt32: MLS.HpkeSecretKey]],
+		newSecretKeys: [UInt32: MLS.HpkeSecretKey],
 		_ provider: any MLS.CipherSuiteProvider
 	) throws -> MLS.GroupEngine.ValidatedCommit<P> {
 		let kinds = proposals.map { P.kind(of: $0.proposal) }
@@ -563,17 +512,17 @@ extension MLS.GroupEngine.Core {
 				from: context.epoch, to: newContext.epoch, committer: committer),
 			added: added, updateChanges: updateEffectChanges,
 			committerChange: committerChange, removedLeaves: removedLeaves,
-			localMembershipLeaves: localLeaves, appDataUpdates: appDataUpdates,
+			localLeaf: localLeaf, appDataUpdates: appDataUpdates,
 			customProposals: customProposals)
 		let delta = MLS.GroupEngine.EpochDelta<P>(
-			base: context, baseMemberships: localLeaves,
+			base: context, baseLeaf: localLeaf,
 			newContext: newContext, newTree: tree, newMemberViews: memberViews,
 			newEpoch: MLS.EpochSecrets(retaining: newEpoch),
-			newSecretKeysByLeaf: newSecretKeysByLeaf,
+			newSecretKeys: newSecretKeys,
 			newInterimTranscriptHash: newInterim,
 			newMessageStore: newStore, newExporterTree: newExporter,
 			newResumptionPsk: newEpoch.resumptionPsk,
-			removedMemberships: removedLocal)
+			removesMember: false)
 		return MLS.GroupEngine.ValidatedCommit(effects: effects, delta: delta)
 	}
 
@@ -659,7 +608,7 @@ extension MLS.GroupEngine {
 			new: MLS.CredentialPresentation
 		)?,
 		removedLeaves: [MLS.LeafIndex],
-		localMembershipLeaves: Set<MLS.LeafIndex>,
+		localLeaf: MLS.LeafIndex,
 		appDataUpdates: [MLS.Extensions.AppDataUpdate],
 		customProposals: [(type: MLS.ProposalType, body: Data)]
 	) -> MLS.CommitEffects {
@@ -680,7 +629,7 @@ extension MLS.GroupEngine {
 		}
 		for leaf in removedLeaves {
 			events.append(.removed(leaf: leaf))
-			if localMembershipLeaves.contains(leaf) {
+			if leaf == localLeaf {
 				events.append(.membershipRemoved(leaf: leaf, committer: committer))
 			}
 		}

@@ -161,7 +161,6 @@ extension MLS.RFC9420.Group {
 			)?
 
 		let constructed = try core.state.constructedCommit(
-			committer: committerLeaf,
 			proposals: resolved.map { ($0.proposal, $0.sender) },
 			pathRandomness: includePath
 				? (
@@ -170,8 +169,7 @@ extension MLS.RFC9420.Group {
 					randomness.leafEncryptionSecretKey
 				) : nil,
 			requiresPath: newIdentity != nil,
-			memberships: [membership],
-			migratedUpdateSecrets: Self.migratedUpdateSecrets(resolved),
+			membership: membership,
 			psk: psk, currentTime: lifetimeCheck.unixSeconds, provider: provider,
 			keyFor: { $1 },
 			signLeaf: { parentHash, newTree, provisionalExtensions in

@@ -233,7 +233,7 @@ extension MLS.RFC9420.Group {
 	) throws -> OpenedPrivate {
 		try core.state.openPrivate(
 			message,
-			localLeaves: [membership.leafIndex], provider,
+			localLeaf: membership.leafIndex, provider,
 			decode: {
 				try MLS.RFC9420.PrivateMessageContent.decodeBody(
 					from: &$0, contentType: message.contentType)

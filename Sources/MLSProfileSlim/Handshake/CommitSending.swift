@@ -90,15 +90,14 @@ extension MLS.Slim.Group {
 		let constructed: MLS.GroupEngine.ConstructedCommit<Slim.EngineProjection>
 		do {
 			constructed = try core.constructedCommit(
-				committer: me, proposals: resolved.map { ($0.proposal, $0.sender) },
+				proposals: resolved.map { ($0.proposal, $0.sender) },
 				pathRandomness: randomness.map {
 					(
 						$0.firstPathSecret, $0.leafEncryptionPublicKey,
 						$0.leafEncryptionSecretKey
 					)
 				},
-				requiresPath: newIdentity != nil, memberships: [membership],
-				migratedUpdateSecrets: [:], psk: psk,
+				requiresPath: newIdentity != nil, membership: membership, psk: psk,
 				currentTime: lifetimeCheck.unixSeconds, provider: provider,
 				keyFor: { _, slot in
 					if let key = known[slot] { return key }

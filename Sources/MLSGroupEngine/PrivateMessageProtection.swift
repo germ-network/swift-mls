@@ -260,7 +260,7 @@ extension MLS.GroupEngine.Core {
 	/// If anything throws, the group state is left unchanged
 	package mutating func openPrivate<Body, Verified>(
 		_ message: MLS.PrivateMessage,
-		localLeaves: [MLS.LeafIndex],
+		localLeaf: MLS.LeafIndex,
 		_ provider: any MLS.CipherSuiteProvider,
 		decode: (inout MLS.Reader) throws -> Body,
 		verify: (OpenedPrivateMessage<Body>) throws -> Verified
@@ -278,10 +278,10 @@ extension MLS.GroupEngine.Core {
 
 		let senderData = try MLS.GroupEngine.openSenderData(
 			provider, from: message, senderDataSecret: secrets.senderDataSecret)
-		// A message framed by any local leaf is this device's own: refuse it
+		// A message framed by the local leaf is this client's own: refuse it
 		// cleanly here rather than let it fall through to a ratchet derivation
 		// that fails later (that leaf's secret was spent by its own send).
-		guard !localLeaves.contains(senderData.leafIndex) else {
+		guard senderData.leafIndex != localLeaf else {
 			throw MLS.GroupError.cannotDecryptOwnMessage
 		}
 		// `epoch`'s frozen signing key for the sender's leaf, which the profile

@@ -368,7 +368,7 @@ extension MLS.RFC9420.Group {
 			confirmationTag: confirmationTag,
 			migratedUpdateSecrets: Self.migratedUpdateSecrets(resolved))
 		let validated = try core.state.validatedCommit(
-			input, memberships: [membership],
+			input, membership: membership,
 			psk: psk,
 			currentTime: lifetimeCheck.unixSeconds, provider: provider)
 		return MLS.RFC9420.PendingCommit(
@@ -395,7 +395,7 @@ extension MLS.RFC9420.Group {
 
 	/// Resolved Updates that carry a migration-supplied leaf secret
 	/// (`@_spi(Migration) Group.insertMigratedOwnUpdate`), keyed by the
-	/// leaf's OWN new encryption key — the fallback the engine's sibling decap
+	/// leaf's OWN new encryption key — the fallback the engine's decap
 	/// reaches for when no group-held `pendingUpdate` entry covers the leaf a
 	/// commit installs. Safe to key by public key alone: `applyProposals`'s
 	/// own post-application sweep (`MLS.TreeKEM.TreeError.duplicateEncryptionKey`)
@@ -403,8 +403,7 @@ extension MLS.RFC9420.Group {
 	/// sharing an encryption key, before either caller below ever reaches
 	/// this — and an Update proposal only ever replaces its own sender's
 	/// leaf besides, so a match here is already scoped to the right
-	/// membership. Shared by `validatedDelta` (receive) and `commit`
-	/// (send, for a SIBLING local membership's Update the committer folds).
+	/// membership. Used by `validatedDelta`.
 	static func migratedUpdateSecrets(
 		_ resolved: [MLS.RFC9420.StoredProposal]
 	) -> [MLS.HpkePublicKey: MLS.HpkeSecretKey] {

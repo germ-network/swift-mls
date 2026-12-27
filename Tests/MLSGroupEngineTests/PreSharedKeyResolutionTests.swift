@@ -86,7 +86,7 @@ struct PreSharedKeyResolutionTests {
 			], path: (leaf: pathLeaf, nodes: []))
 		var asked = 0
 		let validated = try core.validatedCommit(
-			commit, memberships: [MLS.Membership(leafIndex: index(1), secretKeys: [:])],
+			commit, membership: MLS.Membership(leafIndex: index(1), secretKeys: [:]),
 			psk: { _ in
 				asked += 1
 				return nil
@@ -118,9 +118,8 @@ struct PreSharedKeyResolutionTests {
 			#expect(throws: MLS.GroupError.unresolvedPreSharedKey) {
 				_ = try core.validatedCommit(
 					input(proposals),
-					memberships: [
-						MLS.Membership(leafIndex: index(1), secretKeys: [:])
-					],
+					membership: MLS.Membership(
+						leafIndex: index(1), secretKeys: [:]),
 					psk: { _ in
 						asked += 1
 						return nil
@@ -139,7 +138,7 @@ struct PreSharedKeyResolutionTests {
 					(.preSharedKey(resumption(epoch: 0)), .member(index(0))),
 					(.remove(index(1)), .member(index(0))),
 				]),
-				memberships: [MLS.Membership(leafIndex: index(0), secretKeys: [:])],
+				membership: MLS.Membership(leafIndex: index(0), secretKeys: [:]),
 				psk: { _ in nil }, currentTime: nil, provider: SpyKeyProvider())
 		}
 	}
@@ -154,7 +153,7 @@ struct PreSharedKeyResolutionTests {
 					(.preSharedKey(external("e")), .member(index(0))),
 					(.remove(index(1)), .member(index(0))),
 				]),
-				memberships: [MLS.Membership(leafIndex: index(0), secretKeys: [:])],
+				membership: MLS.Membership(leafIndex: index(0), secretKeys: [:]),
 				psk: { _ in
 					asked += 1
 					return nil
@@ -174,7 +173,7 @@ struct PreSharedKeyResolutionTests {
 				input(
 					[(.preSharedKey(external("e")), .member(index(0)))],
 					path: (leaf: reusing, nodes: [])),
-				memberships: [MLS.Membership(leafIndex: index(1), secretKeys: [:])],
+				membership: MLS.Membership(leafIndex: index(1), secretKeys: [:]),
 				psk: { _ in
 					asked += 1
 					return nil
@@ -205,7 +204,7 @@ struct PreSharedKeyResolutionTests {
 							)
 						]
 					)),
-				memberships: [MLS.Membership(leafIndex: index(1), secretKeys: [:])],
+				membership: MLS.Membership(leafIndex: index(1), secretKeys: [:]),
 				psk: { _ in
 					asked += 1
 					return nil
@@ -224,7 +223,7 @@ struct PreSharedKeyResolutionTests {
 					(.preSharedKey(external("e")), .member(index(0))),
 					(.reInit, .member(index(0))),
 				]),
-				memberships: [MLS.Membership(leafIndex: index(1), secretKeys: [:])],
+				membership: MLS.Membership(leafIndex: index(1), secretKeys: [:]),
 				psk: { _ in
 					asked += 1
 					return nil
