@@ -38,7 +38,7 @@ MLS, so that we can more easily, expressively, and clearly define draft
 behavior (or combinatorics of draft behavior[^combinatorics]) without
 impacting the core RFC 9420 implementation.
 
-**Functional Interface**
+**Functional and Value Interfaces**
 
 We've preferred handling persistence outside of the MLS state machine.
 Rather than injecting persistence into the session and client objects,
@@ -52,13 +52,16 @@ outside the MLS state machine, e.g. as one operation:
 * consumption of the decryption key in the secret tree
 * persistence of the decrypted message and its effects
 
+Indeed, this seems expensive to pass groups as value objects! We rely
+on Swift's [copy on write](https://github.com/swiftlang/swift/blob/main/docs/OptimizationTips.rst#advice-use-copy-on-write-semantics-for-large-values) mechanics to optimize this.
+
 ## Component Modules
 
 | Components | Scope | Specification | Depends on |
 |---|---|---|---|
 | `MLSExtensions` | Exporter tree, component IDs, application PSKs | draft-ietf-mls-extensions | `MLSSecretTree`, `MLSTreeMath`, `MLSCrypto`, `MLSCodec` |
 | `MLSTreeKEM` | Ratchet tree, update paths, tree and parent hashes | RFC 9420 §7 | `MLSTreeMath`, `MLSCrypto`, `MLSCodec` |
-| `MLSKeySchedule` | Epoch secrets, PSK mixing, message key ratchets | RFC 9420 §8–9 | `MLSTreeMath`, `MLSCrypto`, `MLSCodec` |
+| `MLSKeySchedule` | Epoch secrets, PSK mixing, message key ratchets | RFC 9420 §8–9 | `MLSCrypto`, `MLSCodec` |
 | `MLSSecretTree` | Secret tree that deletes secrets as they're used | RFC 9420 §9 | `MLSTreeMath`, `MLSCrypto`, `MLSCodec` |
 | `MLSFraming` | Message framing, transcript hashes, membership and confirmation tags | RFC 9420 §6, §8.2 | `MLSTreeMath`, `MLSCrypto`, `MLSCodec` |
 | `MLSTreeMath` | Array-based tree indexing | RFC 9420 Appendix C | `MLSCodec` |
@@ -72,6 +75,46 @@ outside the MLS state machine, e.g. as one operation:
 | `MLSProfileRFC9420` | `MLS.RFC9420`, the base MLS protocol | RFC 9420 | **conformant** for the core group lifecycle |
 | `MLSProfileSlim` | `MLS.Slim`, MLS with large objects replaced by references | draft-robert-mls-slim-01 | **tracking**, one declared deviation — no wire or state stability across draft revisions; see [`spec/README.md`](spec/README.md) |
 | `MLSCombiner` | Pairs a classical and a post-quantum RFC 9420 group | draft-ietf-mls-combiner-02 | **deprecated**, not recommended for new use |
+
+```mermaid
+flowchart TD
+    Combiner[MLSCombiner]
+
+    subgraph Profiles
+        RFC[MLSProfileRFC9420]
+        Slim[MLSProfileSlim]
+    end
+
+    Engine([MLSGroupEngine])
+    Vocab([MLSVocabulary])
+    SecretTree([MLSSecretTree])
+    Framing[MLSFraming]
+    TreeKEM[MLSTreeKEM]
+    Extensions[MLSExtensions]
+    KeySchedule[MLSKeySchedule]
+    Crypto[MLSCrypto]
+    TreeMath[MLSTreeMath]
+    Codec[MLSCodec]
+
+    Combiner --> RFC
+    RFC --> Engine
+    Slim --> Engine
+    Engine --> Vocab
+    Engine --> TreeKEM
+    Vocab --> Framing
+    Vocab --> Extensions
+    Vocab --> KeySchedule
+    Extensions --> SecretTree
+    Framing --> Crypto
+    Framing --> TreeMath
+    TreeKEM --> Crypto
+    TreeKEM --> TreeMath
+    SecretTree --> Crypto
+    SecretTree --> TreeMath
+    KeySchedule --> Crypto
+    Crypto --> Codec
+    TreeMath --> Codec
+```
 
 `MLS.RFC9420` implements the core group lifecycle, but does not yet implement
 ReInit, Subgroup Branching, External Joins and Commits, or External Senders.
