@@ -287,7 +287,7 @@ import Testing
 			try b.verifying(bob.provider, held: heldCommit, carrier: commit.carrier)
 		}
 		#expect(throws: MLS.GroupError.notACommit) {
-			try b.validating(
+			_ = try b.validating(
 				bob.provider, held: held, carrier: sent.carrier)
 		}
 

@@ -1,6 +1,7 @@
 import Foundation
 import MLSCodec
 import MLSCrypto
+import MLSFraming
 import MLSProfileSlim
 import MLSVocabulary
 import SecretBytes

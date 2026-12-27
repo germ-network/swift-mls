@@ -689,12 +689,12 @@ import Testing
 
 		let moved = try Fixture.receive(b, bob, try Fixture.commit(a, alice)).applied
 		#expect(throws: MLS.GroupError.wrongEpoch(expected: 2, actual: 1)) {
-			try moved.validating(
+			_ = try moved.validating(
 				bob.provider, held: held, carrier: sent.carrier)
 		}
 		let other = try Fixture.pair(groupID: Data("other".utf8))
 		#expect(throws: MLS.GroupError.wrongGroup) {
-			try other.b.validating(
+			_ = try other.b.validating(
 				bob.provider, held: held, carrier: sent.carrier)
 		}
 	}
