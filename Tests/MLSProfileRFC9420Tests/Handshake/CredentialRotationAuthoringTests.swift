@@ -55,11 +55,11 @@ struct CredentialRotationAuthoringTests {
 	private static func rotateBobViaUpdate(
 		framing: MLS.RFC9420.Group.HandshakeFraming
 	) throws -> (
-		t: PerMembershipReceiveTests.Trio, target: RotationTarget,
+		t: TrioFixture.Trio, target: RotationTarget,
 		bobLeaf: MLS.LeafIndex, oldPresentation: MLS.RFC9420.CredentialPresentation,
 		events: [MLS.RFC9420.CommitEffect]
 	) {
-		var t = try PerMembershipReceiveTests.trio()
+		var t = try TrioFixture.trio()
 		let bobLeaf = t.bobView.myLeafIndex
 		let target = try Self.rotatedIdentity("bob-rotated")
 
@@ -182,12 +182,12 @@ struct CredentialRotationAuthoringTests {
 	private static func rotateAliceViaCommit(
 		addingProposals: [MLS.RFC9420.ProposalOrRef] = []
 	) throws -> (
-		t: PerMembershipReceiveTests.Trio, target: RotationTarget,
+		t: TrioFixture.Trio, target: RotationTarget,
 		aliceLeaf: MLS.LeafIndex, oldPresentation: MLS.RFC9420.CredentialPresentation,
 		events: [MLS.RFC9420.CommitEffect], welcome: MLS.RFC9420.Welcome?,
 		peerEvents: [MLS.RFC9420.CommitEffect]
 	) {
-		var t = try PerMembershipReceiveTests.trio()
+		var t = try TrioFixture.trio()
 		let aliceLeaf = t.aliceView.myLeafIndex
 		let target = try Self.rotatedIdentity("alice-rotated")
 
@@ -314,7 +314,7 @@ struct CredentialRotationAuthoringTests {
 	)
 	func noRotationRegression() throws {
 		let provider = Self.provider
-		var t = try PerMembershipReceiveTests.trio()
+		var t = try TrioFixture.trio()
 		let bobLeaf = t.bobView.myLeafIndex
 		let aliceLeaf = t.aliceView.myLeafIndex
 
@@ -360,7 +360,7 @@ struct CredentialRotationAuthoringTests {
 	)
 	func credentialOnlyRotationViaSigningKeySugar() throws {
 		let provider = Self.provider
-		var t = try PerMembershipReceiveTests.trio()
+		var t = try TrioFixture.trio()
 		let aliceLeaf = t.aliceView.myLeafIndex
 
 		let oldRecord = try #require(t.aliceView.tree.leaf(at: aliceLeaf))
@@ -414,7 +414,7 @@ struct CredentialRotationAuthoringTests {
 	)
 	func commitMisroutedLeafSignatureTripsSelfVerify() throws {
 		let provider = Self.provider
-		var t = try PerMembershipReceiveTests.trio()
+		var t = try TrioFixture.trio()
 		let target = try Self.rotatedIdentity("alice-rotated")
 
 		// A broken ring: every role answers with the CURRENT key, so the new
@@ -444,7 +444,7 @@ struct CredentialRotationAuthoringTests {
 	)
 	func proposeUpdateMisroutedLeafSignatureTripsSelfVerify() throws {
 		let provider = Self.provider
-		var t = try PerMembershipReceiveTests.trio()
+		var t = try TrioFixture.trio()
 		let target = try Self.rotatedIdentity("bob-rotated")
 		// Captured as a plain local, not read from `t` inside the closure --
 		// `proposeUpdate` is mutating, so a closure that captured `t.bob`
@@ -475,7 +475,7 @@ struct CredentialRotationAuthoringTests {
 	)
 	func commitMisroutedEnvelopeSignatureTripsSelfVerify() throws {
 		let provider = Self.provider
-		var t = try PerMembershipReceiveTests.trio()
+		var t = try TrioFixture.trio()
 		// Unrelated to Alice's real leaf key -- no rotation is happening here at
 		// all, so `.leafNode` (still requested every commit that carries a path,
 		// §12.4.1) answers correctly with Alice's own key and passes the
@@ -516,7 +516,7 @@ struct CredentialRotationAuthoringTests {
 		framing: MLS.RFC9420.Group.HandshakeFraming
 	) throws {
 		let provider = Self.provider
-		var t = try PerMembershipReceiveTests.trio()
+		var t = try TrioFixture.trio()
 		// See the analogous S2 test above for why this is captured as a plain
 		// local rather than read from `t` inside the closure.
 		let bobCurrentKey = t.bob.signingKey
@@ -550,7 +550,7 @@ struct CredentialRotationAuthoringTests {
 	)
 	func groupInfoMisroutingCaughtAtAuthoring() throws {
 		let provider = Self.provider
-		var t = try PerMembershipReceiveTests.trio()
+		var t = try TrioFixture.trio()
 		let dave = try SelfInteropTests.member("rotation-dave")
 		// Unrelated to Alice's current key or anything the post-commit tree's
 		// signer leaf could ever declare -- no rotation is happening here at all.
@@ -593,7 +593,7 @@ struct CredentialRotationAuthoringTests {
 	)
 	func rotationSignaturesVerifyUnderExpectedKeys() throws {
 		let provider = Self.provider
-		var t = try PerMembershipReceiveTests.trio()
+		var t = try TrioFixture.trio()
 		let dave = try SelfInteropTests.member("rotation-dave")
 		let target = try Self.rotatedIdentity("alice-rotated")
 
@@ -678,7 +678,7 @@ struct CredentialRotationAuthoringTests {
 	)
 	func sendSideDuplicateSignatureKeyGuard() throws {
 		let provider = Self.provider
-		var t = try PerMembershipReceiveTests.trio()
+		var t = try TrioFixture.trio()
 		let bobLeaf = t.bobView.myLeafIndex
 		let bobRecord = try #require(t.aliceView.tree.leaf(at: bobLeaf))
 		let bobLeafNode = try MLS.RFC9420.LeafNode(mlsEncoded: bobRecord.encoded)
@@ -708,7 +708,7 @@ struct CredentialRotationAuthoringTests {
 	)
 	func sendSideDuplicateSignatureKeyWithConcurrentAdd() throws {
 		let provider = Self.provider
-		var t = try PerMembershipReceiveTests.trio()
+		var t = try TrioFixture.trio()
 		let dave = try SelfInteropTests.member("rotation-dave")
 
 		// Alice rotates into Dave's key while Dave is being added in the same
@@ -737,7 +737,7 @@ struct CredentialRotationAuthoringTests {
 	)
 	func rotationForcesPath() throws {
 		let provider = Self.provider
-		var t = try PerMembershipReceiveTests.trio()
+		var t = try TrioFixture.trio()
 		let dave = try SelfInteropTests.member("rotation-dave")
 		let target = try Self.rotatedIdentity("alice-rotated")
 
@@ -770,7 +770,7 @@ struct CredentialRotationAuthoringTests {
 	)
 	func receiveSideDuplicateSignatureKeyGuard() throws {
 		let provider = Self.provider
-		let t = try PerMembershipReceiveTests.trio()
+		let t = try TrioFixture.trio()
 		let committerLeaf = t.aliceView.myLeafIndex
 		let carolLeaf = t.carolView.myLeafIndex
 
@@ -901,7 +901,7 @@ struct CredentialRotationAuthoringTests {
 	)
 	func committingSigningKeySugarRejectsKeyRotation() throws {
 		let provider = Self.provider
-		var t = try PerMembershipReceiveTests.trio()
+		var t = try TrioFixture.trio()
 		let target = try Self.rotatedIdentity("alice-sugar-key-rotation")
 
 		// The single-key sugar answers EVERY role (including `.leafNode`) with
@@ -927,7 +927,7 @@ struct CredentialRotationAuthoringTests {
 	)
 	func proposeUpdateSigningKeySugarRejectsKeyRotation() throws {
 		let provider = Self.provider
-		var t = try PerMembershipReceiveTests.trio()
+		var t = try TrioFixture.trio()
 		let target = try Self.rotatedIdentity("bob-sugar-key-rotation")
 
 		#expect {

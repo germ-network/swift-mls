@@ -110,4 +110,32 @@ struct SnapshotRestoreOrderTests {
 		let error = Self.restoreError(snapshot) as? MLS.RFC9420.SnapshotError
 		#expect(error == .unexpectedlyEmpty(field: "message_secrets"))
 	}
+
+	private static func twoClientSnapshot() throws -> Group.Snapshot {
+		let t = try TrioFixture.trio()
+		var snapshot = try t.aliceView.makeSnapshot()
+		snapshot.memberships.entries.merge(
+			try t.bobView.makeSnapshot().memberships.entries
+		) { first, _ in first }
+		return snapshot
+	}
+
+	@Test("a corrupt ratchet tree is reported before a second membership")
+	func treeBeforeMembershipCount() throws {
+		var snapshot = try Self.twoClientSnapshot()
+		snapshot.core.ratchetTree = Data([0xFF])
+		let error = try #require(Self.restoreError(snapshot))
+		#expect(error as? MLS.CodecError == .reservedVarintPrefix)
+	}
+
+	@Test("a second membership is reported before empty tree_secret_keys")
+	func membershipCountBeforeTreeSecretKeys() throws {
+		var snapshot = try Self.twoClientSnapshot()
+		for leaf in snapshot.memberships.entries.keys {
+			snapshot.memberships.entries[leaf]?.treeSecretKeys =
+				MLS.RFC9420.IntegerKeyedMap([:])
+		}
+		let error = Self.restoreError(snapshot) as? MLS.RFC9420.SnapshotError
+		#expect(error == .multipleMemberships(count: 2))
+	}
 }

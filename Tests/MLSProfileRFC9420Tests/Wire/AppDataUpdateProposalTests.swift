@@ -98,7 +98,7 @@ struct AppDataUpdateProposalTests {
 	@Test("a received AppDataUpdate commit surfaces the effect")
 	func receivedCommitSurfacesEffect() throws {
 		let provider = Self.provider
-		let t = try PerMembershipReceiveTests.trio()
+		let t = try TrioFixture.trio()
 		let update = Self.anUpdate()
 
 		var alice = t.aliceView

@@ -362,7 +362,7 @@ struct CommitArchiveTests {
 
 	@Test("a pending commit survives a restart in a group with two local memberships")
 	func aPendingCommitSurvivesARestartInAGroupWithTwoLocalMemberships() throws {
-		var t = try PerMembershipReceiveTests.trio()
+		var t = try TrioFixture.trio()
 		let bobLeaf = t.multi.memberships[1].leafIndex
 		let proposed = try t.multi.proposeUpdate(
 			as: bobLeaf, Self.provider, signingKey: t.bob.signingKey)

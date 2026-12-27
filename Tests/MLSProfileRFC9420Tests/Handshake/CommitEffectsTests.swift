@@ -43,7 +43,7 @@ struct CommitEffectsTests {
 	@Test("a Remove reports `removed` for the removed leaf")
 	func removedEffect() throws {
 		let provider = Self.provider
-		var t = try PerMembershipReceiveTests.trio()  // Alice(0), Bob(1), Carol(2)
+		var t = try TrioFixture.trio()  // Alice(0), Bob(1), Carol(2)
 		let carolLeaf = t.carolView.myLeafIndex
 		let sent = try t.aliceView.commit(
 			provider, proposals: [.proposal(.remove(carolLeaf))],
@@ -55,7 +55,7 @@ struct CommitEffectsTests {
 	@Test("an encryption-key-only Update reports `updated`, not `credentialReplaced`")
 	func updatedEffect() throws {
 		let provider = Self.provider
-		var t = try PerMembershipReceiveTests.trio()
+		var t = try TrioFixture.trio()
 		let bobLeaf = t.bobView.myLeafIndex
 
 		var bob = t.bobView
@@ -84,7 +84,7 @@ struct CommitEffectsTests {
 	@Test("a signature-key rotation reports `credentialReplaced` old→new")
 	func credentialReplacedEffect() throws {
 		let provider = Self.provider
-		var t = try PerMembershipReceiveTests.trio()
+		var t = try TrioFixture.trio()
 		let bobLeaf = t.bobView.myLeafIndex
 
 		let oldRecord = try #require(t.bobView.tree.leaf(at: bobLeaf))
@@ -135,7 +135,7 @@ struct CommitEffectsTests {
 	)
 	func partialEvictionReceive() throws {
 		let provider = Self.provider
-		var t = try PerMembershipReceiveTests.trio()  // {Alice, Bob} local, Carol remote
+		var t = try TrioFixture.trio()  // {Alice, Bob} local, Carol remote
 		let aliceLeaf = t.multi.memberships[0].leafIndex
 		let bobLeaf = t.multi.memberships[1].leafIndex
 		let baseEpoch = t.multi.context.epoch
@@ -168,7 +168,7 @@ struct CommitEffectsTests {
 	)
 	func fullEvictionPublic() throws {
 		let provider = Self.provider
-		let t = try PerMembershipReceiveTests.trio()
+		let t = try TrioFixture.trio()
 		let bobLeaf = t.bobView.myLeafIndex  // Bob's own single-membership view
 
 		var alice = t.aliceView
@@ -205,7 +205,7 @@ struct CommitEffectsTests {
 	)
 	func fullEvictionPrivateKeepsConsumption() throws {
 		let provider = Self.provider
-		let t = try PerMembershipReceiveTests.trio()
+		let t = try TrioFixture.trio()
 		let bobLeaf = t.bobView.myLeafIndex
 
 		var alice = t.aliceView
@@ -250,7 +250,7 @@ struct CommitEffectsTests {
 	@Test("a Remove and an Add refilling the same leaf report `removed` before `added`")
 	func removeThenAddSameLeafOrder() throws {
 		let provider = Self.provider
-		var t = try PerMembershipReceiveTests.trio()  // Alice(0), Bob(1), Carol(2)
+		var t = try TrioFixture.trio()  // Alice(0), Bob(1), Carol(2)
 		let dave = try SelfInteropTests.member("dave")
 		let bobLeaf = t.bobView.myLeafIndex
 
@@ -275,7 +275,7 @@ struct CommitEffectsTests {
 	@Test("N = 2 full eviction: a commit removing BOTH local memberships is terminal")
 	func fullEvictionBothLocalMemberships() throws {
 		let provider = Self.provider
-		var t = try PerMembershipReceiveTests.trio()  // {Alice, Bob} local, Carol remote
+		var t = try TrioFixture.trio()  // {Alice, Bob} local, Carol remote
 		let aliceLeaf = t.multi.memberships[0].leafIndex
 		let bobLeaf = t.multi.memberships[1].leafIndex
 
