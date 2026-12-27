@@ -2,38 +2,9 @@ import Foundation
 import MLSCodec
 import MLSCrypto
 import MLSFraming
-import MLSGroupEngine
 import MLSTreeMath
 
 extension MLS.RFC9420 {
-	/// Everything protecting/unprotecting a private message needs from the
-	/// secret tree, kept abstract here rather than depending on
-	/// `MLSKeySchedule`'s concrete secret-tree type directly: given a leaf,
-	/// a generation, and which ratchet (handshake vs. application), produce
-	/// or consume that generation's (key, nonce). A caller backs this with
-	/// whatever secret-tree state it's actually managing. (An earlier
-	/// revision justified the seam by claiming this target doesn't depend
-	/// on `MLSKeySchedule`; it does, and always has — the seam survives on
-	/// its own merits as the stateless-vector-test boundary, not on a
-	/// dependency constraint that never existed.)
-	///
-	/// This function alone can't enforce the ratchet-hygiene properties
-	/// forward secrecy depends on — a conforming implementation must:
-	/// bound how far a decryption call is allowed to advance the ratchet
-	/// past its last-seen generation; delete a generation's secret once
-	/// consumed, so it can't be produced a second time; and refuse to
-	/// derive a decryption key for the caller's own leaf (a message can't
-	/// legitimately be decrypting its own sender). None of that is
-	/// visible from this one call's signature.
-	public protocol MessageKeySource {
-		func key(
-			for leafIndex: MLS.LeafIndex, generation: UInt32,
-			contentType: MLS.ContentType
-		) throws -> (
-			key: Data, nonce: Data
-		)
-	}
-
 	/// RFC 9420 §6: "Applications MUST use PrivateMessage to encrypt
 	/// application messages." Checked here, in `protectPublic` alone — not
 	/// in `PublicMessage`'s own decoder, which must still accept an
@@ -206,120 +177,6 @@ extension MLS.RFC9420 {
 			sign: signingClosure(provider, signingKey))
 	}
 
-	/// The encryption half for private framing — see `signPrivate`. Takes an
-	/// already-computed `signature` (and, for a commit, `confirmationTag`) so
-	/// the caller owns the sign → transcript → tag → seal order, exactly as
-	/// `sealPublic` does for the public path.
-	public static func sealPrivate(
-		_ provider: any MLS.CipherSuiteProvider, keySource: MessageKeySource,
-		content: FramedContent, signature: MLS.Signature, generation: UInt32,
-		confirmationTag: MLS.ConfirmationTag?,
-		senderDataSecret: some ContiguousBytes, reuseGuard: MLS.Framing.ReuseGuard,
-		paddingLength: Int
-	) throws -> PrivateMessage {
-		guard case .member(let leafIndex) = content.sender else {
-			throw MLS.FramingError.privateMessageRequiresMemberSender
-		}
-		let auth = MLS.FramedContentAuthData(
-			signature: signature, confirmationTag: confirmationTag)
-		let body = try PrivateMessageContent(content: content.content, auth: auth)
-			.encode(paddingLength: 0)
-
-		let (key, nonce) = try keySource.key(
-			for: leafIndex, generation: generation,
-			contentType: content.content.contentType)
-
-		return try MLS.GroupEngine.sealPrivateMessage(
-			provider, key: key, nonce: nonce,
-			senderData: MLS.Framing.SenderData(
-				leafIndex: leafIndex, generation: generation,
-				reuseGuard: reuseGuard),
-			senderDataSecret: senderDataSecret,
-			groupID: content.groupID, epoch: content.epoch,
-			contentType: content.content.contentType,
-			authenticatedData: content.authenticatedData,
-			body: body, paddingLength: paddingLength)
-	}
-
-	/// Sign and seal a `PrivateMessage` in one call — `signPrivate` then
-	/// `sealPrivate`. The commit path (and `proposeUpdate`) use the two
-	/// halves directly (each has to interpose its own logic between sign
-	/// and seal); everything else uses this.
-	public static func protectPrivate(
-		_ provider: any MLS.CipherSuiteProvider, keySource: MessageKeySource,
-		content: FramedContent, groupContext: GroupContext, generation: UInt32,
-		confirmationTag: MLS.ConfirmationTag?, sign: SigningClosure,
-		senderDataSecret: some ContiguousBytes, reuseGuard: MLS.Framing.ReuseGuard,
-		paddingLength: Int
-	) throws -> PrivateMessage {
-		let (_, signature) = try signPrivate(
-			provider, content: content, groupContext: groupContext, sign: sign)
-		return try sealPrivate(
-			provider, keySource: keySource, content: content, signature: signature,
-			generation: generation, confirmationTag: confirmationTag,
-			senderDataSecret: senderDataSecret, reuseGuard: reuseGuard,
-			paddingLength: paddingLength)
-	}
-
-	/// `signingKey:` sugar over the closure form above (ADR 0002).
-	public static func protectPrivate(
-		_ provider: any MLS.CipherSuiteProvider, keySource: MessageKeySource,
-		content: FramedContent, groupContext: GroupContext, generation: UInt32,
-		confirmationTag: MLS.ConfirmationTag?, signingKey: MLS.SignatureSecretKey,
-		senderDataSecret: some ContiguousBytes, reuseGuard: MLS.Framing.ReuseGuard,
-		paddingLength: Int
-	) throws -> PrivateMessage {
-		try protectPrivate(
-			provider, keySource: keySource, content: content,
-			groupContext: groupContext,
-			generation: generation, confirmationTag: confirmationTag,
-			sign: signingClosure(provider, signingKey),
-			senderDataSecret: senderDataSecret,
-			reuseGuard: reuseGuard, paddingLength: paddingLength)
-	}
-
-	/// The sender-data half of unprotecting, on its own. RFC 9420 §9.2's
-	/// "(successfully) decrypt" makes the split load-bearing, not
-	/// cosmetic: a stateful store must not consume a generation until the
-	/// content AEAD has actually opened, because sender data is sealed
-	/// under a secret *every member holds* — so a malicious member can
-	/// forge plausible sender data naming any (victim, generation) over
-	/// garbage ciphertext, and a store that consumed on key-derivation
-	/// would let them permanently destroy the victim's real message at
-	/// that generation. Open the sender data, decide (route, refuse own
-	/// leaf, bound the jump), derive, open the content, and only then
-	/// consume.
-	public static func openSenderData(
-		_ provider: any MLS.CipherSuiteProvider, message: PrivateMessage,
-		senderDataSecret: some ContiguousBytes
-	) throws -> MLS.Framing.SenderData {
-		try MLS.GroupEngine.openSenderData(
-			provider, from: message,
-			senderDataSecret: senderDataSecret)
-	}
-
-	/// The content half — AEAD open, decode, signature verification —
-	/// given the already-opened sender data and the derived (key, nonce).
-	/// See `openSenderData` for why the caller sits between the halves.
-	public static func openPrivateContent(
-		_ provider: any MLS.CipherSuiteProvider, message: PrivateMessage,
-		senderData: MLS.Framing.SenderData, key: Data, nonce: Data,
-		groupContext: GroupContext,
-		verificationKey: (MLS.LeafIndex) throws -> MLS.SignaturePublicKey
-	) throws -> AuthenticatedContent {
-		let messageContent = try MLS.GroupEngine.openContent(
-			provider, from: message,
-			senderData: senderData, key: key, nonce: nonce,
-			decode: {
-				try PrivateMessageContent.decodeBody(
-					from: &$0, contentType: message.contentType)
-			})
-		return try authenticate(
-			provider, messageContent, of: message, senderData: senderData,
-			groupContext: groupContext,
-			verificationKey: try verificationKey(senderData.leafIndex))
-	}
-
 	/// Verifies the `FramedContentTBS` signature over a decrypted private
 	/// message and assembles the authenticated frame.
 	static func authenticate(
@@ -350,28 +207,5 @@ extension MLS.RFC9420 {
 
 		return AuthenticatedContent(
 			wireFormat: .privateMessage, content: content, auth: messageContent.auth)
-	}
-
-	/// The one-shot composition of the two halves, for stateless callers
-	/// (the message-protection vector gate). Consumes via `keySource`
-	/// *before* the content AEAD — acceptable only because a stateless
-	/// key source has nothing to consume; a stateful store must use the
-	/// split.
-	public static func unprotectPrivate(
-		_ provider: any MLS.CipherSuiteProvider, keySource: MessageKeySource,
-		message: PrivateMessage,
-		groupContext: GroupContext,
-		verificationKey: (MLS.LeafIndex) throws -> MLS.SignaturePublicKey,
-		senderDataSecret: some ContiguousBytes
-	) throws -> AuthenticatedContent {
-		let senderData = try openSenderData(
-			provider, message: message, senderDataSecret: senderDataSecret)
-		let (key, nonce) = try keySource.key(
-			for: senderData.leafIndex, generation: senderData.generation,
-			contentType: message.contentType)
-		return try openPrivateContent(
-			provider, message: message, senderData: senderData, key: key,
-			nonce: nonce, groupContext: groupContext,
-			verificationKey: verificationKey)
 	}
 }
