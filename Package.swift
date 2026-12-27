@@ -18,7 +18,6 @@ let package = Package(
         .library(name: "MLSCrypto", targets: ["MLSCrypto"]),
         .library(name: "MLSTreeMath", targets: ["MLSTreeMath"]),
         .library(name: "MLSKeySchedule", targets: ["MLSKeySchedule"]),
-        .library(name: "MLSSecretTree", targets: ["MLSSecretTree"]),
         .library(name: "MLSExtensions", targets: ["MLSExtensions"]),
         .library(name: "MLSFraming", targets: ["MLSFraming"]),
         .library(name: "MLSTreeKEM", targets: ["MLSTreeKEM"]),

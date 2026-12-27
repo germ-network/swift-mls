@@ -14,5 +14,5 @@ import MLSCodec
 /// than `MLS.KeySchedule.*` because this module sits below the key schedule
 /// and cannot extend that namespace.
 extension MLS {
-	public enum SecretTree {}
+	package enum SecretTree {}
 }
