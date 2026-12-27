@@ -360,12 +360,11 @@ struct CommitArchiveTests {
 		}
 	}
 
-	@Test("a pending commit survives a restart in a group with two local memberships")
-	func aPendingCommitSurvivesARestartInAGroupWithTwoLocalMemberships() throws {
+	@Test("a pending commit survives a restart in each of two separate local clients")
+	func aPendingCommitSurvivesARestartInEachOfTwoSeparateClients() throws {
 		var t = try TrioFixture.trio()
-		let bobLeaf = t.multi.memberships[1].leafIndex
-		let proposed = try t.multi.proposeUpdate(
-			as: bobLeaf, Self.provider, signingKey: t.bob.signingKey)
+		let proposed = try t.bobView.proposeUpdate(
+			Self.provider, signingKey: t.bob.signingKey)
 		guard case .privateMessage(let framed) = proposed.message else {
 			throw Retry.Shape.unexpected
 		}
@@ -379,16 +378,18 @@ struct CommitArchiveTests {
 
 		var ownStore = MLS.RFC9420.ProposalStore()
 		try ownStore.insert(proposed.verified, Self.provider)
-		var multi = t.multi
-		let validation = try Retry.validate(&multi, sent.message, store: ownStore)
+		var bob = t.bobView
+		let validation = try Retry.validate(&bob, sent.message, store: ownStore)
 		let archive = try Self.archive(validation)
 		let pending = try Retry.pending(validation)
 
-		let restored = try Self.restored(multi)
+		let restored = try Self.restored(bob)
 		let loaded = try Retry.pending(try Self.load(restored, archive, store: ownStore))
-		let original = try pending.apply(onto: multi).group
+		let original = try pending.apply(onto: bob).group
 		let reloaded = try loaded.apply(onto: restored).group
 		#expect(try original.makeSnapshot() == reloaded.makeSnapshot())
+		#expect(original.myLeafIndex == t.bobView.myLeafIndex)
+		#expect(original.myLeafIndex != t.aliceView.myLeafIndex)
 	}
 
 	@Test("a public-framed commit archive is refused")

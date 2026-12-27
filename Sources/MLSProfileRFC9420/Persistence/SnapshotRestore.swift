@@ -53,6 +53,10 @@ extension MLS.RFC9420.Group {
 		guard !snapshot.memberships.entries.isEmpty else {
 			throw MLS.RFC9420.SnapshotError.unexpectedlyEmpty(field: "memberships")
 		}
+		guard snapshot.memberships.entries.count == 1 else {
+			throw MLS.RFC9420.SnapshotError.multipleMemberships(
+				count: snapshot.memberships.entries.count)
+		}
 		// Ascending by leaf index: `memberships[0]` (which the sole-membership
 		// accessors read) MUST be
 		// deterministic, and `Dictionary` iteration order is not.

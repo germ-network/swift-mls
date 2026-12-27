@@ -159,53 +159,6 @@ struct PerMembershipSendTests {
 		#expect(try store.insert(opened, provider) == proposed.ref)
 	}
 
-	@Test("an N > 1 composite round-trips its per-membership send state through a snapshot")
-	func multiMembershipSnapshotRoundTrips() throws {
-		let provider = Self.provider
-		var f = try Self.multi()
-		let aliceLeaf = f.aliceView.myLeafIndex
-		let bobLeaf = f.bobView.myLeafIndex
-
-		// Alice sends twice, Bob once — three distinct own-ratchet positions.
-		let a1 = try f.multi.protect(
-			as: aliceLeaf, provider, applicationData: Data("a1".utf8),
-			signingKey: f.alice.signingKey)
-		let a2 = try f.multi.protect(
-			as: aliceLeaf, provider, applicationData: Data("a2".utf8),
-			signingKey: f.alice.signingKey)
-		let bobSend = try f.multi.protect(
-			as: bobLeaf, provider, applicationData: Data("b1".utf8),
-			signingKey: f.bob.signingKey)
-
-		var restored = try MLS.RFC9420.Group.restore(
-			from: try f.multi.makeSnapshot(), provider)
-		#expect(restored.memberships.count == 2)
-		let aIndex = try restored.membershipIndex(of: aliceLeaf)
-		let bIndex = try restored.membershipIndex(of: bobLeaf)
-		#expect(
-			restored.memberships[aIndex].ownSend.nextGeneration(isHandshake: false) == 2
-		)
-		#expect(
-			restored.memberships[bIndex].ownSend.nextGeneration(isHandshake: false) == 1
-		)
-
-		// The restored composite continues Alice's ratchet at generation 2 — no
-		// reuse of the two already sent. Bob's pristine view opens all three of
-		// Alice's in order (generations 0, 1, 2); Alice's view opens Bob's.
-		let a3 = try restored.protect(
-			as: aliceLeaf, provider, applicationData: Data("a3".utf8),
-			signingKey: f.alice.signingKey)
-		var bobView = f.bobView
-		for (message, expected) in [(a1, "a1"), (a2, "a2"), (a3, "a3")] {
-			let opened = try bobView.unprotect(provider, message: message)
-			let data = opened.applicationData
-			#expect(data == Data(expected.utf8))
-		}
-		let openedBob = try f.aliceView.unprotect(provider, message: bobSend)
-		let db = openedBob.applicationData
-		#expect(db == Data("b1".utf8))
-	}
-
 	@Test("commit(as:) with the wrong membership's signing key is rejected, not forked")
 	func committingWithMismatchedSigningKeyRejected() throws {
 		let provider = Self.provider

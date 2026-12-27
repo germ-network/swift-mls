@@ -16,50 +16,6 @@ import Testing
 struct PerMembershipReceiveTests {
 	static let provider = ConstructedRejectionTests.provider
 
-	@Test(
-		"a restored N = 2 composite receives a remote commit; both memberships install and advance"
-	)
-	func restoredCompositeReceivesRemoteCommit() throws {
-		let provider = Self.provider
-		var t = try TrioFixture.trio()
-		let epoch = t.multi.context.epoch
-
-		// Restore the composite from a format-2 archive, then receive.
-		var restored = try MLS.RFC9420.Group.restore(
-			from: try t.multi.makeSnapshot(), provider)
-		#expect(restored.memberships.count == 2)
-
-		let first = try TrioFixture.remoteCommit(&t.carolView, t.carol)
-		try restored.process(
-			provider, commit: first, proposals: .init(), psk: { _ in nil })
-		#expect(restored.context.epoch == epoch + 1)
-		#expect(restored.memberships.count == 2)
-
-		// A SECOND remote commit exercises the keys the first receive installed:
-		// each membership must decap it against its freshly installed path keys.
-		// Success (the memberships agree on a commit_secret) proves both installs.
-		let second = try TrioFixture.remoteCommit(&t.carolView, t.carol)
-		try restored.process(
-			provider, commit: second, proposals: .init(), psk: { _ in nil })
-		#expect(restored.context.epoch == epoch + 2)
-
-		// Both memberships remain able to send in the new epoch; Carol decrypts.
-		let aliceLeaf = t.multi.memberships[0].leafIndex
-		let bobLeaf = t.multi.memberships[1].leafIndex
-		let fromAlice = try restored.protect(
-			as: aliceLeaf, provider, applicationData: Data("a".utf8),
-			signingKey: t.alice.signingKey)
-		let fromBob = try restored.protect(
-			as: bobLeaf, provider, applicationData: Data("b".utf8),
-			signingKey: t.bob.signingKey)
-		let openedA = try t.carolView.unprotect(provider, message: fromAlice)
-		let openedB = try t.carolView.unprotect(provider, message: fromBob)
-		let da = openedA.applicationData
-		let db = openedB.applicationData
-		#expect(da == Data("a".utf8))
-		#expect(db == Data("b".utf8))
-	}
-
 	@Test("one local membership commits; the other is installed from the same commit")
 	func localCommitInstallsOtherMembership() throws {
 		let provider = Self.provider
