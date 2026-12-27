@@ -86,7 +86,7 @@ struct ApplicationPSKTests {
 	/// `uint16`, so decode rejects it rather than truncating.
 	@Test("a uint32 component_id at or above 2^16 is rejected on decode")
 	func applicationPreSharedKeyIDUInt32Overflow() throws {
-		try MLS.Extensions.ComponentID.$componentIDWireWidth.withValue(.uint32) {
+		MLS.Extensions.ComponentID.$componentIDWireWidth.withValue(.uint32) {
 			// PSKType 3, component_id 0x00010000 (= 2^16), psk_id [], nonce [].
 			var reader = MLS.Reader(Data([3, 0x00, 0x01, 0x00, 0x00, 0, 0]))
 			#expect(

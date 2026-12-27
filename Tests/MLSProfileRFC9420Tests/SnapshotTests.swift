@@ -319,7 +319,7 @@ struct SnapshotTests {
 		var group = try SelfInteropTests.createGroup(solo)
 		_ = try group.proposeUpdate(Self.provider, signingKey: solo.signingKey)
 		var snapshot = try group.makeSnapshot()
-		var membership = try #require(snapshot.memberships.entries[0]!)
+		var membership = try #require(snapshot.memberships.entries[0])
 		var pending = try #require(membership.pendingUpdate)
 		let index = try #require(pending.entries.keys.sorted().first)
 		pending.entries[index]!.secret = SecretBytes(randomByteCount: 31)
