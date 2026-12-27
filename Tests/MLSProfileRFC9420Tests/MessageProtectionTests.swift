@@ -98,6 +98,7 @@ struct MessageProtectionTests {
 			groupID: record.groupID.bytes, epoch: record.epoch,
 			sender: .member(Self.senderIndex),
 			authenticatedData: Data(), content: .application(record.application.bytes))
+		// Protecting application content as a PublicMessage MUST fail.
 		#expect(throws: MLS.FramingError.applicationContentMustNotBePublic) {
 			_ = try MLS.RFC9420.protectPublic(
 				provider, content: framedContent, groupContext: context,
@@ -112,6 +113,7 @@ struct MessageProtectionTests {
 		provider: any MLS.CipherSuiteProvider,
 		context: MLS.RFC9420.GroupContext, record: MessageProtectionVector
 	) throws {
+		// pub verifies and unwraps to the raw content.
 		guard case .publicMessage(let decodedPub) = try decodeMessage(pub.bytes) else {
 			Issue.record("expected a PublicMessage")
 			return
@@ -123,9 +125,11 @@ struct MessageProtectionTests {
 				membershipKey: record.membershipKey.bytes))
 		#expect(decodedPub.content.content == content)
 
-		// Not byte-identical: signatures are randomized under CryptoKit on every suite
-		// here, though swift-crypto's BoringSSL backend on Linux signs Ed25519
-		// deterministically.
+		// Re-protecting the raw content produces a PublicMessage that
+		// verifies with the same keys (not byte-identical: signatures are
+		// randomized under CryptoKit on every suite here, though
+		// swift-crypto's BoringSSL backend on Linux signs Ed25519
+		// deterministically).
 		let framedContent = MLS.RFC9420.FramedContent(
 			groupID: record.groupID.bytes, epoch: record.epoch,
 			sender: .member(Self.senderIndex),
