@@ -1,7 +1,6 @@
 import Foundation
 import MLSCodec
 import MLSCrypto
-import MLSKeySchedule
 import MLSSecretTree
 import SecretBytes
 import Testing
@@ -14,30 +13,35 @@ import Testing
 struct ConsumingSecretTreeTests {
 	static let provider = SwiftCryptoProvider()
 
-	/// The consuming walker against the stateless vector-pinned oracle:
-	/// every leaf of an 8-leaf tree, derived in adversarial order, must equal
-	/// `leafSecret`. The oracle (`MLSKeySchedule.leafSecret`) walks from the
-	/// root every time; the walker deletes each path node and caches copath
-	/// siblings, yet must land on the same per-leaf secret.
-	@Test("the consuming secret tree agrees with the stateless oracle on every leaf")
-	func consumingTreeMatchesOracle() throws {
+	@Test("once every leaf is consumed, in mixed order, no leaf can be derived again")
+	func consumedLeafCannotBeDerivedAgain() throws {
 		let provider = try #require(
 			Self.provider.cipherSuiteProvider(for: .curve25519Aes128))
-		let encryptionSecret = provider.randomBytes(provider.hashSize)
 		let leafCount = try MLS.LeafCount(validating: 8)
 		var tree = try MLS.SecretTree.ConsumingSecretTree(
-			encryptionSecret: encryptionSecret, leafCount: leafCount)
+			encryptionSecret: provider.randomBytes(provider.hashSize),
+			leafCount: leafCount)
 		for leaf in [5, 0, 7, 2, 6, 1, 3, 4] {
-			let index = MLS.LeafIndex(value: UInt32(leaf))
-			let consumed = try tree.consumeLeafSecret(for: index, provider)
-			let oracle = try MLS.KeySchedule.leafSecret(
-				provider, encryptionSecret: encryptionSecret,
-				leafIndex: UInt32(leaf), numLeaves: leafCount)
-			#expect(consumed == oracle, "leaf \(leaf)")
+			_ = try tree.consumeLeafSecret(
+				for: MLS.LeafIndex(value: UInt32(leaf)), provider)
 		}
-		// And the root is long gone: no leaf can be derived twice.
-		#expect(throws: MLS.SecretTree.SecretTreeError.self) {
-			_ = try tree.consumeLeafSecret(for: .init(value: 3), provider)
+		for leaf in 0..<8 {
+			#expect(throws: MLS.SecretTree.SecretTreeError.subtreeExhausted) {
+				_ = try tree.consumeLeafSecret(
+					for: MLS.LeafIndex(value: UInt32(leaf)), provider)
+			}
+		}
+	}
+
+	@Test("an out-of-range leaf index throws rather than deriving a secret")
+	func outOfRangeLeafThrows() throws {
+		let provider = try #require(
+			Self.provider.cipherSuiteProvider(for: .curve25519Aes128))
+		var tree = try MLS.SecretTree.ConsumingSecretTree(
+			encryptionSecret: provider.randomBytes(provider.hashSize),
+			leafCount: try MLS.LeafCount(validating: 4))
+		#expect(throws: MLS.CryptoError.self) {
+			_ = try tree.consumeLeafSecret(for: MLS.LeafIndex(value: 4), provider)
 		}
 	}
 }

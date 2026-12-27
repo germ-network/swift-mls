@@ -3,6 +3,7 @@ import MLSCodec
 import MLSCrypto
 import MLSFraming
 import MLSKeySchedule
+import MLSSecretTree
 import MLSTreeMath
 import MLSVectorSupport
 import Testing
@@ -24,9 +25,10 @@ private struct TwoMemberSecretTree: MLS.RFC9420.MessageKeySource {
 			key: Data, nonce: Data
 		)
 	{
-		let leafSecret = try MLS.KeySchedule.leafSecret(
-			provider, encryptionSecret: encryptionSecret, leafIndex: leafIndex.value,
-			numLeaves: try MLS.LeafCount(validating: 2))
+		var tree = try MLS.SecretTree.ConsumingSecretTree(
+			encryptionSecret: encryptionSecret,
+			leafCount: try MLS.LeafCount(validating: 2))
+		let leafSecret = try tree.consumeLeafSecret(for: leafIndex, provider)
 		let ratchetSecret =
 			contentType == .application
 			? try MLS.KeySchedule.applicationRatchetSecret(

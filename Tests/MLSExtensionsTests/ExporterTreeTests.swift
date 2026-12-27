@@ -127,28 +127,25 @@ struct ExporterTreeTests {
 		#expect(a.byteCount == cs.hashSize)
 	}
 
-	/// The consuming walk cross-checked against the stateless `leafSecret` oracle
-	/// (which re-derives from the root every time — the vector-pinned reference
-	/// `SecretTree` documents itself as) across a spread of bit patterns: the
-	/// all-left `0`, all-right `0xFFFF`, and mixed ids. Only `0`/`0x8000` are
-	/// pinned to a hex KAT; every other id in the suite is otherwise compared
-	/// only against itself, so a walk error on an un-exercised bit pattern would
-	/// pass silently. Consuming all ids in one tree also exercises order-
-	/// independent sibling survival with exact bytes.
-	@Test("SafeExportSecret matches the stateless leafSecret oracle across bit patterns")
-	func matchesStatelessOracleAcrossComponents() throws {
+	@Test("SafeExportSecret matches a bit-by-bit left/right expansion walk across bit patterns")
+	func matchesBitwiseWalkAcrossComponents() throws {
 		let cs = try Self.suite1()
 		let root = cs.randomBytes(cs.hashSize)
 		var tree = try MLS.Extensions.ExporterTree(applicationExportSecret: root)
-		for id: UInt32 in [
+		for id: UInt16 in [
 			0, 1, 2, 3, 0x00FF, 0x0100, 0x5555, 0xAAAA, 0xBEEF, 0x7FFF, 0x8000,
 			0x8001, 0xC000, 0xFFFE, 0xFFFF,
 		] {
-			let consumed = try tree.safeExportSecret(cs, componentID: .init(UInt16(id)))
-			let oracle = try MLS.KeySchedule.leafSecret(
-				cs, encryptionSecret: root, leafIndex: id,
-				numLeaves: MLS.Extensions.ExporterTree.leafCount)
-			#expect(consumed == oracle, "component \(id)")
+			var expected = try SecretBytes(bytes: root)
+			for bit in stride(from: 15, through: 0, by: -1) {
+				let goesRight = (id >> UInt16(bit)) & 1 == 1
+				expected = try MLS.expandWithLabelSecret(
+					cs, secret: expected, label: "tree",
+					context: Data((goesRight ? "right" : "left").utf8),
+					length: cs.hashSize)
+			}
+			let consumed = try tree.safeExportSecret(cs, componentID: .init(id))
+			#expect(consumed == expected, "component \(id)")
 		}
 	}
 
