@@ -49,35 +49,6 @@ struct PaddingTests {
 		}
 	}
 
-	private struct FixedKey: MLS.RFC9420.MessageKeySource {
-		func key(
-			for leafIndex: MLS.LeafIndex, generation: UInt32,
-			contentType: MLS.ContentType
-		) throws -> (key: Data, nonce: Data) {
-			(Data(repeating: 0x11, count: 16), Data(repeating: 0x22, count: 12))
-		}
-	}
-
-	@Test("sealPrivate pads exactly once: ciphertext grows by paddingLength")
-	func sealPrivatePadsOnce() throws {
-		let provider = try #require(
-			SwiftCryptoProvider().cipherSuiteProvider(for: .curve25519Aes128))
-		let framed = MLS.RFC9420.FramedContent(
-			groupID: Data("group".utf8), epoch: 1,
-			sender: .member(MLS.LeafIndex(value: 0)),
-			authenticatedData: Data(), content: Self.content)
-		func seal(_ paddingLength: Int) throws -> MLS.RFC9420.PrivateMessage {
-			try MLS.RFC9420.sealPrivate(
-				provider, keySource: FixedKey(), content: framed,
-				signature: Self.auth.signature!, generation: 0,
-				confirmationTag: nil,
-				senderDataSecret: Data(repeating: 0x33, count: 32),
-				reuseGuard: MLS.Framing.ReuseGuard(Data(repeating: 0, count: 4)),
-				paddingLength: paddingLength)
-		}
-		#expect(try seal(7).ciphertext.count == seal(0).ciphertext.count + 7)
-	}
-
 	@Test("Group.protect pads exactly once: ciphertext grows by paddingLength")
 	func protectPadsOnce() throws {
 		var duo = try ApplicationMessageTests.duo()
