@@ -81,7 +81,7 @@ extension MLS.RFC9420.Group {
 		}
 		guard
 			allowingLocalSender
-				|| !memberships.contains(where: { $0.leafIndex == sender })
+				|| membership.leafIndex != sender
 		else { throw MLS.RFC9420.GroupError.unsupportedSender }
 		guard let record = tree.leaf(at: sender) else {
 			throw MLS.RFC9420.GroupError.blankSenderLeaf

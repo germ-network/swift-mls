@@ -128,39 +128,6 @@ struct UpdateProposalAuthenticatedDataTests {
 		#expect(sealed.content.authenticatedData == Self.ad)
 	}
 
-	@Test("proposeUpdate(as:sign:) forwards authenticatedData")
-	func proposingUpdateClosureFormForwardsAuthenticatedData() throws {
-		let provider = Self.provider
-		var t = try TrioFixture.trio()
-		let bobLeaf = t.bobView.myLeafIndex
-
-		let message = try t.bobView.proposeUpdate(
-			as: bobLeaf, provider,
-			sign: MLS.RFC9420.signingClosure(provider, t.bob.signingKey),
-			framing: .publicMessage, authenticatedData: Self.ad
-		).message
-		guard case .publicMessage(let sealed) = message else {
-			throw TestSetupError.expectedPublicProposal
-		}
-		#expect(sealed.content.authenticatedData == Self.ad)
-	}
-
-	@Test("proposeUpdate(as:signingKey:) forwards authenticatedData")
-	func proposingUpdateSigningKeySugarForwardsAuthenticatedData() throws {
-		let provider = Self.provider
-		var t = try TrioFixture.trio()
-		let bobLeaf = t.bobView.myLeafIndex
-
-		let message = try t.bobView.proposeUpdate(
-			as: bobLeaf, provider, signingKey: t.bob.signingKey,
-			framing: .publicMessage, authenticatedData: Self.ad
-		).message
-		guard case .publicMessage(let sealed) = message else {
-			throw TestSetupError.expectedPublicProposal
-		}
-		#expect(sealed.content.authenticatedData == Self.ad)
-	}
-
 	// MARK: - Alongside a credential rotation
 
 	@Test("a credential rotation (newIdentity:) still carries authenticatedData")

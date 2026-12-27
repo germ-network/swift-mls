@@ -161,7 +161,7 @@ import Testing
 	) throws -> MLS.RFC9420.PrivateMessage {
 		var group = group
 		return try group.protectContent(
-			membershipIndex: 0, Support.provider,
+			Support.provider,
 			content: .application(Data("hi".utf8)),
 			authenticatedData: Data(),
 			sign: MLS.RFC9420.signingClosure(Support.provider, signingKey),

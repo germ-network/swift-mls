@@ -332,14 +332,14 @@ struct SignerSeamTests {
 		let alice = try SelfInteropTests.member("alice")
 		var group = try SelfInteropTests.createGroup(alice)
 
-		let before = group.memberships[0].ownSend.nextGeneration(isHandshake: false)
+		let before = group.membership.ownSend.nextGeneration(isHandshake: false)
 		#expect(throws: Boom.self) {
 			_ = try group.protect(
 				provider, applicationData: Data("declined".utf8),
 				sign: { _ in throw Boom() },
 				reuseGuard: MLS.Framing.ReuseGuard(provider.randomBytes(4)))
 		}
-		#expect(group.memberships[0].ownSend.nextGeneration(isHandshake: false) == before)
+		#expect(group.membership.ownSend.nextGeneration(isHandshake: false) == before)
 
 		// Sanity: an ordinary protect on the same group DOES advance it, so the
 		// check above is not vacuously true of a ratchet that never moves.
@@ -348,7 +348,7 @@ struct SignerSeamTests {
 			sign: Self.plainClosure(provider, alice.signingKey),
 			reuseGuard: MLS.Framing.ReuseGuard(provider.randomBytes(4)))
 		#expect(
-			group.memberships[0].ownSend.nextGeneration(isHandshake: false) == before
+			group.membership.ownSend.nextGeneration(isHandshake: false) == before
 				+ 1)
 	}
 

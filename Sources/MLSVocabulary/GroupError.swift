@@ -111,12 +111,6 @@ extension MLS {
 		case referencedProposalWrongEpoch(expected: UInt64, actual: UInt64)
 		/// S18: RFC 9420 §12.4 requires a path for this proposal list.
 		case pathRequired
-		/// The staging fence for operations not yet N > 1-capable (D18). **No
-		/// longer thrown** — slices 3b/4a made send, commit-receive, and the
-		/// snapshot all per-membership, and the bare send entries now surface
-		/// `ambiguousMembership` instead. Kept as a vestige for the slice-6 cleanup
-		/// pass rather than removed mid-stack.
-		case multipleMembershipsUnsupported
 		/// Two local memberships of one group decapped the same commit to
 		/// **different** `commit_secret`s (slice 4a). A commit's UpdatePath lets
 		/// each member recover a *different subset* of the path secrets — only
@@ -130,9 +124,7 @@ extension MLS {
 		/// this is defense in depth against a construction bug, rejecting rather
 		/// than advancing memberships into disagreeing epochs.
 		case divergentCommitSecret
-		/// A sole-membership convenience was used on a `Group` that does not hold
-		/// exactly one local `Membership` (D18). Use the membership-scoped API
-		/// (`commit(as:)`, `proposeUpdate(as:)`) to name the membership.
+		/// A leaf other than the group's own local `Membership` was named.
 		case ambiguousMembership(count: Int)
 		/// `PendingCommit.apply(onto:)` was given a `live` group whose context
 		/// no longer equals the base the pending was validated against — the

@@ -69,9 +69,6 @@ extension MLS.RFC9420.Group {
 	/// `Group` value as the single sending authority — copies of a value
 	/// type fork the ratchet, and the 4-byte reuse guard is the RFC's own
 	/// mitigation for exactly that, not a license for it.
-	///
-	/// Sends as the sole local membership; `ambiguousMembership` at N ≠ 1, where
-	/// `protect(as:)` names the sending membership.
 	public mutating func protect(
 		_ provider: any MLS.CipherSuiteProvider,
 		applicationData: Data,
@@ -81,7 +78,7 @@ extension MLS.RFC9420.Group {
 		paddingLength: Int = 0
 	) throws -> MLS.RFC9420.PrivateMessage {
 		try protectContent(
-			membershipIndex: try soleMembershipIndex(), provider,
+			provider,
 			content: .application(applicationData),
 			authenticatedData: authenticatedData, sign: sign,
 			reuseGuard: reuseGuard, paddingLength: max(0, paddingLength)
@@ -141,7 +138,6 @@ extension MLS.RFC9420.Group {
 	/// The method also returns the signature encrypted with the message,
 	/// so `proposeUpdate` can compute `ProposalRef` from it.
 	mutating func protectContent(
-		membershipIndex: Int,
 		_ provider: any MLS.CipherSuiteProvider,
 		content: MLS.RFC9420.Content,
 		authenticatedData: Data,
@@ -150,7 +146,7 @@ extension MLS.RFC9420.Group {
 		paddingLength: Int
 	) throws -> (message: MLS.RFC9420.PrivateMessage, signature: MLS.Signature) {
 		let epochNumber = context.epoch
-		let leaf = memberships[membershipIndex].leafIndex
+		let leaf = membership.leafIndex
 		guard let secrets = core.messageSecrets[epochNumber] else {
 			throw MLS.RFC9420.GroupError.messageFromUnretainedEpoch(
 				epoch: epochNumber)
@@ -175,7 +171,7 @@ extension MLS.RFC9420.Group {
 		let body = try MLS.RFC9420.PrivateMessageContent(content: content, auth: auth)
 			.encode(paddingLength: 0)
 		let message = try core.state.seal(
-			body, as: &memberships[membershipIndex], epoch: epochNumber,
+			body, as: &membership, epoch: epochNumber,
 			contentType: content.contentType,
 			authenticatedData: authenticatedData,
 			reuseGuard: reuseGuard, paddingLength: paddingLength, provider)
@@ -192,7 +188,6 @@ extension MLS.RFC9420.Group {
 	/// `commit` seals on a copy of the pre-commit group whose current epoch
 	/// IS `oldEpoch` (the successor is a not-yet-applied delta).
 	mutating func sealHandshakeCommit(
-		membershipIndex: Int,
 		_ provider: any MLS.CipherSuiteProvider,
 		epoch oldEpoch: UInt64,
 		framed: MLS.RFC9420.FramedContent,
@@ -210,7 +205,7 @@ extension MLS.RFC9420.Group {
 		)
 		.encode(paddingLength: 0)
 		return try core.state.seal(
-			body, as: &memberships[membershipIndex], epoch: oldEpoch,
+			body, as: &membership, epoch: oldEpoch,
 			contentType: framed.content.contentType,
 			authenticatedData: framed.authenticatedData,
 			reuseGuard: reuseGuard, paddingLength: paddingLength, provider)
@@ -238,7 +233,7 @@ extension MLS.RFC9420.Group {
 	) throws -> OpenedPrivate {
 		try core.state.openPrivate(
 			message,
-			localLeaves: memberships.map(\.leafIndex), provider,
+			localLeaves: [membership.leafIndex], provider,
 			decode: {
 				try MLS.RFC9420.PrivateMessageContent.decodeBody(
 					from: &$0, contentType: message.contentType)

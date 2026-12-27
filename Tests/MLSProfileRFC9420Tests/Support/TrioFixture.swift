@@ -8,15 +8,12 @@ import Testing
 enum TrioFixture {
 	static let provider = ConstructedRejectionTests.provider
 
-	/// A 3-member group (Alice, Bob, Carol) with Alice and Bob as two local
-	/// memberships of one composite, plus Carol's standalone remote view — the
-	/// remote committer these tests receive from. All are at the same epoch.
+	/// A 3-member group (Alice, Bob, Carol), each member's own view of it. All
+	/// are at the same epoch.
 	struct Trio {
 		var alice: SelfInteropTests.Member
 		var bob: SelfInteropTests.Member
 		var carol: SelfInteropTests.Member
-		/// {Alice (leaf 0), Bob (leaf 1)} — siblings, decap at the same node.
-		var multi: MLS.RFC9420.Group
 		var aliceView: MLS.RFC9420.Group
 		var bobView: MLS.RFC9420.Group
 		var carolView: MLS.RFC9420.Group
@@ -57,11 +54,8 @@ enum TrioFixture {
 			provider, welcome: try #require(addCarol.welcome),
 			credentials: carol.joinCredentials, psk: { _ in nil })
 
-		let multi = MLS.RFC9420.Group(
-			core: groupA.core,
-			memberships: [groupA.memberships[0], groupB.memberships[0]])
 		return Trio(
-			alice: alice, bob: bob, carol: carol, multi: multi, aliceView: groupA,
+			alice: alice, bob: bob, carol: carol, aliceView: groupA,
 			bobView: groupB, carolView: groupC)
 	}
 

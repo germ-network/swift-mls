@@ -90,10 +90,12 @@ struct SelfInteropTests {
 		#expect(
 			a.epoch.epochAuthenticator == b.epoch.epochAuthenticator,
 			sourceLocation: location)
-		let shared = Set(a.secretKeys.keys).intersection(b.secretKeys.keys)
+		let shared = Set(a.membership.secretKeys.keys).intersection(
+			b.membership.secretKeys.keys)
 		for node in shared {
 			#expect(
-				a.secretKeys[node]?.data == b.secretKeys[node]?.data,
+				a.membership.secretKeys[node]?.data
+					== b.membership.secretKeys[node]?.data,
 				"secret key at node \(node)", sourceLocation: location)
 		}
 	}
@@ -220,9 +222,10 @@ struct SelfInteropTests {
 			provider, welcome: try #require(add.welcome),
 			credentials: bob.joinCredentials, psk: { _ in nil })
 
-		let root = try #require(groupB.secretKeys[1])
-		#expect(root.data == add.group.secretKeys[1]?.data)
-		#expect(Set(groupB.secretKeys.keys) == [1, 2 * groupB.myLeafIndex.value])
+		let root = try #require(groupB.membership.secretKeys[1])
+		#expect(root.data == add.group.membership.secretKeys[1]?.data)
+		#expect(
+			Set(groupB.membership.secretKeys.keys) == [1, 2 * groupB.myLeafIndex.value])
 	}
 
 	/// The stage-5 review's three-member repro, as a regression test: a
@@ -356,7 +359,7 @@ struct SelfInteropTests {
 
 		// Bob frames an Add proposal (of Carol) as a PrivateMessage.
 		let framed = try groupB.protectContent(
-			membershipIndex: 0, provider, content: .proposal(.add(carol.keyPackage)),
+			provider, content: .proposal(.add(carol.keyPackage)),
 			authenticatedData: Data(),
 			sign: MLS.RFC9420.signingClosure(provider, bob.signingKey),
 			reuseGuard: MLS.Framing.ReuseGuard(provider.randomBytes(4)),
@@ -403,7 +406,7 @@ struct SelfInteropTests {
 			credentials: bob.joinCredentials, psk: { _ in nil })
 
 		// Bob proposes an Update to himself. `proposeUpdate` stashes the
-		// new leaf secret in `groupB.pendingUpdates` -- no hand patch is
+		// new leaf secret in `groupB.membership.pendingUpdate` -- no hand patch is
 		// needed before `process` below, unlike before this API existed.
 		let proposed = try groupB.proposeUpdate(
 			provider, signingKey: bob.signingKey)
@@ -506,7 +509,7 @@ struct SelfInteropTests {
 		let (msgA, refA) = (proposed.message, proposed.ref)
 		let proposedB = try groupB.proposeUpdate(
 			provider, signingKey: bob.signingKey)
-		#expect(groupB.pendingUpdates?.updates.count == 2)
+		#expect(groupB.membership.pendingUpdate?.updates.count == 2)
 		guard case .privateMessage(let framedA) = msgA else {
 			Issue.record("expected a privateMessage-framed proposal")
 			return
@@ -529,7 +532,7 @@ struct SelfInteropTests {
 		Self.assertConverged(groupA, groupB)
 
 		// Eviction: advancing the epoch cleared the whole retained set.
-		#expect(groupB.pendingUpdates == nil)
+		#expect(groupB.membership.pendingUpdate == nil)
 
 		// State stays consistent: Bob commits the next epoch.
 		let next = try groupB.commitAndApply(

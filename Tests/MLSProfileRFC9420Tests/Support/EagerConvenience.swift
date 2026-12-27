@@ -26,59 +26,9 @@ extension MLS.RFC9420.Group {
 		let welcome: MLS.RFC9420.Welcome?
 	}
 
-	/// Sole-membership eager commit: `commit` then apply.
+	/// Eager commit: `commit` then apply the epoch advance.
 	@discardableResult
 	mutating func commitAndApply(
-		_ provider: any MLS.CipherSuiteProvider,
-		proposals proposalList: [MLS.RFC9420.ProposalOrRef],
-		proposalStore: MLS.RFC9420.ProposalStore = MLS.RFC9420.ProposalStore(),
-		signingKey: MLS.SignatureSecretKey,
-		randomness: CommitRandomness,
-		includePath: Bool = true,
-		includeRatchetTreeExtension: Bool = true,
-		framing: HandshakeFraming = .privateMessage,
-		reuseGuard: MLS.Framing.ReuseGuard? = nil,
-		paddingLength: Int = 0,
-		psk: (MLS.RFC9420.PreSharedKeyIdentifier) throws -> SecretBytes? = { _ in nil }
-	) throws -> CommitOutput {
-		try commitAndApply(
-			committerIndex: try soleMembershipIndex(), provider,
-			proposals: proposalList, proposalStore: proposalStore,
-			signingKey: signingKey, randomness: randomness, includePath: includePath,
-			includeRatchetTreeExtension: includeRatchetTreeExtension, framing: framing,
-			reuseGuard: reuseGuard, paddingLength: paddingLength, psk: psk)
-	}
-
-	/// Membership-scoped eager commit: `commit(as:)` then apply.
-	@discardableResult
-	mutating func commitAndApply(
-		as leaf: MLS.LeafIndex,
-		_ provider: any MLS.CipherSuiteProvider,
-		proposals proposalList: [MLS.RFC9420.ProposalOrRef],
-		proposalStore: MLS.RFC9420.ProposalStore = MLS.RFC9420.ProposalStore(),
-		signingKey: MLS.SignatureSecretKey,
-		randomness: CommitRandomness,
-		includePath: Bool = true,
-		includeRatchetTreeExtension: Bool = true,
-		framing: HandshakeFraming = .privateMessage,
-		reuseGuard: MLS.Framing.ReuseGuard? = nil,
-		paddingLength: Int = 0,
-		psk: (MLS.RFC9420.PreSharedKeyIdentifier) throws -> SecretBytes? = { _ in nil }
-	) throws -> CommitOutput {
-		try commitAndApply(
-			committerIndex: try membershipIndex(of: leaf), provider,
-			proposals: proposalList, proposalStore: proposalStore,
-			signingKey: signingKey, randomness: randomness, includePath: includePath,
-			includeRatchetTreeExtension: includeRatchetTreeExtension, framing: framing,
-			reuseGuard: reuseGuard, paddingLength: paddingLength, psk: psk)
-	}
-
-	/// The committer-scoped core: `commit(committerIndex:)` then apply the
-	/// epoch advance, so a commit authored by any local
-	/// membership installs every membership's new-epoch keys before returning.
-	@discardableResult
-	mutating func commitAndApply(
-		committerIndex: Int,
 		_ provider: any MLS.CipherSuiteProvider,
 		proposals proposalList: [MLS.RFC9420.ProposalOrRef],
 		proposalStore: MLS.RFC9420.ProposalStore = MLS.RFC9420.ProposalStore(),
@@ -92,7 +42,7 @@ extension MLS.RFC9420.Group {
 		psk: (MLS.RFC9420.PreSharedKeyIdentifier) throws -> SecretBytes? = { _ in nil }
 	) throws -> CommitOutput {
 		let sent = try commit(
-			committerIndex: committerIndex, provider, proposals: proposalList,
+			provider, proposals: proposalList,
 			proposalStore: proposalStore,
 			sign: MLS.RFC9420.signingClosure(provider, signingKey),
 			randomness: randomness, lifetimeCheck: .unchecked, includePath: includePath,

@@ -261,10 +261,10 @@ extension MLS.RFC9420 {
 			-> Transition<CommitEffects>
 		{
 			let (coreState, memberships) = try delta.apply(
-				onto: live.core.state, memberships: live.memberships)
+				onto: live.core.state, memberships: [live.membership])
 			var result = live
 			result.core.state = coreState
-			result.memberships = memberships
+			result.membership = memberships[0]
 			return Transition(group: result, output: effects)
 		}
 	}

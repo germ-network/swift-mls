@@ -15,40 +15,7 @@ extension MLS.RFC9420.Group {
 		newIdentity: MLS.RFC9420.NewSigningIdentity? = nil,
 		authenticatedData: Data = Data()
 	) throws -> MLS.RFC9420.SentProposal {
-		// Proposes for the sole local membership; `ambiguousMembership` at N ≠ 1,
-		// where `proposeUpdate(as:)` names it (slice 3b: the pending self-Update
-		// and the seal are both per-membership now, so this is N > 1-correct).
-		try proposeUpdate(
-			membershipIndex: try soleMembershipIndex(), provider,
-			sign: sign, framing: framing, newIdentity: newIdentity,
-			authenticatedData: authenticatedData)
-	}
-
-	/// `signingKey:` sugar over the closure form above (ADR 0002), `authenticatedData`
-	/// included. `newIdentity:` is legitimate here too for a credential-only
-	/// rotation (M1) — see `commit`'s matching overload.
-	public mutating func proposeUpdate(
-		_ provider: any MLS.CipherSuiteProvider,
-		signingKey: MLS.SignatureSecretKey,
-		framing: HandshakeFraming = .privateMessage,
-		newIdentity: MLS.RFC9420.NewSigningIdentity? = nil,
-		authenticatedData: Data = Data()
-	) throws -> MLS.RFC9420.SentProposal {
-		try proposeUpdate(
-			provider, sign: MLS.RFC9420.signingClosure(provider, signingKey),
-			framing: framing, newIdentity: newIdentity,
-			authenticatedData: authenticatedData)
-	}
-
-	mutating func proposeUpdate(
-		membershipIndex: Int,
-		_ provider: any MLS.CipherSuiteProvider,
-		sign: MLS.RFC9420.SigningClosure,
-		framing: HandshakeFraming = .privateMessage,
-		newIdentity: MLS.RFC9420.NewSigningIdentity? = nil,
-		authenticatedData: Data = Data()
-	) throws -> MLS.RFC9420.SentProposal {
-		let leaf = memberships[membershipIndex].leafIndex
+		let leaf = membership.leafIndex
 		guard let currentRecord = tree.leaf(at: leaf) else {
 			throw MLS.RFC9420.GroupError.ownLeafNotFound
 		}
@@ -127,7 +94,7 @@ extension MLS.RFC9420.Group {
 		case .privateMessage:
 			// `ref` must cover the signature that was sent, so reuse it.
 			let (sealed, signature) = try updated.protectContent(
-				membershipIndex: membershipIndex, provider,
+				provider,
 				content: .proposal(.update(updateLeaf)),
 				authenticatedData: authenticatedData, sign: sign,
 				reuseGuard: MLS.Framing.ReuseGuard(provider.randomBytes(4)),
@@ -160,11 +127,11 @@ extension MLS.RFC9420.Group {
 		else { throw MLS.CryptoError.signatureVerificationFailed }
 
 		let ref = try MLS.RFC9420.proposalRef(provider, authenticated)
-		if updated.memberships[membershipIndex].pendingUpdate?.epoch == context.epoch {
-			updated.memberships[membershipIndex].pendingUpdate?.updates.append(
+		if updated.membership.pendingUpdate?.epoch == context.epoch {
+			updated.membership.pendingUpdate?.updates.append(
 				(publicKey: newPublicKey, secret: newSecretKey))
 		} else {
-			updated.memberships[membershipIndex].pendingUpdate = (
+			updated.membership.pendingUpdate = (
 				epoch: context.epoch, node: 2 * leaf.value,
 				updates: [(publicKey: newPublicKey, secret: newSecretKey)]
 			)
@@ -173,5 +140,21 @@ extension MLS.RFC9420.Group {
 		return MLS.RFC9420.SentProposal(
 			message: message, ref: ref,
 			verified: MLS.RFC9420.VerifiedProposal(verified: authenticated))
+	}
+
+	/// `signingKey:` sugar over the closure form above (ADR 0002), `authenticatedData`
+	/// included. `newIdentity:` is legitimate here too for a credential-only
+	/// rotation (M1) — see `commit`'s matching overload.
+	public mutating func proposeUpdate(
+		_ provider: any MLS.CipherSuiteProvider,
+		signingKey: MLS.SignatureSecretKey,
+		framing: HandshakeFraming = .privateMessage,
+		newIdentity: MLS.RFC9420.NewSigningIdentity? = nil,
+		authenticatedData: Data = Data()
+	) throws -> MLS.RFC9420.SentProposal {
+		try proposeUpdate(
+			provider, sign: MLS.RFC9420.signingClosure(provider, signingKey),
+			framing: framing, newIdentity: newIdentity,
+			authenticatedData: authenticatedData)
 	}
 }

@@ -79,7 +79,9 @@ extension MLS.RFC9420.Group {
 		groupID: Data,
 		leafSecret: MLS.HpkeSecretKey? = nil
 	) throws {
-		let membershipIndex = try membershipIndex(of: leaf)
+		guard leaf == membership.leafIndex else {
+			throw MLS.RFC9420.GroupError.ambiguousMembership(count: 1)
+		}
 		guard groupID == context.groupID else {
 			throw MLS.RFC9420.GroupError.wrongGroup
 		}
@@ -101,7 +103,7 @@ extension MLS.RFC9420.Group {
 		// entry always wins over a caller-supplied `leafSecret`: nothing here
 		// records the supplied secret in that case.
 		let storedSecret: MLS.HpkeSecretKey?
-		let pendingUpdate = memberships[membershipIndex].pendingUpdate
+		let pendingUpdate = membership.pendingUpdate
 		if let pendingUpdate, pendingUpdate.epoch == context.epoch,
 			let matched = pendingUpdate.updates.first(where: {
 				$0.publicKey == leafNode.encryptionKey

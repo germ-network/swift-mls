@@ -45,24 +45,4 @@ struct EvictionCommitterTests {
 				if case .epochAdvanced = $0 { true } else { false }
 			})
 	}
-
-	@Test("a partial eviction reports the committer")
-	func partialEvictionReportsCommitter() throws {
-		let t = try TrioFixture.trio()
-		let bobLeaf = t.multi.memberships[1].leafIndex
-		let commit = try Self.removeCommit(
-			of: bobLeaf, by: t.carolView, signingKey: t.carol.signingKey)
-
-		let events = try t.multi.validating(
-			Self.provider, commit: commit, proposals: .init(), psk: { _ in nil }
-		).effects.events
-		#expect(
-			events.contains(
-				.membershipRemoved(
-					leaf: bobLeaf, committer: t.carolView.myLeafIndex)))
-		#expect(
-			events.contains {
-				if case .epochAdvanced = $0 { true } else { false }
-			})
-	}
 }
