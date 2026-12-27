@@ -344,3 +344,24 @@ private struct ReferenceCollector {
 		return value
 	}
 }
+
+extension MLS.Slim.ResolvedProposal {
+	/// The leaf this proposal places in the tree, if it places one.
+	var leaf: MLS.Slim.ResolvedLeafNode? {
+		switch self {
+		case .add(let keyPackage), .customAdd(_, let keyPackage): keyPackage.leaf
+		case .update(let leaf), .customUpdate(_, let leaf): leaf
+		default: nil
+		}
+	}
+}
+
+extension MLS.Slim.ResolvedLeafNode {
+	var keyEntry: (MLS.Slim.HPKEPublicKeyRef, MLS.HpkePublicKey)? {
+		encryptionKey.map { (leafNode.encryptionKeyRef, $0) }
+	}
+
+	var signatureEntry: (MLS.Slim.SignatureRef, MLS.Slim.Signature) {
+		(leafNode.signatureRef, signature)
+	}
+}
