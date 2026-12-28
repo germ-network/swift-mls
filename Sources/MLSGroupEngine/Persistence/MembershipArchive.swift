@@ -6,11 +6,9 @@ import MLSVocabulary
 import SecretBytes
 
 extension MLS.GroupEngine {
-	/// A membership's own send state for one epoch (slice 3b): its two send
-	/// ratchets, seeded together from one leaf secret and never carrying skipped
-	/// keys (own send is strictly sequential). The next generation is NOT stored —
-	/// it equals each chain's `head_generation` by construction (own chains never
-	/// retire), so a separate counter would be a second wire form for one state.
+	/// A membership's own send state in an epoch:
+	/// a handshake and application chain, both seeded from one leaf secret,
+	/// that don't need to carry skipped keys.
 	package struct OwnSendArchive: Codable, Sendable, Equatable {
 		package var handshakeChain: ChainArchive
 		package var applicationChain: ChainArchive

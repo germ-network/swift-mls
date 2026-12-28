@@ -545,9 +545,9 @@ extension MLS.GroupEngine.Core {
 		return resumptionPsks[resumption.epoch]
 	}
 
-	/// Decaps the committer's path for one local membership, against that
-	/// membership's own held keys and pending self-Update, returning its
-	/// new-epoch keys and the `commit_secret` it derives.
+	/// Decaps the committer's path for the local membership, against its own
+	/// private keys and pending self-Update, returning its new-epoch keys and the
+	/// `commit_secret` it derives.
 	package func decappedKeys(
 		for membership: MLS.Membership,
 		pathNodes: [MLS.TreeKEM.PathNode<P.Slot>],
@@ -591,10 +591,11 @@ extension MLS.GroupEngine.Core {
 }
 
 extension MLS.GroupEngine {
-	/// The §5.3.1 membership and credential effects of a commit, shared by
-	/// receive and send. `epochAdvanced` is nil for a full eviction;
-	/// `committerChange` is the committer's own path-leaf refresh. A removed
-	/// local membership also yields `membershipRemoved`.
+	/// The membership and credential effects of a commit (per §5.3.1), shared by
+	/// receive and send.
+	/// `epochAdvanced` is nil for an eviction;
+	/// `committerChange` is the committer's own path-leaf refresh.
+	/// A removed local membership also yields `membershipRemoved`.
 	package static func commitEffects(
 		committer: MLS.LeafIndex,
 		epochAdvanced: MLS.CommitEffect?,
