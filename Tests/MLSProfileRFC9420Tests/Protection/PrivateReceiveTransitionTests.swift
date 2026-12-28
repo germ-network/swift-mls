@@ -7,7 +7,7 @@ import Testing
 
 /// Decrypting a `PrivateMessage` advances a ratchet (a §9.2 consumption).
 /// `validate` and `verify` record it on the group in place.
-@Suite("Private receive (D17 §1.1)")
+@Suite("Private receive")
 struct PrivateReceiveTransitionTests {
 	static let provider = ConstructedRejectionTests.provider
 

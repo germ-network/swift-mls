@@ -7,10 +7,10 @@ import MLSVocabulary
 import SecretBytes
 
 extension MLS.GroupEngine {
-	/// spec/snapshot.md §4.3. Slice 3b: `chains` now holds **remote** senders'
-	/// ratchets only — a local membership's own send ratchet moved to its
-	/// `MembershipArchive.ownSend`, so `own_next_generation` (former key 5) is
-	/// gone from here.
+	/// spec/snapshot.md §4.3: one epoch's message-secret store. Holds the group
+	/// context, sender-data secret, signature keys, secret tree, and remote
+	/// senders' ratchets with their skipped keys. The client's own send ratchets
+	/// are in `MembershipArchive.ownSend`.
 	package struct MessageSecretStoreArchive: Codable, Sendable, Equatable {
 		package var groupContext: Data
 		@SecretField package var senderDataSecret: SecretBytes

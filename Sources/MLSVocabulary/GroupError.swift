@@ -117,13 +117,13 @@ extension MLS {
 		/// no longer equals the base the pending was validated against — the
 		/// group has moved to a different state (typically another commit
 		/// applied first). Applying the stale pending would fork the group, so
-		/// it is rejected rather than silently composed (D17 §4).
+		/// it is rejected rather than silently composed.
 		case staleBase
-		/// `PendingCommit.apply(onto:)` was given a `live` group whose
-		/// local membership is at a different leaf than the pending was validated
-		/// against (D18 / D17 §4 L-2). The delta installs key
-		/// material for that leaf; composing it onto another client's group
-		/// would misplace that material, so it is rejected rather than applied.
+		/// `PendingCommit.apply(onto:)` was given a `live` group whose local
+		/// membership is at a different leaf than the pending was validated
+		/// against. The delta installs key material for that leaf; composing it
+		/// onto another client's group would misplace that material, so it is
+		/// rejected rather than applied.
 		case membershipMismatch
 		/// A commit carried a ReInit proposal. RFC 9420 §12.4.2: such a
 		/// client "MUST NOT use the group to send messages anymore" and

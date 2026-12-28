@@ -5,8 +5,8 @@ import Testing
 
 @testable import MLSProfileRFC9420
 
-/// Every `membershipRemoved` names the committer, including a full eviction,
-/// where `epochAdvanced` is absent. This implementation's choice, not an RFC 9420
+/// Every `membershipRemoved` names the committer, since `epochAdvanced` is
+/// absent on an eviction. This implementation's choice, not an RFC 9420
 /// rule.
 @Suite("Eviction reports the committer")
 struct EvictionCommitterTests {

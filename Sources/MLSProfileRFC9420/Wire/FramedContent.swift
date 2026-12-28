@@ -24,7 +24,7 @@ extension MLS.RFC9420 {
 		// NOT prove the signature was checked — a caller can decode one from
 		// arbitrary bytes — so the commit-processing core is not gated on this
 		// type; it is gated on `VerifiedCommit`, whose `init` is module-internal
-		// and minted only after verification (D17 §2.1, M-1). See `VerifiedCommit`.
+		// and minted only after verification. See `VerifiedCommit`.
 		public init(
 			wireFormat: MLS.WireFormat, content: FramedContent,
 			auth: MLS.FramedContentAuthData

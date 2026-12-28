@@ -21,9 +21,7 @@ extension MLS.RFC9420 {
 		/// The one local client this group is for.
 		var membership: Membership
 
-		// The pre-D18 flat surface, preserved by delegation so every existing
-		// method body, caller, and test is unchanged (D18/1a). Group-agnostic
-		// fields read/write `core`.
+		// Convenience accessors for the group-wide state in `core`.
 		public internal(set) var context: GroupContext {
 			get { core.context }
 			set { core.context = newValue }
@@ -96,32 +94,17 @@ extension MLS.RFC9420.Group {
 		}
 	}
 
-	/// Every non-blank leaf's own signature (RFC 9420 §7.3's authenticity
-	/// half), plus §7.3's last bullet: "Verify that the following fields
-	/// are unique among the members of the group: signature_key,
-	/// encryption_key."
+	/// Verifies every non-blank leaf of `tree`: its own signature, its
+	/// capabilities and credential type against the group's, and that no two
+	/// members share a `signature_key` (RFC 9420 §7.3). Decodes the leaves and
+	/// hands them to the engine's `validatedRoster`, where those checks are
+	/// written.
 	///
-	/// The `encryption_key` half is `validateNoDuplicateEncryptionKeys`,
-	/// which is deliberately whole-tree (broader than this bullet, per its
-	/// own doc comment). The `signature_key` half can only live here: it is
-	/// scoped to *members*, and `MLSTreeKEM`'s `LeafRecord` projection
-	/// carries no signature key at all — reading one means decoding a
-	/// `LeafNode`, which is this profile's job. Folded into the loop that
-	/// already decodes every leaf for its signature, so it costs no extra
-	/// decode pass.
+	/// The `encryption_key` half of §7.3's uniqueness rule is
+	/// `validateNoDuplicateEncryptionKeys`, on the tree.
 	///
-	/// Split out of `join` rather than inlined **so it can be tested at
-	/// all**. Through `join` this check is unreachable: every leaf mutation
-	/// available to a test also perturbs the subtree hashes that parent
-	/// nodes' stored `parent_hash` values were computed over, so
-	/// `validateParentHashChain` rejects the tree first. Two successive
-	/// attempts at a black-box test passed with this check deleted before
-	/// that was traced — the check is real, the black-box route to it is
-	/// not.
-	/// Returns the verified roster — one `RosterEntry` per non-blank leaf,
-	/// each's signature and §7.3 policy already checked — so `joining` reports
-	/// exactly the leaves this pass validated, in one decode pass (slice 4c). The
-	/// `create` caller discards it.
+	/// Returns the verified roster, which `joining` reports to the app; `create`
+	/// discards it. A separate function so tests can call it directly.
 	@discardableResult
 	static func validateLeaves(
 		_ tree: MLS.RFC9420.RatchetTree, groupID: Data,
@@ -140,39 +123,38 @@ extension MLS.RFC9420.Group {
 			provider: provider)
 	}
 
-	/// RFC 9420 §12.4.3.1, reordered so every structural check on the tree
-	/// precedes the first cryptographic judgement that reads from it (the
-	/// RFC's own bullet 5, the `GroupInfo` signature check, reads its
-	/// verification key out of the tree at leaf `signer` — so the tree
-	/// must already be decoded and structurally sane before that
-	/// signature can be checked at all). Each step below names the RFC
+	/// Validates a Welcome under RFC 9420 §12.4.3.1 and builds the group, returned
+	/// as a `PendingJoin`. The application checks `roster` (the credentials it is
+	/// about to trust, §5.3.1) and `signer`, then adopts the group with `apply()`
+	/// or drops the value to decline.
+	///
+	/// The checks run in a different order from the RFC's. The `GroupInfo`
+	/// signature check (the RFC's bullet 5) reads its verification key from the
+	/// tree at leaf `signer`, so the tree checks (bullet 8) run first: the key then
+	/// comes from a leaf whose own signature is already verified, in a tree already
+	/// matched to the context's tree hash. The order changes only which error a
+	/// Welcome with several faults reports. Each step in the body names the RFC
 	/// bullet it corresponds to.
 	///
 	/// `externalTree` is the out-of-band TLS-encoded `ratchet_tree`, decoded
-	/// strictly (no trailing bytes; empty bytes are a malformed tree, not an
-	/// absent one); preferred over the
-	/// `ratchet_tree` extension when both are present, an error when
-	/// neither is.
+	/// strictly: trailing bytes are an error, and empty bytes are a malformed tree,
+	/// not an absent one. It takes precedence over the `ratchet_tree` extension;
+	/// with neither present the join throws `missingRatchetTree`.
 	///
-	/// `psk` resolves a `PreSharedKeyID` to its secret. Returning nil is
-	/// an error, not a silent skip — RFC 9420: "if a PreSharedKeyID is
-	/// part of the GroupSecrets and the client is not in possession of
-	/// the corresponding PSK, return an error."
+	/// `psk` resolves a `PreSharedKeyID` to its secret. Returning nil throws
+	/// `unresolvedPreSharedKey` — RFC 9420: "if a PreSharedKeyID is part of the
+	/// GroupSecrets and the client is not in possession of the corresponding PSK,
+	/// return an error."
 	///
-	/// Caller responsibility this function cannot check on its own:
-	/// verifying `group_id` is unique among the groups this client is
-	/// already participating in (RFC 9420 §12.4.3.1) — the library holds
-	/// one `Group` and has no registry of the caller's others. The
-	/// `PendingJoin` exposes `context` (hence `groupID`) for exactly this check,
-	/// before `apply()`.
+	/// The caller must verify that `group_id` is unique among the groups this
+	/// client already participates in (§12.4.3.1): the library holds one `Group`
+	/// and knows nothing of the caller's others. `PendingJoin.context` carries the
+	/// `groupID` for that check.
 	///
-	/// D17 step 1 for a join: run the full §12.4.3.1 Welcome validation and build
-	/// the group, but hand it back as a `PendingJoin` so the application can
-	/// adjudicate the `roster` (the credentials it is about to trust, §5.3.1) and
-	/// `signer` before adopting it with `apply()`. The one-time KeyPackage is
-	/// consumed whether or not the app applies (`consumedKeyPackage`, D17 §2 L5); a
-	/// `joining` that *throws* reports nothing, and the app decides whether to burn
-	/// the KeyPackage on a validation failure. The eager `join(...)` does both steps for callers that adopt immediately.
+	/// `PendingJoin.consumedKeyPackage` is the reference of the joiner's own
+	/// KeyPackage (`credentials.keyPackage`, the one this Welcome was addressed
+	/// to).
+	/// The app should delete this KeyPackage, unless it is a last-resort one.
 	public static func joining(
 		_ provider: any MLS.CipherSuiteProvider,
 		welcome: MLS.RFC9420.Welcome,
@@ -259,7 +241,7 @@ extension MLS.RFC9420.Group {
 		try MLS.GroupEngine.validateJoinedTree(
 			tree, nodeKeys: tree.nonBlankNodeKeys(),
 			treeHash: groupInfo.groupContext.treeHash, provider: provider)
-		// The roster the app adjudicates before adopting (slice 4c): every member's
+		// The roster the app adjudicates before adopting: every member's
 		// leaf and presentation, each a signature-verified binding by construction
 		// (this pass checks every leaf's own signature). Whether the app *trusts* a
 		// credential is its §5.3.1 judgement, not this library's.

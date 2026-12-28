@@ -16,8 +16,7 @@ extension MLS.RFC9420 {
 	/// frame cannot be turned into an epoch delta. Minted only two ways, both of
 	/// which check the framing signature (and, for public framing, the
 	/// membership tag) against the sender's current leaf key: `validating` for a
-	/// `PublicMessage`, and `validate(decryptingCommit:)` for a `PrivateMessage`
-	/// (D17 §2.1, M-1).
+	/// `PublicMessage`, and `validate(decryptingCommit:)` for a `PrivateMessage`.
 	///
 	/// The commit path's analogue of `VerifiedProposal`, and for the same
 	/// reason: an `AuthenticatedContent` is plain wire data — publicly
@@ -118,11 +117,11 @@ extension MLS.RFC9420.Group {
 		return MLS.RFC9420.VerifiedProposal(verified: opened.authenticated)
 	}
 
-	/// D17 step 1 (validate) for a `PublicMessage`-framed commit: run RFC 9420
+	/// Step 1 (validate) for a `PublicMessage`-framed commit: run RFC 9420
 	/// §12.4.2's first framing checks — epoch match, then the membership MAC and
 	/// FramedContent signature (§12.4.2's first three bullets) — and derive the
 	/// epoch DELTA WITHOUT advancing. Public framing consumes no key, so nothing
-	/// is persisted at validation (D17 §1.1). Adjudicate `pending.effects`, then
+	/// is persisted at validation. Adjudicate `pending.effects`, then
 	/// `pending.apply(onto:)` the group you kept operating on.
 	///
 	/// **Never mutates `self`** — it returns a `PendingCommit`, and every state

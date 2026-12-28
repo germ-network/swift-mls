@@ -5,7 +5,7 @@ import MLSExtensions
 import MLSTreeMath
 
 extension MLS {
-	/// A member's identity as this commit presents it (D17 §5.3.1):
+	/// A member's identity as this commit presents it:
 	/// the credential plus the `signature_key` it is bound to. Surfaced old→new so
 	/// the application — RFC 9420's Authentication Service, an app responsibility
 	/// this library never performs itself — can adjudicate a replacement.
@@ -20,8 +20,8 @@ extension MLS {
 	}
 
 	/// One effect a commit had, for the application to adjudicate at the seam
-	/// between validation and apply (slice 4b surfaces the §5.3.1 membership and
-	/// credential effects). Every non-`epochAdvanced` effect is *reported*, never
+	/// between validation and apply, including the §5.3.1 membership and
+	/// credential effects. Every non-`epochAdvanced` effect is *reported*, never
 	/// acted on by the library; validating a credential replacement is the
 	/// application's MUST.
 	public enum CommitEffect: Sendable, Equatable {
@@ -50,10 +50,10 @@ extension MLS {
 		/// the confirmation tag). The terminal `apply` records the consumption
 		/// without advancing; the app tears the group down.
 		///
-		/// `committer` is the commit's sender. On a full eviction it is the only
-		/// report of who removed this device, since `epochAdvanced` is absent; like
-		/// the rest of that delta it is framing-authenticated, not tag-confirmed.
-		/// Reporting it is this implementation's choice, not an RFC 9420 rule.
+		/// `committer` is the commit's sender, and the only report of who removed
+		/// this client, since `epochAdvanced` is absent; like the rest of that delta
+		/// it is framing-authenticated, not tag-confirmed. Reporting it is this
+		/// implementation's choice, not an RFC 9420 rule.
 		case membershipRemoved(leaf: MLS.LeafIndex, committer: MLS.LeafIndex)
 		/// A commit carried an `AppDataUpdate` proposal (draft-ietf-mls-extensions
 		/// §4.7) — the profile surfaces the envelope for the application to act on;

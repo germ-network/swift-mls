@@ -5,12 +5,12 @@ import Testing
 
 @testable import MLSProfileRFC9420
 
-/// D17 slice 4c — the join-side seam. `joining` runs the full §12.4.3.1 Welcome
+/// The join-side seam. `joining` runs the full §12.4.3.1 Welcome
 /// validation and builds the group, but hands it back as a `PendingJoin` so the
 /// app can adjudicate the roster it is about to trust (§5.3.1) before adopting
 /// it with `apply()`. The one-time KeyPackage is reported consumed whether or
 /// not the app applies.
-@Suite("Pending join (D17 4c)")
+@Suite("Pending join")
 struct PendingJoinTests {
 	static let provider = ConstructedRejectionTests.provider
 
@@ -133,8 +133,8 @@ struct PendingJoinTests {
 		let f = try Self.addBob()
 
 		// The app validates but declines — it reads `consumedKeyPackage` and never
-		// calls `apply()`. The KeyPackage is single-use, so it must be deleted even
-		// on decline (D17 §2 L5).
+		// calls `apply()`. The reference is reported even on decline, so the app
+		// can delete a single-use KeyPackage.
 		let pending = try MLS.RFC9420.Group.joining(
 			provider, welcome: f.welcome, credentials: f.bob.joinCredentials,
 			psk: { _ in nil })

@@ -5,12 +5,12 @@ import Testing
 
 @testable import MLSProfileRFC9420
 
-/// D17 slice 1 — the `Transition`/`PendingCommit` foundation (the interleaved-consumption
+/// The `Transition`/`PendingCommit` foundation (the interleaved-consumption
 /// fix). `validating(commit:)` produces an epoch *delta*, and `apply(onto:)`
 /// composes it onto the live group the application kept operating on, so
 /// consumption made while the commit was pending is never rolled back and a
 /// pending applied onto a diverged base is an error, not a fork.
-@Suite("Handshake state machine (D17 §2/§4)")
+@Suite("Handshake state machine")
 struct HandshakeStateMachineTests {
 	static let provider = ConstructedRejectionTests.provider
 
@@ -144,7 +144,7 @@ struct HandshakeStateMachineTests {
 		}
 	}
 
-	/// The lazy `Transition.snapshot()` (D17 §2/H2) is the persisted form of the
+	/// The lazy `Transition.snapshot()` is the persisted form of the
 	/// state to adopt: it restores to a group one epoch past the base, and is
 	/// byte-identical to snapshotting the adopted group directly.
 	@Test("Transition.snapshot() persists the adopted, epoch-advanced group")

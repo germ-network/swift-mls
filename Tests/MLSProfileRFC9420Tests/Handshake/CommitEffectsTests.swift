@@ -5,12 +5,11 @@ import Testing
 
 @testable import MLSProfileRFC9420
 
-/// D18 slice 4b — the §5.3.1 membership/credential effects and eviction. A
+/// The §5.3.1 membership/credential effects and eviction. A
 /// commit reports, at the validate→apply seam, every member it added, removed,
 /// or re-credentialed (§5.3.1: the app is the Authentication Service). A
-/// commit that removes this device's local member evicts it — a terminal
-/// full eviction.
-@Suite("Commit effects & eviction (D18 4b)")
+/// commit that removes this client's own member evicts it, which is terminal.
+@Suite("Commit effects & eviction")
 struct CommitEffectsTests {
 	static let provider = ConstructedRejectionTests.provider
 
