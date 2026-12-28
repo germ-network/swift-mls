@@ -55,12 +55,5 @@ extension MLS {
 		/// `ratchet_tree` (spec/snapshot.md §4.1; format 1's `my_leaf_index`,
 		/// §4.7).
 		case myLeafIndexBlank(UInt32)
-		/// Retained for compatibility, no longer thrown: format 1 had no
-		/// `pending_updates` field, so `makeSnapshot()` refused a `Group` holding
-		/// an uncommitted self-proposed Update rather than silently dropping its
-		/// leaf secret. Format 2 persists pending Updates per membership (and is
-		/// what `makeSnapshot()` now emits), so this case is unreachable; format 1
-		/// is decode-only and never encoded.
-		case pendingUpdatesUnsupported
 	}
 }
