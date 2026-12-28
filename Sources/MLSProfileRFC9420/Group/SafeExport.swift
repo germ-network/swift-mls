@@ -26,12 +26,12 @@ extension MLS.RFC9420.Group {
 		// Built by `installMessageSecrets` on every epoch-entry path and by
 		// `restore`, so this is present for any live or restored group; absence
 		// would be an internal inconsistency, not a caller error.
-		guard var tree = exporterTrees[epochNumber] else {
+		guard var tree = core.exporterTrees[epochNumber] else {
 			throw MLS.RFC9420.GroupError.exporterTreeUnavailable
 		}
 		// Persist the consumed path whether the export succeeds or throws (a
 		// re-export/out-of-range leaves the tree unchanged).
-		defer { exporterTrees[epochNumber] = tree }
+		defer { core.exporterTrees[epochNumber] = tree }
 		return try tree.safeExportSecret(provider, componentID: componentID)
 	}
 

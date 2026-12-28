@@ -303,7 +303,7 @@ struct CommitRejectionTests {
 		var group = f.group
 		var modifiedTree = group.tree
 		try modifiedTree.setLeaf(senderIndex, to: nil)
-		try group.replaceTree(modifiedTree)
+		try group.core.replaceTree(modifiedTree)
 		#expect(throws: MLS.RFC9420.GroupError.blankSenderLeaf) {
 			_ = try group.processing(
 				f.provider, commit: f.commit, proposals: f.store, psk: { _ in nil })

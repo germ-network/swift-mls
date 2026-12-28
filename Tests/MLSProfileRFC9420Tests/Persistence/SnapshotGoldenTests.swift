@@ -175,7 +175,7 @@ struct SnapshotGoldenTests {
 		// The fixture carries no exporter tree; install a fixed frontier so
 		// `makeSnapshot` can run.
 		let epoch = group.context.epoch
-		group.exporterTrees[epoch] = MLS.Extensions.ExporterTree(
+		group.core.exporterTrees[epoch] = MLS.Extensions.ExporterTree(
 			restoringFrontier: [1: try Self.secret(0xE7, 32)])
 		// The fixture holds one epoch, live chains with no skipped keys, and no
 		// own send or pending update; add fixed state so the digest covers those

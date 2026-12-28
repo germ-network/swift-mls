@@ -23,7 +23,7 @@ struct RetentionTests {
 		let joinEpoch = f.group.context.epoch
 		let updated = try f.group.processing(
 			f.provider, commit: f.commit, proposals: f.store, psk: { _ in nil })
-		#expect(updated.resumptionPsks.keys.sorted() == [joinEpoch, joinEpoch + 1])
+		#expect(updated.core.resumptionPsks.keys.sorted() == [joinEpoch, joinEpoch + 1])
 	}
 
 	/// Depth 0 keeps only the current epoch's resumption PSK. Pruning runs
@@ -36,10 +36,10 @@ struct RetentionTests {
 		group.retention = .init(resumptionPskDepth: 0)
 		// Setting the policy prunes immediately -- but the only entry is
 		// the current epoch's, which depth 0 retains.
-		#expect(group.resumptionPsks.count == 1)
+		#expect(group.core.resumptionPsks.count == 1)
 		let updated = try group.processing(
 			f.provider, commit: f.commit, proposals: f.store, psk: { _ in nil })
-		#expect(updated.resumptionPsks.keys.sorted() == [updated.context.epoch])
+		#expect(updated.core.resumptionPsks.keys.sorted() == [updated.context.epoch])
 	}
 
 	/// Lowering the policy on a group that never processes another commit
@@ -50,9 +50,9 @@ struct RetentionTests {
 		let f = try CommitRejectionTests.fixture()
 		var group = try f.group.processing(
 			f.provider, commit: f.commit, proposals: f.store, psk: { _ in nil })
-		#expect(group.resumptionPsks.count == 2)
+		#expect(group.core.resumptionPsks.count == 2)
 		group.retention = .init(resumptionPskDepth: 0)
-		#expect(group.resumptionPsks.keys.sorted() == [group.context.epoch])
+		#expect(group.core.resumptionPsks.keys.sorted() == [group.context.epoch])
 	}
 
 	/// §7.5: "After processing the update, each recipient MUST delete

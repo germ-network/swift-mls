@@ -401,7 +401,7 @@ struct SignerSeamTests {
 	func refusedEpochExhaustionRequestsNoLeafSignature() throws {
 		let pair = try ProposalValidationTests.pair()
 		var group = pair.groupA
-		group.context.epoch = .max
+		group.core.context.epoch = .max
 		Self.expectRefusedBeforeSigning(
 			MLS.RFC9420.GroupError.epochExhausted, group: group, alice: pair.alice,
 			randomness: try .generate(Self.provider))

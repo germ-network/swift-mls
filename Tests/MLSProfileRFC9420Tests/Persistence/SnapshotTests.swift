@@ -46,7 +46,7 @@ struct SnapshotTests {
 		let epoch = group.context.epoch
 		// §4.3: node_secrets MAY be empty. Force the fully-consumed state and
 		// confirm the empty CBOR map round-trips (spec/snapshot.md §3).
-		group.messageSecrets[epoch]!.tree = MLS.SecretTree.ConsumingSecretTree(
+		group.core.messageSecrets[epoch]!.tree = MLS.SecretTree.ConsumingSecretTree(
 			restoringNodeSecrets: [:], leafCount: group.tree.leafCount)
 		let snapshot = try group.makeSnapshot()
 		#expect(
@@ -62,8 +62,8 @@ struct SnapshotTests {
 	func freshGroupRoundTrips() throws {
 		let group = try SelfInteropTests.createGroup(try SelfInteropTests.member("solo"))
 		let epoch = group.context.epoch
-		#expect(group.messageSecrets[epoch]!.chains.isEmpty)
-		#expect(!group.messageSecrets[epoch]!.tree.nodeSecrets.isEmpty)
+		#expect(group.core.messageSecrets[epoch]!.chains.isEmpty)
+		#expect(!group.core.messageSecrets[epoch]!.tree.nodeSecrets.isEmpty)
 		try expectRoundTrips(group)
 	}
 
@@ -80,8 +80,8 @@ struct SnapshotTests {
 		_ = try duo.groupB.unprotect(Self.provider, message: first)
 
 		let epoch = duo.groupB.context.epoch
-		#expect(duo.groupB.messageSecrets[epoch]!.chains.count >= 2)  // both ratchets
-		#expect(!duo.groupB.messageSecrets[epoch]!.tree.nodeSecrets.isEmpty)
+		#expect(duo.groupB.core.messageSecrets[epoch]!.chains.count >= 2)  // both ratchets
+		#expect(!duo.groupB.core.messageSecrets[epoch]!.tree.nodeSecrets.isEmpty)
 
 		try expectRoundTrips(duo.groupB)
 
@@ -113,7 +113,7 @@ struct SnapshotTests {
 		try duo.groupB.process(
 			Self.provider, privateCommit: framed, proposals: .init(), psk: { _ in nil })
 
-		#expect(duo.groupB.messageSecrets.count >= 2)
+		#expect(duo.groupB.core.messageSecrets.count >= 2)
 		try expectRoundTrips(duo.groupB)
 	}
 
@@ -133,16 +133,16 @@ struct SnapshotTests {
 		// by the received message.
 		let chainKey = Group.MessageSecrets.ChainKey(
 			leaf: MLS.LeafIndex(value: 0), isHandshake: false)
-		#expect(group.messageSecrets[epoch]!.chains[chainKey] != nil)
+		#expect(group.core.messageSecrets[epoch]!.chains[chainKey] != nil)
 
 		let nk = Self.provider.aeadKeySize
 		let nn = Self.provider.aeadNonceSize
 		// Retire the chain the way the ratchet does: head consumed with nothing
 		// retainable (headSecret nil, headGeneration wrapped to 0), and a
 		// still-valid generation retained in `skipped`.
-		group.messageSecrets[epoch]!.chains[chainKey]!.headSecret = nil
-		group.messageSecrets[epoch]!.chains[chainKey]!.headGeneration = 0
-		group.messageSecrets[epoch]!.chains[chainKey]!.skipped = [
+		group.core.messageSecrets[epoch]!.chains[chainKey]!.headSecret = nil
+		group.core.messageSecrets[epoch]!.chains[chainKey]!.headGeneration = 0
+		group.core.messageSecrets[epoch]!.chains[chainKey]!.skipped = [
 			3: (
 				key: SecretBytes(randomByteCount: nk),
 				nonce: Data(Self.provider.randomBytes(nn))
@@ -162,7 +162,8 @@ struct SnapshotTests {
 		// on-wire 2^32, not the narrowed 0 — so this restore SUCCEEDS. Were the
 		// check run after narrowing, `3 < 0` is false and it would throw.
 		let restored = try Group.restore(from: snapshot, Self.provider)
-		let restoredChain = try #require(restored.messageSecrets[epoch]!.chains[chainKey])
+		let restoredChain = try #require(
+			restored.core.messageSecrets[epoch]!.chains[chainKey])
 		#expect(restoredChain.headSecret == nil)
 		#expect(restoredChain.headGeneration == 0)
 		#expect(restoredChain.skipped[3] != nil)
@@ -567,15 +568,16 @@ struct SnapshotTests {
 		}
 		try duo.groupB.process(
 			Self.provider, privateCommit: framed, proposals: .init(), psk: { _ in nil })
-		#expect(duo.groupB.messageSecrets.count >= 2)
+		#expect(duo.groupB.core.messageSecrets.count >= 2)
 
 		let current = duo.groupB.context.epoch
 		duo.groupB.retention = .init(messageSecretsDepth: 0)
-		#expect(duo.groupB.messageSecrets.count >= 2)  // still unpruned in the live group
+		// still unpruned in the live group
+		#expect(duo.groupB.core.messageSecrets.count >= 2)
 
 		let restored = try Group.restore(from: try duo.groupB.archive(), Self.provider)
-		#expect(restored.messageSecrets.count == 1)
-		#expect(restored.messageSecrets[current] != nil)
+		#expect(restored.core.messageSecrets.count == 1)
+		#expect(restored.core.messageSecrets[current] != nil)
 	}
 
 	// MARK: - Field-classification guard

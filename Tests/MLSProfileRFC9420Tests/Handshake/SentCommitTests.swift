@@ -147,10 +147,10 @@ struct SentCommitTests {
 			Issue.record("expected a privateMessage-framed commit")
 			return
 		}
-		#expect(alice.messageSecrets[baseEpoch] != nil)
+		#expect(alice.core.messageSecrets[baseEpoch] != nil)
 		var advanced = try sent.takePending().apply(onto: alice).group
 		#expect(advanced.context.epoch == baseEpoch + 1)
-		#expect(advanced.messageSecrets[baseEpoch] == nil)
+		#expect(advanced.core.messageSecrets[baseEpoch] == nil)
 		#expect(
 			throws: MLS.RFC9420.GroupError.messageFromUnretainedEpoch(epoch: baseEpoch)
 		) {

@@ -22,50 +22,21 @@ extension MLS.RFC9420 {
 		var membership: Membership
 
 		// Convenience accessors for the group-wide state in `core`.
-		public internal(set) var context: GroupContext {
-			get { core.context }
-			set { core.context = newValue }
-		}
+		public var context: GroupContext { core.context }
 		package var tree: MLS.RFC9420.RatchetTree {
 			core.tree
 		}
-
-		package mutating func replaceTree(_ newTree: MLS.RFC9420.RatchetTree) throws {
-			try core.replaceTree(newTree)
-		}
-		public internal(set) var interimTranscriptHash: Data {
-			get { core.interimTranscriptHash }
-			set { core.interimTranscriptHash = newValue }
-		}
-		public internal(set) var epoch: EpochSecrets {
-			get { core.epoch }
-			set { core.epoch = newValue }
-		}
+		public var interimTranscriptHash: Data { core.interimTranscriptHash }
+		public var epoch: EpochSecrets { core.epoch }
 		/// See `RetentionPolicy`. Lowering it prunes immediately (via `core`'s
 		/// own `didSet`), not at the next commit.
 		public var retention: RetentionPolicy {
 			get { core.retention }
 			set { core.retention = newValue }
 		}
-		var resumptionPsks: [UInt64: SecretBytes] {
-			get { core.resumptionPsks }
-			set { core.resumptionPsks = newValue }
-		}
-		var messageSecrets: [UInt64: MessageSecrets] {
-			get { core.messageSecrets }
-			set { core.messageSecrets = newValue }
-		}
-		var exporterTrees: [UInt64: MLS.Extensions.ExporterTree] {
-			get { core.exporterTrees }
-			set { core.exporterTrees = newValue }
-		}
 
 		/// This client's leaf.
 		public var myLeafIndex: MLS.LeafIndex { membership.leafIndex }
-
-		mutating func pruneResumptionPsks(currentEpoch: UInt64) {
-			core.pruneResumptionPsks(currentEpoch: currentEpoch)
-		}
 
 		init(core: GroupCore, membership: Membership) {
 			self.core = core

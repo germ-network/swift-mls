@@ -29,20 +29,14 @@ extension MLS.RFC9420 {
 			state.tree
 		}
 
-		package mutating func replaceTree(_ newTree: MLS.RFC9420.RatchetTree) throws {
+		mutating func replaceTree(_ newTree: MLS.RFC9420.RatchetTree) throws {
 			state.replaceTree(
 				newTree, memberViews: try EngineProjection.memberViews(of: newTree))
 		}
 
-		public internal(set) var interimTranscriptHash: Data {
-			get { state.interimTranscriptHash }
-			set { state.interimTranscriptHash = newValue }
-		}
+		public var interimTranscriptHash: Data { state.interimTranscriptHash }
 
-		public internal(set) var epoch: Group.EpochSecrets {
-			get { state.epoch }
-			set { state.epoch = newValue }
-		}
+		public var epoch: Group.EpochSecrets { state.epoch }
 
 		/// See `Group.RetentionPolicy`. Lowering it prunes immediately, not at the next
 		/// commit — a group that never processes another commit must still be
@@ -55,10 +49,7 @@ extension MLS.RFC9420 {
 		/// `resumption_psk` for recent epochs, keyed by epoch — bounded by
 		/// `retention.resumptionPskDepth`. Held zeroizing; the single retained
 		/// representation of each epoch's resumption PSK.
-		var resumptionPsks: [UInt64: SecretBytes] {
-			get { state.resumptionPsks }
-			set { state.resumptionPsks = newValue }
-		}
+		var resumptionPsks: [UInt64: SecretBytes] { state.resumptionPsks }
 
 		/// Per-epoch application-message state (secret tree, ratchets, epoch
 		/// snapshots) — the §9.2 consuming store, bounded by
@@ -74,10 +65,6 @@ extension MLS.RFC9420 {
 		var exporterTrees: [UInt64: MLS.Extensions.ExporterTree] {
 			get { state.exporterTrees }
 			set { state.exporterTrees = newValue }
-		}
-
-		mutating func pruneResumptionPsks(currentEpoch: UInt64) {
-			state.pruneResumptionPsks(currentEpoch: currentEpoch)
 		}
 
 		init(state: MLS.GroupEngine.Core<EngineProjection>) {

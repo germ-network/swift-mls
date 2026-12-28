@@ -98,8 +98,8 @@ struct HandshakeStateMachineTests {
 		bob = try pending.apply(onto: bob).group
 
 		#expect(bob.context.epoch == newEpoch)
-		#expect(bob.resumptionPsks[newEpoch] != nil)
-		#expect(Array(bob.exporterTrees.keys) == [newEpoch])
+		#expect(bob.core.resumptionPsks[newEpoch] != nil)
+		#expect(Array(bob.core.exporterTrees.keys) == [newEpoch])
 	}
 
 	/// A pending applied onto a live group that has moved past its base throws

@@ -34,7 +34,7 @@ struct EpochExhaustionTests {
 		let alice = try SelfInteropTests.member("alice")
 		let bob = try SelfInteropTests.member("bob")
 		var group = try SelfInteropTests.createGroup(alice)
-		group.context.epoch = .max
+		group.core.context.epoch = .max
 		for includePath in [true, false] {
 			#expect(throws: MLS.RFC9420.GroupError.epochExhausted) {
 				_ = try group.commit(
@@ -50,8 +50,8 @@ struct EpochExhaustionTests {
 	func validatingAtMaximumEpochThrowsEpochExhausted() throws {
 		var pair = try ProposalValidationTests.pair()
 		let carol = try SelfInteropTests.member("carol")
-		pair.groupA.context.epoch = .max
-		pair.groupB.context.epoch = .max
+		pair.groupA.core.context.epoch = .max
+		pair.groupB.core.context.epoch = .max
 		let message = try ConstructedRejectionTests.craftedCommit(
 			.init(alice: pair.alice, groupA: pair.groupA, groupB: pair.groupB),
 			proposals: [.proposal(.add(carol.keyPackage))], path: nil)
