@@ -8,16 +8,15 @@ import MLSTreeKEM
 import SecretBytes
 
 extension MLS.RFC9420 {
-	/// The client-agnostic half of a group (D18): everything that is identical
+	/// The client-agnostic half of a group: everything that is identical
 	/// for every member — the `GroupContext`, public tree, transcript hash,
 	/// epoch secrets, resumption PSKs, the receive-side message-secret state
 	/// (the consuming secret tree and remote senders' ratchet chains), and the
 	/// exporter tree. The `Group` an app holds is
 	/// `Group { core, membership }`.
 	///
-	/// Slice 1a keeps the per-epoch `MessageSecrets` whole here; the send-side
-	/// slice moves each local leaf's own chains and send positions onto its
-	/// `Membership`, leaving only remote chains + the secret tree here.
+	/// The per-epoch `MessageSecrets` here hold remote senders' chains and
+	/// the secret tree; the client's own send chains are on its `Membership`.
 	public struct GroupCore: Sendable {
 		var state: MLS.GroupEngine.Core<EngineProjection>
 

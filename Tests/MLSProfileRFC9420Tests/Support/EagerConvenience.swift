@@ -6,7 +6,7 @@ import SecretBytes
 
 @testable import MLSProfileRFC9420
 
-// Test-only eager convenience over the D17 two-step handshake API.
+// Test-only eager convenience over the two-step handshake API.
 //
 // The library's public surface is the two-step contract: `commit` /
 // `validating` / `joining` return a pending, and applying it advances the group. Most
@@ -59,8 +59,8 @@ extension MLS.RFC9420.Group {
 	/// (the delta is empty and terminal) throws
 	/// `removedFromGroup`, the pre-two-step signal the eager convenience gave; an
 	/// ordinary commit applies normally. The public two-step
-	/// `validating(commit:)` surfaces a full eviction as a `membershipRemoved`
-	/// effect instead (D17 §5) — this throw is a test-helper convenience.
+	/// `validating(commit:)` surfaces an eviction as a `membershipRemoved`
+	/// effect instead — this throw is a test-helper convenience.
 	private mutating func adopt(
 		_ pending: consuming MLS.RFC9420.PendingCommit
 	) throws {
@@ -85,7 +85,7 @@ extension MLS.RFC9420.Group {
 
 	/// Non-mutating public-framed receive: the value-returning twin of
 	/// `process(commit:)`. Returns the advanced group (throws `removedFromGroup`
-	/// on a full self-eviction), leaving the receiver untouched.
+	/// on an eviction), leaving the receiver untouched.
 	func processing(
 		_ provider: any MLS.CipherSuiteProvider,
 		commit message: MLS.RFC9420.PublicMessage,

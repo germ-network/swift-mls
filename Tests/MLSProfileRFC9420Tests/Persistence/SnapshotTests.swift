@@ -210,7 +210,7 @@ struct SnapshotTests {
 		var snapshot = try SelfInteropTests.createGroup(
 			try SelfInteropTests.member("solo")
 		).makeSnapshot()
-		// Format 2: tree_secret_keys is per-membership; the solo group's creator
+		// Format 2: tree_secret_keys is in the membership entry; the solo group's creator
 		// is leaf 0, the membership map key.
 		snapshot.memberships.entries[0]!.treeSecretKeys = MLS.RFC9420.IntegerKeyedMap([:])
 		#expect(
@@ -483,7 +483,7 @@ struct SnapshotTests {
 			Self.provider, applicationData: Data("first".utf8),
 			signingKey: duo.alice.signingKey)
 		let epoch = duo.groupA.context.epoch
-		// The own send position is per-membership now (slice 3b).
+		// The own send position is on the membership.
 		#expect(duo.groupA.membership.ownSend.epoch == epoch)
 		#expect(duo.groupA.membership.ownSend.nextGeneration(isHandshake: false) == 1)
 
@@ -713,7 +713,7 @@ struct SnapshotTests {
 			Group.SkippedKeyArchive(key: secret, nonce: Data([0])),
 			["key": .secret, "nonce": .plain])
 
-		// §4 own send state (slice 3b): the ratchets nest their own secret fields;
+		// §4 own send state: the ratchets nest their own secret fields;
 		// at this level each field is a plain sub-struct. The send positions are
 		// the chains' head generations, not a separate field.
 		assertClassification(

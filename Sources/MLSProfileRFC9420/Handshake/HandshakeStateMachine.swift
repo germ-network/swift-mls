@@ -34,7 +34,7 @@ extension MLS.RFC9420 {
 	/// transition.
 	public struct Transition<Output: ~Copyable & Sendable>: ~Copyable, Sendable {
 		/// The state to adopt. Adopting it and persisting `snapshot()` together
-		/// is a MUST-level contract (D17 §3) — the type cannot force it.
+		/// is a MUST-level contract (spec/snapshot.md §6) — the type cannot force it.
 		@inline(never) public var group: Group { storedGroup }
 		private let storedGroup: Group
 		private let storedOutput: Output
@@ -68,7 +68,7 @@ extension MLS.RFC9420 {
 		public let roster: [RosterEntry]
 	}
 
-	/// A validated but not-yet-adopted join (slice 4c) — the join twin of
+	/// A validated but not-yet-adopted join — the join twin of
 	/// `PendingCommit`. `joining` performs the full RFC 9420 §12.4.3.1 Welcome
 	/// validation and builds the group, but hands it back through this seam so the
 	/// application (the Authentication Service) can adjudicate `roster` — the
@@ -79,14 +79,14 @@ extension MLS.RFC9420 {
 	/// (read `context.groupID`), and excluding the joiner's own leaf from AS
 	/// validation / reading `signer` relative to itself.
 	///
-	/// `consumedKeyPackage` is the reference of the one-time KeyPackage this join
-	/// used. The KeyPackage's private halves are app-held state (never on the
-	/// wire); a KeyPackage is single-use (RFC 9420 §10/§16.8: SHOULD NOT be reused,
-	/// last-resort excepted), and D17 §2 L5 makes deletion a MUST for this
-	/// library's apps — so this is reported **whether or not the app applies**, and
-	/// an app that declines the join must still delete it. (A `joining` that
-	/// *throws* reports nothing; the app holds the KeyPackage and decides whether
-	/// to burn it on a validation failure.)
+	/// `consumedKeyPackage` is the reference of the joiner's own KeyPackage, the
+	/// one this join used. Its private halves are app-held state (never on the
+	/// wire). A KeyPackage SHOULD NOT be reused unless it is a last-resort one
+	/// (RFC 9420 §10, §16.8), so the reference is reported **whether or not the
+	/// app applies**: the app deletes a single-use KeyPackage either way, and
+	/// keeps a last-resort one. (A `joining` that *throws* reports nothing; the
+	/// app holds the KeyPackage and decides what to do with it on a validation
+	/// failure.)
 	public struct PendingJoin: ~Copyable, Sendable {
 		@inline(never) public var roster: [RosterEntry] { storedRoster }
 		public let signer: MLS.LeafIndex
@@ -219,7 +219,7 @@ extension MLS.RFC9420 {
 	/// `Group`. `apply(onto:)` composes it onto the *live* group the
 	/// application has kept operating on, taking that group's (more-consumed)
 	/// retained message-secret stores — so consumption made while the commit
-	/// was pending is never rolled back (D17 §4). Non-copyable, and
+	/// was pending is never rolled back. Non-copyable, and
 	/// `apply` is `consuming`: a pending applies at most once, and applying it
 	/// onto a group that has moved past its base throws `staleBase` rather than
 	/// forking.
@@ -236,7 +236,7 @@ extension MLS.RFC9420 {
 		let opened: OpenedCommit?
 
 		/// The **entire** `GroupContext` this delta was validated against;
-		/// `apply(onto:)` requires `live.context == base` (D17 §4).
+		/// `apply(onto:)` requires `live.context == base`.
 		@inline(never) public var base: GroupContext { delta.base }
 
 		// `newContext` and `newTree` are the delta's **public** half: the
@@ -274,7 +274,7 @@ extension MLS.RFC9420 {
 			self.opened = opened
 		}
 
-		/// Compose the epoch advance onto `live` (D17 §4). The new-epoch state
+		/// Compose the epoch advance onto `live`. The new-epoch state
 		/// comes from the delta; the retained **old**-epoch message-secret
 		/// stores and resumption PSKs come from `live` (more consumed than at
 		/// validation); `pendingUpdate` is cleared by the epoch advance;

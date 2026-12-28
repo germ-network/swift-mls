@@ -133,7 +133,7 @@ Beyond the spec, this implementation also: checks by-reference Adds and a
 `key_package` creator leaf against the same time; runs §12.4.2's pre-merge key
 checks when sending; enforces §16.7's key distinctness on every commit's final
 tree (a tree already holding a duplicate fails every later commit); reports the
-committer on `membershipRemoved`, including on a full eviction; and throws
+committer on `membershipRemoved`; and throws
 `GroupError.epochExhausted` at epoch `UInt64.max`.
 
 ---

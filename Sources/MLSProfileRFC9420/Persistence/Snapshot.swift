@@ -34,10 +34,10 @@ extension MLS.RFC9420.Group {
 	/// `SecretArchive` from `archive()`. Sealing is out of this format's scope
 	/// (spec/snapshot.md §7): the library never holds a key for its own state.
 	///
-	/// **Format 2** (D18, the client-aware shape): a client-agnostic `core` plus
-	/// one `MembershipArchive` per local membership, keyed by leaf index — each
-	/// with its own tree-path secret keys and pending self-Update. `makeSnapshot`
-	/// always emits format 2. Format 1 (the flat, single-membership
+	/// **Format 2**: a client-agnostic `core` plus the client's
+	/// `MembershipArchive`, keyed by its leaf index, with its tree-path secret
+	/// keys and pending self-Update. `makeSnapshot` always emits format 2.
+	/// Format 1 (the flat, single-membership
 	/// `SnapshotFormat1`) is retained **decode-only**, for archives produced
 	/// before the split — chiefly the deployed `export_for_swift()` migration
 	/// source (#49); a format-1 archive restores to a group with exactly one
@@ -61,9 +61,9 @@ extension MLS.RFC9420.Group {
 // MARK: - Encode
 
 extension MLS.RFC9420.Group {
-	/// Builds the format-2 `Snapshot` of this group's current state (D18): a
-	/// client-agnostic `core` plus one entry per local membership, keyed by leaf
-	/// index. Unlike format 1, it persists the membership's pending self-Update,
+	/// Builds the format-2 `Snapshot` of this group's current state: a
+	/// client-agnostic `core` plus the client's membership entry, keyed by its
+	/// leaf index. Unlike format 1, it persists the membership's pending self-Update,
 	/// so an outstanding self-Update is not refused — the format-1
 	/// `pendingUpdatesUnsupported` guard is gone.
 	public func makeSnapshot() throws -> Snapshot {

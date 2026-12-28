@@ -30,9 +30,9 @@ extension MLS.RFC9420.Group {
 		}
 	}
 
-	/// Restores a group from a decoded **format 2** `Snapshot` (D18): validates
+	/// Restores a group from a decoded **format 2** `Snapshot`: validates
 	/// the core section (spec/snapshot.md §4.1.1/§4.3 cross-consistency MUSTs)
-	/// and each membership, then composes them. Every failure is a thrown
+	/// and the membership, then composes them. Every failure is a thrown
 	/// `SnapshotError` (or a propagated codec/tree error), never a trap. A
 	/// context epoch at or above ``GroupContext/restoreEpochLimit`` throws
 	/// ``MLS/RFC9420/GroupError/epochOutOfRange(_:)``.
@@ -45,9 +45,8 @@ extension MLS.RFC9420.Group {
 		let (core, tree) = try Self.restoredCore(snapshot.core, provider)
 		let context = core.context
 
-		// D18: at least one membership (spec/snapshot.md §4.1: `memberships` is
-		// never empty). A decoded archive is wire-reachable, so an empty
-		// map throws rather than trapping.
+		// spec/snapshot.md §4.1: `memberships` holds exactly one entry. A decoded
+		// archive is wire-reachable, so any other count throws rather than trapping.
 		guard !snapshot.memberships.entries.isEmpty else {
 			throw MLS.RFC9420.SnapshotError.unexpectedlyEmpty(field: "memberships")
 		}

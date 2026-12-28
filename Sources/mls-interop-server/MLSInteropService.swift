@@ -40,7 +40,7 @@
 			var signingKey: MLS.SignatureSecretKey
 			var suite: MLS.CipherSuite
 		}
-		/// D17 §2.2: a `PendingCommit` is `~Copyable`, so it cannot be a struct
+		/// A `PendingCommit` is `~Copyable`, so it cannot be a struct
 		/// field of the `ClientState` stored in `entries`. A reference slot holds
 		/// it instead; the delta is composed onto the *live* group at
 		/// HandlePendingCommit, so any state the group advanced between constructing
@@ -54,7 +54,7 @@
 			var group: MLS.RFC9420.Group
 			var credentials: Credentials
 			// The un-applied commit awaiting the runner's confirmation, held by
-			// reference (D17 §2.2) so a copy of `ClientState` shares it. Applied onto
+			// reference so a copy of `ClientState` shares it. Applied onto
 			// the live group at HandlePendingCommit.
 			let pendingCommit = PendingCommitSlot()
 		}
@@ -258,7 +258,7 @@
 
 			let externalTree: Data? =
 				request.ratchetTree.isEmpty ? nil : request.ratchetTree
-			// D17: joining validates the Welcome and yields a PendingJoin; the harness
+			// `joining` validates the Welcome and yields a PendingJoin; the harness
 			// adopts it immediately (the runner adjudicates the roster elsewhere).
 			let group = try MLS.RFC9420.Group.joining(
 				p, welcome: welcome,
@@ -457,7 +457,7 @@
 					return try SecretBytes(bytes: bytes)
 				})
 			// Public framing consumes no key, so `state.group` is unchanged until
-			// the runner confirms. Store the un-applied pending (D17 §2.2): it is
+			// the runner confirms. Store the un-applied pending: it is
 			// composed onto the live group at HandlePendingCommit, not pre-applied here.
 			let commitMessage = outgoing.message
 			let welcome = outgoing.welcome
@@ -526,7 +526,7 @@
 				case .publicMessage(let commit) = try MLS.RFC9420.Message(
 					from: &commitReader)
 			else { throw invalid("commit is not a public message") }
-			// D17 two-step receive: validating computes the epoch delta (public
+			// Two-step receive: validating computes the epoch delta (public
 			// framing consumes nothing, so no Transition), apply composes it onto
 			// the live group.
 			let pending = try state.group.validating(
@@ -539,10 +539,10 @@
 			let transition = try pending.apply(onto: state.group)
 			let advanced = transition.group
 			let effects = transition.takeOutput()
-			// A full self-eviction is terminal: the sole local membership was
-			// removed, apply did not advance the epoch, and the app tears the group
-			// down (D17 §5). The pre-two-step receive signalled this by throwing
-			// `removedFromGroup`; preserve that signal for the harness.
+			// An eviction is terminal: the local membership was removed, apply did
+			// not advance the epoch, and the app tears the group down. The
+			// pre-two-step receive signalled this by throwing `removedFromGroup`;
+			// preserve that signal for the harness.
 			if effects.events.contains(where: {
 				if case .membershipRemoved = $0 { return true }
 				return false
@@ -566,7 +566,7 @@
 			guard let pending = state.pendingCommit.pending.take() else {
 				throw invalid("no pending commit for state \(request.stateID)")
 			}
-			// D17 §2.2: compose the delta onto the *live* group (staleBase if it
+			// Compose the delta onto the *live* group (staleBase if it
 			// moved past the commit's base), not a pre-applied successor.
 			var advanced = state
 			advanced.group = try pending.apply(onto: state.group).group
