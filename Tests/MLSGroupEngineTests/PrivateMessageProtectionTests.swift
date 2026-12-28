@@ -211,11 +211,11 @@ import Testing
 
 	private static func open(
 		_ receiver: inout Core, _ envelope: MLS.PrivateMessage,
-		localLeaves: [MLS.LeafIndex] = [local],
+		localLeaf: MLS.LeafIndex = local,
 		verify: (Core.OpenedPrivateMessage<Data>) throws -> Void = { _ in }
 	) throws -> Core.OpenedPrivateMessage<Data> {
 		try receiver.openPrivate(
-			envelope, localLeaves: localLeaves, provider,
+			envelope, localLeaf: localLeaf, provider,
 			decode: { try Data($0.readBytes(body.count)) },
 			verify: {
 				try verify($0)
@@ -274,7 +274,7 @@ import Testing
 		let message = try Self.messages(from: Self.remote, count: 1)[0]
 		var receiver = try Self.core()
 		#expect(throws: MLS.GroupError.cannotDecryptOwnMessage) {
-			try Self.open(&receiver, message, localLeaves: [Self.local, Self.remote])
+			try Self.open(&receiver, message, localLeaf: Self.remote)
 		}
 		#expect(Self.chain(receiver, leaf: Self.remote) == nil)
 		#expect(Self.chain(receiver, leaf: Self.remote, isHandshake: true) == nil)

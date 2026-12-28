@@ -32,7 +32,7 @@ extension MLS.RFC9420 {
 		/// Group.insertMigratedOwnUpdate` was given one directly rather than
 		/// finding it already in the group's `pendingUpdate` — not `public`,
 		/// so no API reads a member's own secret out of the store this way.
-		/// the engine's sibling decap falls back to it only when no
+		/// the engine's decap falls back to it only when no
 		/// group-held pending pair covers the leaf a commit installs.
 		var migratedLeafSecret: MLS.HpkeSecretKey? = nil
 	}
@@ -153,10 +153,7 @@ extension MLS.RFC9420 {
 		/// applied, and processing fails, just not necessarily with that same
 		/// named error. If a verified copy of the real proposal is later
 		/// `insert`ed into the same store, `insert` refuses it (this method
-		/// records `ref` as migrated for that comparison). See
-		/// `Group.insertMigratedOwnUpdate`'s own doc comment for the different,
-		/// worse risk when a SIBLING local membership is the one committing a
-		/// wrongly-paired entry.
+		/// records `ref` as migrated for that comparison).
 		mutating func insertMigratedOwnUpdate(
 			_ ref: MLS.HashReference, _ proposal: StoredProposal
 		) throws {

@@ -32,16 +32,16 @@ import Testing
 	}
 
 	/// A group whose leaves hold real HPKE keys (a slot is its key's bytes),
-	/// with every leaf in `locals` held by this device.
+	/// with the leaf `local` held by this client.
 	struct Group {
 		var core: Core
-		var memberships: [MLS.Membership]
+		var membership: MLS.Membership
 		let provider: SpyKeyProvider
 		let keys: [Keys]
 	}
 
 	private func makeGroup(
-		leaves: Int, locals: [UInt32], rejected: Set<MLS.HpkePublicKey> = []
+		leaves: Int, local: UInt32, rejected: Set<MLS.HpkePublicKey> = []
 	) throws -> Group {
 		let provider = SpyKeyProvider(rejectedKeys: rejected)
 		let keys = try (0..<leaves).map { _ in try provider.hpkeGenerateKeyPair() }
@@ -64,10 +64,9 @@ import Testing
 			tree: tree, memberViews: try syntheticMembers(of: tree),
 			interimTranscriptHash: Data(),
 			epoch: epochSecrets, resumptionPsks: [:], messageSecrets: [:])
-		let memberships = locals.map {
-			MLS.Membership(leafIndex: index($0), secretKeys: [2 * $0: keys[Int($0)].0])
-		}
-		return Group(core: core, memberships: memberships, provider: provider, keys: keys)
+		let membership = MLS.Membership(
+			leafIndex: index(local), secretKeys: [2 * local: keys[Int(local)].0])
+		return Group(core: core, membership: membership, provider: provider, keys: keys)
 	}
 
 	private func randomness(
@@ -96,23 +95,23 @@ import Testing
 	/// from the randomness' key, `frame` records its path and returns
 	/// `trace.transcriptInput`, `keyFor` is the slot's own key.
 	private func construct(
-		_ group: Group, committer: UInt32 = 0, proposals: [SyntheticProposal] = [],
+		_ group: Group, proposals: [SyntheticProposal] = [],
 		path: (
 			firstPathSecret: SecretBytes, leafKey: MLS.HpkePublicKey,
 			leafSecretKey: MLS.HpkeSecretKey
 		)?? = .none,
-		requiresPath: Bool = false, locals: [MLS.Membership]? = nil,
-		migrated: [MLS.HpkePublicKey: MLS.HpkeSecretKey] = [:],
+		requiresPath: Bool = false,
 		psk: (MLS.PreSharedKeyIdentifier) throws -> SecretBytes? = { _ in nil },
 		trace: Trace = Trace(),
 		keyFor: ((UInt32, TagSlot) -> MLS.HpkePublicKey?)? = nil,
 		tweakLeaf: (inout SyntheticLeaf) -> Void = { _ in }
 	) throws -> MLS.GroupEngine.ConstructedCommit<SyntheticProjection> {
 		let pathRandomness = try path ?? randomness(group)
+		let committer = group.membership.leafIndex.value
 		return try group.core.constructedCommit(
-			committer: index(committer), proposals: self.list(committer, proposals),
+			proposals: self.list(committer, proposals),
 			pathRandomness: pathRandomness, requiresPath: requiresPath,
-			memberships: locals ?? group.memberships, migratedUpdateSecrets: migrated,
+			membership: group.membership,
 			psk: psk, currentTime: nil, provider: group.provider,
 			keyFor: { node, slot in
 				trace.askedNodes.append(node)
@@ -174,7 +173,7 @@ import Testing
 	@Test func receivedPathLeafIsStoredAsItsRecordView() throws {
 		let nonCanonical = MLS.Credential.other(
 			type: MLS.CredentialType(.basic), data: Data("x".utf8))
-		let group = try makeGroup(leaves: 2, locals: [0])
+		let group = try makeGroup(leaves: 2, local: 0)
 		let trace = Trace()
 		let constructed = try construct(
 			group, trace: trace, tweakLeaf: { $0.view.credential = nonCanonical })
@@ -183,7 +182,7 @@ import Testing
 
 		let received = try group.core.validatedCommit(
 			input(trace, tag: constructed.confirmationTag),
-			memberships: [receiver], psk: { _ in nil }, currentTime: nil,
+			membership: receiver, psk: { _ in nil }, currentTime: nil,
 			provider: group.provider
 		).takeDelta()
 
@@ -198,7 +197,7 @@ import Testing
 	/// processing the same commit: same new context (so the provisional tree
 	/// hash covered the signed leaf), tree and commit secret.
 	@Test func constructedCommitValidatesAtAnotherMembership() throws {
-		let group = try makeGroup(leaves: 3, locals: [0])
+		let group = try makeGroup(leaves: 3, local: 0)
 		let trace = Trace()
 		let proposals = [newMember()]
 		let constructed = try construct(group, proposals: proposals, trace: trace)
@@ -208,20 +207,20 @@ import Testing
 		let receiver = MLS.Membership(
 			leafIndex: index(1), secretKeys: [2: group.keys[1].0])
 		let validated = try group.core.validatedCommit(
-			input(trace, proposals: proposals, tag: tag), memberships: [receiver],
+			input(trace, proposals: proposals, tag: tag), membership: receiver,
 			psk: { _ in nil }, currentTime: nil, provider: group.provider)
 		let theirs = validated.takeDelta()
 		#expect(mine.newContext == theirs.newContext)
 		#expect(
 			try mine.newTree.treeHash(group.provider)
 				== theirs.newTree.treeHash(group.provider))
-		#expect(theirs.newSecretKeysByLeaf[index(1)]?[3] != nil)
+		#expect(theirs.newSecretKeys[3] != nil)
 	}
 
 	/// The parent hash handed to `signLeaf` is the one the installed leaf
 	/// carries.
 	@Test func leafSigningFollowsParentHash() throws {
-		let group = try makeGroup(leaves: 3, locals: [0])
+		let group = try makeGroup(leaves: 3, local: 0)
 		let trace = Trace()
 		let mine = delta(try construct(group, trace: trace))
 		let handed = try #require(trace.parentHash)
@@ -233,7 +232,7 @@ import Testing
 	/// A path leaf key equal to the committer's current key is refused before
 	/// `signLeaf` is called.
 	@Test func reusedCommitterKeyRefusalPrecedesLeafSigning() throws {
-		let group = try makeGroup(leaves: 3, locals: [0])
+		let group = try makeGroup(leaves: 3, local: 0)
 		let trace = Trace()
 		#expect(throws: MLS.GroupError.updatePathReusesCommitterKey) {
 			_ = try construct(
@@ -245,7 +244,7 @@ import Testing
 
 	/// A path key already in the tree is refused before `signLeaf` is called.
 	@Test func freshnessRefusalPrecedesLeafSigning() throws {
-		let group = try makeGroup(leaves: 3, locals: [0])
+		let group = try makeGroup(leaves: 3, local: 0)
 		let trace = Trace()
 		#expect(throws: MLS.GroupError.updatePathReusesEncryptionKey) {
 			_ = try construct(
@@ -258,9 +257,9 @@ import Testing
 	/// An invalid caller-supplied leaf key is refused before `signLeaf` is
 	/// called, after the freshness check.
 	@Test func invalidLeafKeyRefusalFollowsFreshness() throws {
-		let probe = try makeGroup(leaves: 3, locals: [0])
+		let probe = try makeGroup(leaves: 3, local: 0)
 		let fresh = try probe.provider.hpkeGenerateKeyPair()
-		let group = try makeGroup(leaves: 3, locals: [0], rejected: [fresh.1])
+		let group = try makeGroup(leaves: 3, local: 0, rejected: [fresh.1])
 		let rejectedFresh = Trace()
 		#expect(throws: MLS.CryptoError.self) {
 			_ = try construct(
@@ -271,7 +270,7 @@ import Testing
 
 		let spy = SpyKeyProvider(rejectedKeys: [probe.keys[1].1])
 		let both = Group(
-			core: probe.core, memberships: probe.memberships, provider: spy,
+			core: probe.core, membership: probe.membership, provider: spy,
 			keys: probe.keys)
 		let duplicate = Trace()
 		#expect(throws: MLS.GroupError.updatePathReusesEncryptionKey) {
@@ -286,7 +285,7 @@ import Testing
 	/// A leaf that fails signature verification is refused before it is
 	/// installed, and `frame` is never called.
 	@Test func unverifiableSignedLeafPrecedesFraming() throws {
-		let group = try makeGroup(leaves: 3, locals: [0])
+		let group = try makeGroup(leaves: 3, local: 0)
 		let trace = Trace()
 		#expect(throws: SyntheticError.badLeafSignature) {
 			_ = try construct(
@@ -298,7 +297,7 @@ import Testing
 	/// A copath recipient `keyFor` cannot resolve fails the commit with
 	/// `unresolvedEncryptionKeys` before `frame` is called.
 	@Test func unresolvedRecipientKeyPrecedesFraming() throws {
-		let group = try makeGroup(leaves: 3, locals: [0])
+		let group = try makeGroup(leaves: 3, local: 0)
 		let trace = Trace()
 		#expect(throws: MLS.TreeKEM.TreeError.unresolvedEncryptionKeys(nodes: [2, 4])) {
 			_ = try construct(group, trace: trace, keyFor: { _, _ in nil })
@@ -308,7 +307,7 @@ import Testing
 
 	/// `keyFor` is never asked for a leaf this commit adds.
 	@Test func addedLeafIsNeverAPathRecipient() throws {
-		let group = try makeGroup(leaves: 3, locals: [0])
+		let group = try makeGroup(leaves: 3, local: 0)
 		let trace = Trace()
 		_ = try construct(group, proposals: [newMember()], trace: trace)
 		#expect(Set(trace.askedNodes) == [2, 4])
@@ -317,7 +316,7 @@ import Testing
 	/// `frame` receives exactly the leaf `signLeaf` returned and the path
 	/// nodes, once; its bytes feed the confirmed transcript hash.
 	@Test func framingFollowsSignedLeaf() throws {
-		let group = try makeGroup(leaves: 3, locals: [0])
+		let group = try makeGroup(leaves: 3, local: 0)
 		let trace = Trace()
 		trace.transcriptInput = Data("framed bytes".utf8)
 		let constructed = try construct(group, trace: trace)
@@ -337,7 +336,7 @@ import Testing
 	/// A pathless commit never calls `signLeaf`, frames with nil, and uses
 	/// an all-zero commit secret.
 	@Test func pathlessCommitSignsNoLeaf() throws {
-		let group = try makeGroup(leaves: 3, locals: [0])
+		let group = try makeGroup(leaves: 3, local: 0)
 		let trace = Trace()
 		let proposals = [newMember()]
 		let constructed = try construct(
@@ -349,48 +348,55 @@ import Testing
 		// A receiver recomputes the tag from an all-zero commit secret.
 		let validated = try group.core.validatedCommit(
 			input(trace, proposals: proposals, tag: tag),
-			memberships: [
-				MLS.Membership(
-					leafIndex: index(1), secretKeys: [2: group.keys[1].0])
-			], psk: { _ in nil }, currentTime: nil, provider: group.provider)
+			membership: MLS.Membership(
+				leafIndex: index(1), secretKeys: [2: group.keys[1].0]),
+			psk: { _ in nil }, currentTime: nil, provider: group.provider)
 		_ = validated.takeDelta()
 	}
 
 	/// After a pathless commit the committer keeps its parent-node secret
 	/// keys, so it can still decap a later path commit.
 	@Test func pathlessCommitKeepsCommitterParentKeys() throws {
-		var group = try makeGroup(leaves: 3, locals: [0])
-		group.memberships[0].secretKeys[1] = group.keys[1].0
-		group.memberships[0].secretKeys[3] = group.keys[2].0
+		var group = try makeGroup(leaves: 3, local: 0)
+		group.membership.secretKeys[1] = group.keys[1].0
+		group.membership.secretKeys[3] = group.keys[2].0
 		let mine = delta(try construct(group, proposals: [newMember()], path: .some(nil)))
-		let kept = try #require(mine.newSecretKeysByLeaf[index(0)])
-		#expect(Set(kept.keys) == [0, 1, 3])
+		#expect(Set(mine.newSecretKeys.keys) == [0, 1, 3])
 	}
 
 	/// After a path commit the committer's new leaf and node secret keys
 	/// decap the next path commit from another member.
 	@Test func committerKeysDecapTheNextCommit() throws {
-		var group = try makeGroup(leaves: 3, locals: [0, 1, 2])
+		var group = try makeGroup(leaves: 3, local: 0)
 		let path = try randomness(group)
 		let first = delta(try construct(group, path: path))
-		let installed = try #require(first.newSecretKeysByLeaf[index(0)]?[0])
+		let installed = try #require(first.newSecretKeys[0])
 		#expect(
 			installed.data.withUnsafeBytes { Data($0) }
 				== path.leafSecretKey.data.withUnsafeBytes { Data($0) })
-		(group.core, group.memberships) = try first.apply(
-			onto: group.core, memberships: group.memberships)
+		(group.core, group.membership) = try first.apply(
+			onto: group.core, membership: group.membership)
 
 		// Member 2 commits; member 0 opens the node-1 secret the first commit
-		// installed, and member 1, whose node 1 the first commit also filled,
-		// opens through it; both agree on the commit secret.
-		let second = try construct(group, committer: 2)
-		_ = delta(second)
+		// installed.
+		let other = Group(
+			core: group.core,
+			membership: MLS.Membership(
+				leafIndex: index(2), secretKeys: [4: group.keys[2].0]),
+			provider: group.provider, keys: group.keys)
+		let trace = Trace()
+		let second = try construct(other, trace: trace)
+		let received = try group.core.validatedCommit(
+			input(trace, committer: 2, tag: second.confirmationTag),
+			membership: group.membership, psk: { _ in nil }, currentTime: nil,
+			provider: group.provider)
+		#expect(received.takeDelta().newSecretKeys[3] != nil)
 	}
 
 	/// ReInit is refused before list validation and before any closure is
 	/// called, and wins over ExternalInit in the same list.
 	@Test func reInitRefusalPrecedesListValidation() throws {
-		let group = try makeGroup(leaves: 3, locals: [0])
+		let group = try makeGroup(leaves: 3, local: 0)
 		let trace = Trace()
 		#expect(throws: MLS.GroupError.unsupportedReInit) {
 			_ = try construct(
@@ -403,7 +409,7 @@ import Testing
 	/// ExternalInit is refused before list validation and before any closure
 	/// is called.
 	@Test func externalInitRefusalPrecedesListValidation() throws {
-		let group = try makeGroup(leaves: 3, locals: [0])
+		let group = try makeGroup(leaves: 3, local: 0)
 		let trace = Trace()
 		#expect(throws: MLS.GroupError.externalInitInRegularCommit) {
 			_ = try construct(
@@ -415,7 +421,7 @@ import Testing
 	/// A custom proposal at a default type, or a custom and typed proposal at
 	/// one code point, is refused before any closure is called.
 	@Test func customProposalTypeRefusalsPrecedeListValidation() throws {
-		let group = try makeGroup(leaves: 3, locals: [0])
+		let group = try makeGroup(leaves: 3, local: 0)
 		let trace = Trace()
 		let defaultType = MLS.ProposalType(.add)
 		#expect(throws: MLS.GroupError.customProposalUsesDefaultType(defaultType)) {
@@ -441,7 +447,7 @@ import Testing
 	/// Duplicate extension types in a GroupContextExtensions proposal are
 	/// refused before its required capabilities are parsed.
 	@Test func duplicateExtensionTypeRefusalPrecedesRequirementsParse() throws {
-		let group = try makeGroup(leaves: 3, locals: [0])
+		let group = try makeGroup(leaves: 3, local: 0)
 		let type = MLS.ExtensionType(.requiredCapabilities)
 		let malformed = MLS.Extension(type: type, data: Data([0xFF]))
 		#expect(throws: MLS.WireError.duplicateExtensionType(type)) {
@@ -453,7 +459,7 @@ import Testing
 	/// A commit whose proposals need a path and has none is refused after
 	/// PSK resolution.
 	@Test func pathRequiredByProposalsFollowsPskResolution() throws {
-		let group = try makeGroup(leaves: 3, locals: [0])
+		let group = try makeGroup(leaves: 3, local: 0)
 		let pskID = MLS.PreSharedKeyIdentifier.external(
 			pskID: Data("missing".utf8),
 			nonce: Data(repeating: 5, count: group.provider.hashSize))
@@ -470,7 +476,7 @@ import Testing
 
 	/// `requiresPath` without path randomness is refused as path-required.
 	@Test func requiresPathWithoutPathIsRefused() throws {
-		let group = try makeGroup(leaves: 3, locals: [0])
+		let group = try makeGroup(leaves: 3, local: 0)
 		#expect(throws: MLS.GroupError.pathRequired) {
 			_ = try construct(
 				group, proposals: [newMember()], path: .some(nil),
@@ -479,65 +485,10 @@ import Testing
 		_ = try construct(group, proposals: [newMember()], path: .some(nil))
 	}
 
-	/// A pathless commit leaves every other local membership its keys.
-	@Test func pathlessCommitKeepsSiblingKeys() throws {
-		let group = try makeGroup(leaves: 3, locals: [0, 1])
-		let mine = delta(try construct(group, proposals: [newMember()], path: .some(nil)))
-		#expect(Set(try #require(mine.newSecretKeysByLeaf[index(1)]).keys) == [2])
-		let (core, memberships) = try mine.apply(
-			onto: group.core, memberships: group.memberships)
-		#expect(memberships.count == 2)
-		#expect(core.context.epoch == 2)
-	}
-
-	/// Every surviving local membership other than the committer decaps the
-	/// path to the committer's commit secret.
-	@Test func otherLocalMembershipsDecapTheSamePath() throws {
-		let group = try makeGroup(leaves: 3, locals: [0, 1, 2])
-		let mine = delta(try construct(group))
-		for leaf: UInt32 in 0...2 {
-			let keys = try #require(mine.newSecretKeysByLeaf[index(leaf)])
-			#expect(keys[3] != nil)
-			#expect(keys[2 * leaf] != nil)
-		}
-	}
-
-	/// A local membership the commit removes gets no keys.
-	@Test func removedLocalMembershipGetsNoKeys() throws {
-		let group = try makeGroup(leaves: 3, locals: [0, 1])
-		let mine = delta(try construct(group, proposals: [.remove(index(1))]))
-		#expect(mine.removedMemberships == [index(1)])
-		#expect(mine.newSecretKeysByLeaf[index(1)] == nil)
-		#expect(mine.newSecretKeysByLeaf[index(0)] != nil)
-	}
-
-	/// A sibling membership that cannot decap fails the commit after `frame`.
-	@Test func siblingDecapFailureFollowsFraming() throws {
-		var group = try makeGroup(leaves: 3, locals: [0, 1])
-		group.memberships[1].secretKeys = [:]
-		let trace = Trace()
-		#expect(throws: (any Error).self) {
-			_ = try construct(group, trace: trace)
-		}
-		#expect(trace.events == ["signLeaf", "frame"])
-	}
-
-	/// A migrated Update secret reaches a sibling membership's decap.
-	@Test func migratedUpdateSecretReachesSiblingDecap() throws {
-		var group = try makeGroup(leaves: 3, locals: [0, 1])
-		group.memberships[1].secretKeys = [:]
-		#expect(throws: (any Error).self) {
-			_ = try construct(group)
-		}
-		let mine = delta(
-			try construct(group, migrated: [group.keys[1].1: group.keys[1].0]))
-		#expect(mine.newSecretKeysByLeaf[index(1)]?[2] != nil)
-	}
-
 	/// An added leaf gets the path secret at its lowest common ancestor with
 	/// the committer; a pathless commit gives none.
 	@Test func addedLeafGetsAncestorPathSecret() throws {
-		let group = try makeGroup(leaves: 3, locals: [0])
+		let group = try makeGroup(leaves: 3, local: 0)
 		let constructed = try construct(group, proposals: [newMember()])
 		let secret = try #require(constructed.pathSecrets[index(3)])
 		#expect(constructed.pathSecrets.count == 1)
@@ -546,8 +497,8 @@ import Testing
 		let root = try #require(delta(constructed).newTree.parent(at: 3))
 		#expect(root.encryptionKey == TagSlot(publicKey.data))
 
-		let low = try makeGroup(leaves: 3, locals: [2])
-		let fromLeaf2 = try construct(low, committer: 2, proposals: [newMember()])
+		let low = try makeGroup(leaves: 3, local: 2)
+		let fromLeaf2 = try construct(low, proposals: [newMember()])
 		let lowSecret = try #require(fromLeaf2.pathSecrets[index(3)])
 		let (_, lowKey) = try MLS.TreeKEM.nodeKeyPair(low.provider, pathSecret: lowSecret)
 		let lowParent = try #require(delta(fromLeaf2).newTree.parent(at: 5))
@@ -558,20 +509,10 @@ import Testing
 		#expect(pathless.addedLeaves == [index(3)])
 	}
 
-	/// A committer that is not among `memberships` is refused.
-	@Test func committerOutsideMembershipsIsRefused() throws {
-		let group = try makeGroup(leaves: 3, locals: [1])
-		let trace = Trace()
-		#expect(throws: MLS.GroupError.membershipMismatch) {
-			_ = try construct(group, committer: 0, trace: trace)
-		}
-		#expect(trace.events.isEmpty)
-	}
-
 	/// Property: `frame` receives each path node's resolved `MLS.HpkePublicKey`,
 	/// and each key commits to the node's slot installed in `newTree`.
 	@Test func frameReceivesResolvedPathKeys() throws {
-		let group = try makeGroup(leaves: 3, locals: [0])
+		let group = try makeGroup(leaves: 3, local: 0)
 		let trace = Trace()
 		let constructed = try construct(group, trace: trace)
 		let framed = try #require(trace.framedPath)

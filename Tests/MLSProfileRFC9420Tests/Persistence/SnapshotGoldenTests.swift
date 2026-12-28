@@ -203,15 +203,15 @@ struct SnapshotGoldenTests {
 		store.chains[.init(leaf: MLS.LeafIndex(value: 1), isHandshake: false)] =
 			retiredChain
 		group.core.messageSecrets[epoch] = store
-		var ownSend = group.memberships[0].ownSend
+		var ownSend = group.membership.ownSend
 		ownSend.epoch = epoch
 		ownSend.handshakeChain = MLS.KeySchedule.RatchetChain(
 			headGeneration: 1, headSecret: try Self.secret(0xD5, 32), skipped: [:])
 		ownSend.applicationChain = MLS.KeySchedule.RatchetChain(
 			headGeneration: 6, headSecret: try Self.secret(0xD6, 32), skipped: [:])
-		group.memberships[0].ownSend = ownSend
-		let leaf = group.memberships[0].leafIndex.value
-		group.memberships[0].pendingUpdate = (
+		group.membership.ownSend = ownSend
+		let leaf = group.membership.leafIndex.value
+		group.membership.pendingUpdate = (
 			epoch: epoch, node: 2 * leaf,
 			updates: [
 				(

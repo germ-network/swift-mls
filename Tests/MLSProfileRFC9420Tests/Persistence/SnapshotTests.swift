@@ -400,30 +400,21 @@ struct SnapshotTests {
 		// Format 1 could not persist it (and refused); format 2 carries it, so the
 		// group archives and restores with the pending Update intact.
 		_ = try group.proposeUpdate(Self.provider, signingKey: solo.signingKey)
-		#expect(group.pendingUpdates != nil)
+		#expect(group.membership.pendingUpdate != nil)
 
 		// Through `archive()` (CBOR), so the pending-update encode/decode is
 		// exercised at the byte level, not only value-to-value.
 		let restored = try Group.restore(from: try group.archive(), Self.provider)
-		#expect(restored.pendingUpdates != nil)
+		#expect(restored.membership.pendingUpdate != nil)
 		#expect(try restored.makeSnapshot() == (try group.makeSnapshot()))
 	}
 
 	@Test("makeSnapshot emits format 2 with one entry per local membership")
 	func makeSnapshotEmitsFormat2() throws {
-		var group = try SelfInteropTests.createGroup(try SelfInteropTests.member("solo"))
+		let group = try SelfInteropTests.createGroup(try SelfInteropTests.member("solo"))
 		let solo = try group.makeSnapshot()
 		#expect(solo.format == 2)
 		#expect(solo.memberships.entries.count == 1)
-
-		// The format-2 snapshot no longer fails closed at N > 1 — it persists
-		// every membership (the send-side slice makes N > 1 send-correct
-		// separately). A second membership on a distinct leaf is enough to show
-		// makeSnapshot encodes both rather than throwing.
-		group.memberships.append(
-			MLS.RFC9420.Membership(leafIndex: MLS.LeafIndex(value: 1), secretKeys: [:]))
-		let multi = try group.makeSnapshot()
-		#expect(multi.memberships.entries.count == 2)
 	}
 
 	@Test("format 2 restore rejects an empty memberships map (N = 0)")
@@ -432,8 +423,7 @@ struct SnapshotTests {
 			try SelfInteropTests.member("solo")
 		).makeSnapshot()
 		// A group with no local membership is not a client-held state; restore
-		// throws rather than building one (the composite `init` traps on it, but
-		// that guards a library invariant, not a wire-reachable input).
+		// throws rather than building one.
 		snapshot.memberships = MLS.RFC9420.IntegerKeyedMap([:])
 		#expect(
 			throws: MLS.RFC9420.SnapshotError.unexpectedlyEmpty(field: "memberships")
@@ -494,11 +484,11 @@ struct SnapshotTests {
 			signingKey: duo.alice.signingKey)
 		let epoch = duo.groupA.context.epoch
 		// The own send position is per-membership now (slice 3b).
-		#expect(duo.groupA.memberships[0].ownSend.epoch == epoch)
-		#expect(duo.groupA.memberships[0].ownSend.nextGeneration(isHandshake: false) == 1)
+		#expect(duo.groupA.membership.ownSend.epoch == epoch)
+		#expect(duo.groupA.membership.ownSend.nextGeneration(isHandshake: false) == 1)
 
 		var restored = try Group.restore(from: try duo.groupA.archive(), Self.provider)
-		#expect(restored.memberships[0].ownSend.nextGeneration(isHandshake: false) == 1)
+		#expect(restored.membership.ownSend.nextGeneration(isHandshake: false) == 1)
 
 		// The restored sender's next message uses generation 1, not a reused 0.
 		let second = try restored.protect(
@@ -540,7 +530,7 @@ struct SnapshotTests {
 		duo.groupA = empty.group
 
 		let root = MLS.TreeMath.root(leafCount: duo.groupA.tree.leafCount)
-		let hasStrictInterior = duo.groupA.secretKeys.keys.contains {
+		let hasStrictInterior = duo.groupA.membership.secretKeys.keys.contains {
 			!MLS.TreeMath.isLeaf($0) && $0 != root
 		}
 		#expect(hasStrictInterior)

@@ -59,7 +59,7 @@ extension MLS.GroupEngine.EpochSecretsArchive {
 
 extension MLS.GroupEngine {
 	/// The member-agnostic section of a group snapshot (spec/snapshot.md
-	/// §4.1.1): every field identical across a group's local memberships.
+	/// §4.1.1): none of it depends on which member holds it.
 	/// `ratchetTree` holds the profile's TLS tree encoding; everything else
 	/// is profile-independent.
 	package struct CoreArchive: Codable, Sendable, Equatable {

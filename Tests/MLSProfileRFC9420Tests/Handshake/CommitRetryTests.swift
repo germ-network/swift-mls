@@ -498,7 +498,7 @@ struct CommitRetryTests {
 			signingKey: pair.alice.signingKey)
 		var sealing = pair.groupA
 		let message = try sealing.sealHandshakeCommit(
-			membershipIndex: 0, Self.provider, epoch: framed.epoch, framed: framed,
+			Self.provider, epoch: framed.epoch, framed: framed,
 			signature: signed.signature,
 			confirmationTag: MLS.ConfirmationTag(
 				Data(repeating: 0xAB, count: Self.provider.hashSize)),

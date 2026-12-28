@@ -105,21 +105,6 @@ struct LifetimeTests {
 		_ = try Self.commitAdding(bob, at: .unchecked, as: alice, in: group)
 	}
 
-	@Test("committing as a named membership applies the same lifetime check")
-	func committingAsMembershipRejectsAddOfExpiredKeyPackage() throws {
-		let alice = try SelfInteropTests.member("alice")
-		let bob = try SelfInteropTests.member("bob", lifetime: Self.window)
-		var group = try SelfInteropTests.createGroup(alice)
-		Self.expectOutOfRange {
-			_ = try group.commit(
-				as: group.myLeafIndex, Self.provider,
-				proposals: [.proposal(.add(bob.keyPackage))],
-				signingKey: alice.signingKey,
-				randomness: .generate(Self.provider),
-				lifetimeCheck: .at(unixSeconds: 201))
-		}
-	}
-
 	private static func create(
 		_ creator: SelfInteropTests.Member, leaf: MLS.RFC9420.LeafNode? = nil,
 		groupID: Data = Data([1]), at check: MLS.RFC9420.LifetimeCheck

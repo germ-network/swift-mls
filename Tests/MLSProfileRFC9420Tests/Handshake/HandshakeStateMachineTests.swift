@@ -144,41 +144,6 @@ struct HandshakeStateMachineTests {
 		}
 	}
 
-	/// The delta installs per-membership key material keyed by leaf index, so a
-	/// pending applied onto a group whose local-membership *set* has changed
-	/// since validation throws `membershipMismatch` rather than misplacing or
-	/// dropping that material (D17 §4 L-2). Distinct from `staleBase`: the
-	/// GroupContext is untouched, so only the membership check catches it.
-	@Test("apply(onto:) throws membershipMismatch when the live local-membership set changed")
-	func applyThrowsMembershipMismatchWhenLocalSetChanged() throws {
-		let provider = Self.provider
-		let pair = try ConstructedRejectionTests.pair()
-		var bob = pair.groupB
-		var alice = pair.groupA
-
-		let sent = try alice.commit(
-			provider, proposals: [], signingKey: pair.alice.signingKey,
-			randomness: .generate(provider),
-			lifetimeCheck: .unchecked, framing: .publicMessage)
-		guard case .publicMessage(let pub) = sent.message else {
-			Issue.record("expected a public commit")
-			return
-		}
-		let pending = try bob.validating(
-			provider, commit: pub, proposals: .init(), psk: { _ in nil })
-
-		// A second local membership appears between validate and apply (context
-		// unchanged, so `staleBase` does not fire).
-		bob.memberships.append(
-			MLS.RFC9420.Membership(leafIndex: MLS.LeafIndex(value: 7), secretKeys: [:]))
-		do {
-			_ = try pending.apply(onto: bob)
-			Issue.record("expected membershipMismatch")
-		} catch MLS.RFC9420.GroupError.membershipMismatch {
-			// expected
-		}
-	}
-
 	/// The lazy `Transition.snapshot()` (D17 §2/H2) is the persisted form of the
 	/// state to adopt: it restores to a group one epoch past the base, and is
 	/// byte-identical to snapshotting the adopted group directly.
@@ -232,9 +197,9 @@ struct HandshakeStateMachineTests {
 			provider, commit: pub, proposals: .init(), psk: { _ in nil })
 
 		_ = try bob.proposeUpdate(provider, signingKey: pair.bob.signingKey)
-		#expect(bob.pendingUpdates != nil)
+		#expect(bob.membership.pendingUpdate != nil)
 
 		bob = try pending.apply(onto: bob).group
-		#expect(bob.pendingUpdates == nil)
+		#expect(bob.membership.pendingUpdate == nil)
 	}
 }

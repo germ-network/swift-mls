@@ -237,13 +237,6 @@ extension MLS.RFC9420 {
 		/// The **entire** `GroupContext` this delta was validated against;
 		/// `apply(onto:)` requires `live.context == base` (D17 §4).
 		@inline(never) public var base: GroupContext { delta.base }
-		/// The local `Membership` leaf indices this delta was validated against.
-		/// `apply(onto:)` requires `live`'s local-membership set to still equal
-		/// this (D17 §4 L-2): the delta installs per-membership key material keyed
-		/// by leaf index, so composing it onto a changed membership set would
-		/// misplace or drop that material. Together with `base`, this is the whole
-		/// of what the pending assumes about the group it applies onto.
-		var baseMemberships: Set<MLS.LeafIndex> { delta.baseMemberships }
 
 		// `newContext` and `newTree` are the delta's **public** half: the
 		// `GroupContext` and ratchet tree this commit *will install if applied* —
@@ -264,14 +257,12 @@ extension MLS.RFC9420 {
 			try newTree.encodedRatchetTree()
 		}
 
-		/// The local memberships this commit removes (slice 4b eviction), by leaf.
-		/// Empty for an ordinary commit. When it equals `baseMemberships` the
-		/// commit is a **full eviction**: `apply` is terminal — the epoch does not
+		/// Whether this commit removes the local membership. If so the commit is an
+		/// **eviction**: `apply` is terminal — the epoch does not
 		/// advance (the delta is empty), the group is returned unchanged with its
 		/// consumption, and the `membershipRemoved` effects tell the app to tear
-		/// down. Otherwise it is a **partial** eviction: `apply` advances and drops
-		/// exactly these memberships from the composite, leaving the survivors.
-		var removedMemberships: Set<MLS.LeafIndex> { delta.removedMemberships }
+		/// down.
+		var removesMember: Bool { delta.removesMember }
 
 		init(
 			_ validated: consuming MLS.GroupEngine.ValidatedCommit<EngineProjection>,
@@ -285,18 +276,19 @@ extension MLS.RFC9420 {
 		/// Compose the epoch advance onto `live` (D17 §4). The new-epoch state
 		/// comes from the delta; the retained **old**-epoch message-secret
 		/// stores and resumption PSKs come from `live` (more consumed than at
-		/// validation); `pendingUpdates` is cleared by the epoch advance;
+		/// validation); `pendingUpdate` is cleared by the epoch advance;
 		/// retention pruning runs on the composed result. Throws `staleBase`
-		/// unless `live.context == base`, and `membershipMismatch` unless `live`'s
-		/// local-membership set still equals `baseMemberships`.
+		/// unless `live.context == base`, and `membershipMismatch` if `live`
+		/// belongs to a different local client than the one that validated this
+		/// commit.
 		public consuming func apply(onto live: Group) throws
 			-> Transition<CommitEffects>
 		{
-			let (coreState, memberships) = try delta.apply(
-				onto: live.core.state, memberships: live.memberships)
+			let (coreState, membership) = try delta.apply(
+				onto: live.core.state, membership: live.membership)
 			var result = live
 			result.core.state = coreState
-			result.memberships = memberships
+			result.membership = membership
 			return Transition(group: result, output: storedEffects)
 		}
 	}

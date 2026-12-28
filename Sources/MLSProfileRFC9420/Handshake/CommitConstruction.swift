@@ -71,12 +71,14 @@ extension MLS.RFC9420.Group {
 		let interim = try MLS.Framing.interimTranscriptHash(
 			provider, confirmed: Data(), confirmationTag: confirmationTag)
 
-		var group = try MLS.RFC9420.Group(
-			context: context, tree: tree, interimTranscriptHash: interim,
-			myLeafIndex: MLS.LeafIndex(value: 0),
-			epoch: EpochSecrets(retaining: fanOut),
-			secretKeys: [0: leafSecretKey],
-			resumptionPsks: [0: fanOut.resumptionPsk])
+		var group = MLS.RFC9420.Group(
+			core: try MLS.RFC9420.GroupCore(
+				context: context, tree: tree, interimTranscriptHash: interim,
+				epoch: EpochSecrets(retaining: fanOut),
+				resumptionPsks: [0: fanOut.resumptionPsk]),
+			membership: MLS.RFC9420.Membership(
+				leafIndex: MLS.LeafIndex(value: 0), secretKeys: [0: leafSecretKey],
+				pendingUpdate: nil))
 		try group.installMessageSecrets(
 			context: context, senderDataSecret: fanOut.senderDataSecret,
 			encryptionSecret: fanOut.encryptionSecret,
@@ -124,69 +126,7 @@ extension MLS.RFC9420.Group {
 		psk: (MLS.RFC9420.PreSharedKeyIdentifier) throws -> SecretBytes? = { _ in nil },
 		newIdentity: MLS.RFC9420.NewSigningIdentity? = nil
 	) throws -> MLS.RFC9420.SentCommit {
-		// The bare entry commits as the sole membership; `commit(as:)` names it.
-		try commit(
-			committerIndex: try soleMembershipIndex(), provider,
-			proposals: proposalList, proposalStore: proposalStore,
-			sign: sign, randomness: randomness, lifetimeCheck: lifetimeCheck,
-			includePath: includePath,
-			includeRatchetTreeExtension: includeRatchetTreeExtension, framing: framing,
-			reuseGuard: reuseGuard, paddingLength: paddingLength, psk: psk,
-			newIdentity: newIdentity)
-	}
-
-	/// `signingKey:` sugar over the closure form above — a stateless key
-	/// adapted to `MLS.RFC9420.SigningClosure` (ADR 0002). `newIdentity:` is
-	/// legitimate here too for a credential-only rotation (M1, RFC 9420
-	/// §5.3.1: same signature key, new credential) — the self-verify guard
-	/// below is what rejects a signature-KEY rotation attempted through this
-	/// single-key sugar.
-	public mutating func commit(
-		_ provider: any MLS.CipherSuiteProvider,
-		proposals proposalList: [MLS.RFC9420.ProposalOrRef],
-		proposalStore: MLS.RFC9420.ProposalStore = MLS.RFC9420.ProposalStore(),
-		signingKey: MLS.SignatureSecretKey,
-		randomness: CommitRandomness,
-		lifetimeCheck: MLS.RFC9420.LifetimeCheck,
-		includePath: Bool = true,
-		includeRatchetTreeExtension: Bool = true,
-		framing: HandshakeFraming = .privateMessage,
-		reuseGuard: MLS.Framing.ReuseGuard? = nil,
-		paddingLength: Int = 0,
-		psk: (MLS.RFC9420.PreSharedKeyIdentifier) throws -> SecretBytes? = { _ in nil },
-		newIdentity: MLS.RFC9420.NewSigningIdentity? = nil
-	) throws -> MLS.RFC9420.SentCommit {
-		try commit(
-			provider, proposals: proposalList, proposalStore: proposalStore,
-			sign: MLS.RFC9420.signingClosure(provider, signingKey),
-			randomness: randomness, lifetimeCheck: lifetimeCheck,
-			includePath: includePath,
-			includeRatchetTreeExtension: includeRatchetTreeExtension, framing: framing,
-			reuseGuard: reuseGuard, paddingLength: paddingLength, psk: psk,
-			newIdentity: newIdentity)
-	}
-
-	/// The committer-scoped core. `committerIndex` names the local membership
-	/// that authors this commit; the engine installs new-epoch keys for every
-	/// other local membership by decapping the same path, so
-	/// `SentCommit.pending` covers all of them.
-	mutating func commit(
-		committerIndex: Int,
-		_ provider: any MLS.CipherSuiteProvider,
-		proposals proposalList: [MLS.RFC9420.ProposalOrRef],
-		proposalStore: MLS.RFC9420.ProposalStore = MLS.RFC9420.ProposalStore(),
-		sign: MLS.RFC9420.SigningClosure,
-		randomness: CommitRandomness,
-		lifetimeCheck: MLS.RFC9420.LifetimeCheck,
-		includePath: Bool = true,
-		includeRatchetTreeExtension: Bool = true,
-		framing: HandshakeFraming = .privateMessage,
-		reuseGuard: MLS.Framing.ReuseGuard? = nil,
-		paddingLength: Int = 0,
-		psk: (MLS.RFC9420.PreSharedKeyIdentifier) throws -> SecretBytes? = { _ in nil },
-		newIdentity: MLS.RFC9420.NewSigningIdentity? = nil
-	) throws -> MLS.RFC9420.SentCommit {
-		let committerLeaf = memberships[committerIndex].leafIndex
+		let committerLeaf = membership.leafIndex
 		var resolved: [MLS.RFC9420.StoredProposal] = []
 		for entry in proposalList {
 			switch entry {
@@ -221,7 +161,6 @@ extension MLS.RFC9420.Group {
 			)?
 
 		let constructed = try core.state.constructedCommit(
-			committer: committerLeaf,
 			proposals: resolved.map { ($0.proposal, $0.sender) },
 			pathRandomness: includePath
 				? (
@@ -230,8 +169,7 @@ extension MLS.RFC9420.Group {
 					randomness.leafEncryptionSecretKey
 				) : nil,
 			requiresPath: newIdentity != nil,
-			memberships: memberships,
-			migratedUpdateSecrets: Self.migratedUpdateSecrets(resolved),
+			membership: membership,
 			psk: psk, currentTime: lifetimeCheck.unixSeconds, provider: provider,
 			keyFor: { $1 },
 			signLeaf: { parentHash, newTree, provisionalExtensions in
@@ -352,7 +290,7 @@ extension MLS.RFC9420.Group {
 		case .privateMessage:
 			message = .privateMessage(
 				try sealed.sealHandshakeCommit(
-					membershipIndex: committerIndex, provider,
+					provider,
 					epoch: context.epoch, framed: framed,
 					signature: signature, confirmationTag: confirmationTag,
 					reuseGuard: reuseGuard
@@ -363,6 +301,37 @@ extension MLS.RFC9420.Group {
 		self = sealed
 		return MLS.RFC9420.SentCommit(
 			message: message, welcome: welcome, pending: pending)
+	}
+
+	/// `signingKey:` sugar over the closure form above — a stateless key
+	/// adapted to `MLS.RFC9420.SigningClosure` (ADR 0002). `newIdentity:` is
+	/// legitimate here too for a credential-only rotation (M1, RFC 9420
+	/// §5.3.1: same signature key, new credential) — the self-verify guard
+	/// above is what rejects a signature-KEY rotation attempted through this
+	/// single-key sugar.
+	public mutating func commit(
+		_ provider: any MLS.CipherSuiteProvider,
+		proposals proposalList: [MLS.RFC9420.ProposalOrRef],
+		proposalStore: MLS.RFC9420.ProposalStore = MLS.RFC9420.ProposalStore(),
+		signingKey: MLS.SignatureSecretKey,
+		randomness: CommitRandomness,
+		lifetimeCheck: MLS.RFC9420.LifetimeCheck,
+		includePath: Bool = true,
+		includeRatchetTreeExtension: Bool = true,
+		framing: HandshakeFraming = .privateMessage,
+		reuseGuard: MLS.Framing.ReuseGuard? = nil,
+		paddingLength: Int = 0,
+		psk: (MLS.RFC9420.PreSharedKeyIdentifier) throws -> SecretBytes? = { _ in nil },
+		newIdentity: MLS.RFC9420.NewSigningIdentity? = nil
+	) throws -> MLS.RFC9420.SentCommit {
+		try commit(
+			provider, proposals: proposalList, proposalStore: proposalStore,
+			sign: MLS.RFC9420.signingClosure(provider, signingKey),
+			randomness: randomness, lifetimeCheck: lifetimeCheck,
+			includePath: includePath,
+			includeRatchetTreeExtension: includeRatchetTreeExtension, framing: framing,
+			reuseGuard: reuseGuard, paddingLength: paddingLength, psk: psk,
+			newIdentity: newIdentity)
 	}
 
 	/// §12.4.1's Welcome tail: GroupInfo (signed, then sealed under the

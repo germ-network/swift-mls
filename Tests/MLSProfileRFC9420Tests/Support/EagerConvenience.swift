@@ -26,59 +26,9 @@ extension MLS.RFC9420.Group {
 		let welcome: MLS.RFC9420.Welcome?
 	}
 
-	/// Sole-membership eager commit: `commit` then apply.
+	/// Eager commit: `commit` then apply the epoch advance.
 	@discardableResult
 	mutating func commitAndApply(
-		_ provider: any MLS.CipherSuiteProvider,
-		proposals proposalList: [MLS.RFC9420.ProposalOrRef],
-		proposalStore: MLS.RFC9420.ProposalStore = MLS.RFC9420.ProposalStore(),
-		signingKey: MLS.SignatureSecretKey,
-		randomness: CommitRandomness,
-		includePath: Bool = true,
-		includeRatchetTreeExtension: Bool = true,
-		framing: HandshakeFraming = .privateMessage,
-		reuseGuard: MLS.Framing.ReuseGuard? = nil,
-		paddingLength: Int = 0,
-		psk: (MLS.RFC9420.PreSharedKeyIdentifier) throws -> SecretBytes? = { _ in nil }
-	) throws -> CommitOutput {
-		try commitAndApply(
-			committerIndex: try soleMembershipIndex(), provider,
-			proposals: proposalList, proposalStore: proposalStore,
-			signingKey: signingKey, randomness: randomness, includePath: includePath,
-			includeRatchetTreeExtension: includeRatchetTreeExtension, framing: framing,
-			reuseGuard: reuseGuard, paddingLength: paddingLength, psk: psk)
-	}
-
-	/// Membership-scoped eager commit: `commit(as:)` then apply.
-	@discardableResult
-	mutating func commitAndApply(
-		as leaf: MLS.LeafIndex,
-		_ provider: any MLS.CipherSuiteProvider,
-		proposals proposalList: [MLS.RFC9420.ProposalOrRef],
-		proposalStore: MLS.RFC9420.ProposalStore = MLS.RFC9420.ProposalStore(),
-		signingKey: MLS.SignatureSecretKey,
-		randomness: CommitRandomness,
-		includePath: Bool = true,
-		includeRatchetTreeExtension: Bool = true,
-		framing: HandshakeFraming = .privateMessage,
-		reuseGuard: MLS.Framing.ReuseGuard? = nil,
-		paddingLength: Int = 0,
-		psk: (MLS.RFC9420.PreSharedKeyIdentifier) throws -> SecretBytes? = { _ in nil }
-	) throws -> CommitOutput {
-		try commitAndApply(
-			committerIndex: try membershipIndex(of: leaf), provider,
-			proposals: proposalList, proposalStore: proposalStore,
-			signingKey: signingKey, randomness: randomness, includePath: includePath,
-			includeRatchetTreeExtension: includeRatchetTreeExtension, framing: framing,
-			reuseGuard: reuseGuard, paddingLength: paddingLength, psk: psk)
-	}
-
-	/// The committer-scoped core: `commit(committerIndex:)` then apply the
-	/// epoch advance, so a commit authored by any local
-	/// membership installs every membership's new-epoch keys before returning.
-	@discardableResult
-	mutating func commitAndApply(
-		committerIndex: Int,
 		_ provider: any MLS.CipherSuiteProvider,
 		proposals proposalList: [MLS.RFC9420.ProposalOrRef],
 		proposalStore: MLS.RFC9420.ProposalStore = MLS.RFC9420.ProposalStore(),
@@ -92,7 +42,7 @@ extension MLS.RFC9420.Group {
 		psk: (MLS.RFC9420.PreSharedKeyIdentifier) throws -> SecretBytes? = { _ in nil }
 	) throws -> CommitOutput {
 		let sent = try commit(
-			committerIndex: committerIndex, provider, proposals: proposalList,
+			provider, proposals: proposalList,
 			proposalStore: proposalStore,
 			sign: MLS.RFC9420.signingClosure(provider, signingKey),
 			randomness: randomness, lifetimeCheck: .unchecked, includePath: includePath,
@@ -105,18 +55,16 @@ extension MLS.RFC9420.Group {
 		return CommitOutput(group: self, commit: message, welcome: welcome)
 	}
 
-	/// Mirrors the retired `applyingOrEvicted`: a full self-eviction (every local
-	/// membership removed — the delta is empty and terminal) throws
-	/// `removedFromGroup`, the pre-two-step signal the eager convenience gave; a
-	/// partial eviction or ordinary commit applies normally. The public two-step
+	/// Mirrors the retired `applyingOrEvicted`: a self-eviction
+	/// (the delta is empty and terminal) throws
+	/// `removedFromGroup`, the pre-two-step signal the eager convenience gave; an
+	/// ordinary commit applies normally. The public two-step
 	/// `validating(commit:)` surfaces a full eviction as a `membershipRemoved`
 	/// effect instead (D17 §5) — this throw is a test-helper convenience.
 	private mutating func adopt(
 		_ pending: consuming MLS.RFC9420.PendingCommit
 	) throws {
-		if !pending.removedMemberships.isEmpty,
-			pending.removedMemberships == pending.baseMemberships
-		{
+		if pending.removesMember {
 			throw MLS.RFC9420.GroupError.removedFromGroup
 		}
 		self = try pending.apply(onto: self).group

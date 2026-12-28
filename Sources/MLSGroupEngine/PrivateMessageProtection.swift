@@ -260,7 +260,7 @@ extension MLS.GroupEngine.Core {
 	/// If anything throws, the group state is left unchanged
 	package mutating func openPrivate<Body, Verified>(
 		_ message: MLS.PrivateMessage,
-		localLeaves: [MLS.LeafIndex],
+		localLeaf: MLS.LeafIndex,
 		_ provider: any MLS.CipherSuiteProvider,
 		decode: (inout MLS.Reader) throws -> Body,
 		verify: (OpenedPrivateMessage<Body>) throws -> Verified
@@ -278,10 +278,10 @@ extension MLS.GroupEngine.Core {
 
 		let senderData = try MLS.GroupEngine.openSenderData(
 			provider, from: message, senderDataSecret: secrets.senderDataSecret)
-		// A message framed by any local leaf is this device's own: refuse it
+		// A message framed by the local leaf is this client's own: refuse it
 		// cleanly here rather than let it fall through to a ratchet derivation
 		// that fails later (that leaf's secret was spent by its own send).
-		guard !localLeaves.contains(senderData.leafIndex) else {
+		guard senderData.leafIndex != localLeaf else {
 			throw MLS.GroupError.cannotDecryptOwnMessage
 		}
 		// `epoch`'s frozen signing key for the sender's leaf, which the profile
@@ -313,11 +313,9 @@ extension MLS.GroupEngine.Core {
 	}
 
 	/// Key, nonce and generation for `membership`'s next own send in `epoch`,
-	/// advancing that membership's own ratchet. The send side derives through
-	/// the same secret tree the receive side uses, but the own leaf's chain
-	/// lives on the `Membership`, not in the shared message-secret store, so two
-	/// local memberships never share a send position and each spends its own
-	/// generation.
+	/// advancing its ratchet. The first send derives from the same secret tree
+	/// the receive side uses, but the resulting chain lives on the `Membership`,
+	/// not in the message-secret store.
 	///
 	/// Consumption is immediate (our own send cannot "fail to decrypt"), and the
 	/// generation returned is the one that was spent. Send is strictly
