@@ -67,13 +67,7 @@ extension MLS.Slim {
 		public var epoch: UInt64 { core.context.epoch }
 		public var myLeafIndex: MLS.LeafIndex { membership.leafIndex }
 		/// The current members, computed from the tree (O(members)).
-		public var roster: [MLS.RosterEntry] {
-			core.memberViews.sorted { $0.key.value < $1.key.value }
-				.map {
-					MLS.RosterEntry(
-						leaf: $0.key, presentation: $0.value.presentation)
-				}
-		}
+		public var roster: [MLS.RosterEntry] { core.roster }
 
 		/// The encryption-key references a commit with a path from this member
 		/// would encrypt to (its copath resolution) whose keys it does not hold.

@@ -55,6 +55,14 @@ extension MLS.GroupEngine {
 			self.exporterTrees = exporterTrees
 		}
 
+		package var roster: [MLS.RosterEntry] {
+			memberViews.sorted { $0.key.value < $1.key.value }
+				.map {
+					MLS.RosterEntry(
+						leaf: $0.key, presentation: $0.value.presentation)
+				}
+		}
+
 		package mutating func replaceTree(
 			_ tree: MLS.TreeKEM.RatchetTree<P.Slot>,
 			memberViews: [MLS.LeafIndex: LeafView<P.Slot>]
