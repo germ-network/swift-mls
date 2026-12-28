@@ -8,24 +8,36 @@ import MLSTreeMath
 import MLSVocabulary
 import SecretBytes
 
+// The getters below are `@inline(never)` so that a value read from a
+// consume-once type stays valid after the type is consumed. With a stored
+// property or an inlined getter, `-O` can turn the read into a borrow that
+// outlives the value (swiftlang/swift#94755, fixed by swiftlang/swift#94112).
+// germ-network/swift-mls#175 tracks restoring the stored properties.
+
 extension MLS.Slim {
 	public typealias CommitRandomness = MLS.CommitRandomness
 	public typealias CommitRejection = MLS.CommitRejection
 
 	/// A state advance: the `group` to adopt and persist, and the `output` to
-	/// act on. Read `group` first; `takeOutput()` consumes the transition, so a
-	/// `~Copyable` output such as a ``PendingCommit`` moves out exactly once.
+	/// act on.
+	///
+	/// Copyable when `Output` is, as `CommitEffects` is: read `group` and
+	/// `output` directly. For a `~Copyable` `Output`, read `group` first, then
+	/// move the output out with `takeOutput()`, which consumes the transition.
 	public struct Transition<Output: ~Copyable & Sendable>: ~Copyable, Sendable {
-		public let group: Group
-		public let output: Output
+		@inline(never) public var group: Group { storedGroup }
+		private let storedGroup: Group
+		private let storedOutput: Output
 
 		init(group: Group, output: consuming Output) {
-			self.group = group
-			self.output = output
+			self.storedGroup = group
+			self.storedOutput = output
 		}
 
+		/// Consumes the transition and returns its output, the only access to a
+		/// `~Copyable` `Output`.
 		public consuming func takeOutput() -> Output {
-			output
+			storedOutput
 		}
 	}
 
@@ -34,14 +46,27 @@ extension MLS.Slim {
 	/// commit has spent one of its handshake generations. Apply `pending` once
 	/// the Delivery Service affirms the commit.
 	public struct SentCommit: ~Copyable, Sendable {
-		public let message: Message
+		@inline(never) public var message: Message { storedMessage }
 		/// The large objects `message` references (-01 §6.1). Not part of the
 		/// signed message; a Delivery Service may trim it per recipient.
-		public let carrier: LargeObjectCarrier
+		@inline(never) public var carrier: LargeObjectCarrier { storedCarrier }
 		/// The Welcome for the members this commit adds; nil when it adds
 		/// none.
-		public let welcome: SentWelcome?
+		@inline(never) public var welcome: SentWelcome? { storedWelcome }
 		public let pending: PendingCommit
+		private let storedMessage: Message
+		private let storedCarrier: LargeObjectCarrier
+		private let storedWelcome: SentWelcome?
+
+		init(
+			message: Message, carrier: LargeObjectCarrier, welcome: SentWelcome?,
+			pending: consuming PendingCommit
+		) {
+			self.storedMessage = message
+			self.storedCarrier = carrier
+			self.storedWelcome = welcome
+			self.pending = pending
+		}
 
 		public consuming func takePending() -> PendingCommit {
 			pending
@@ -93,7 +118,8 @@ extension MLS.Slim {
 	/// `apply(onto:)`. Applying onto a group that moved past `base` throws
 	/// `staleBase`.
 	public struct PendingCommit: ~Copyable, Sendable {
-		public let effects: MLS.CommitEffects
+		@inline(never) public var effects: MLS.CommitEffects { storedEffects }
+		private let storedEffects: MLS.CommitEffects
 		let delta: MLS.GroupEngine.EpochDelta<EngineProjection>
 		/// HPKE keys this commit made known: the path's node and leaf keys and
 		/// the leaf keys of the Adds and Updates it applied. Added to the key
@@ -128,9 +154,11 @@ extension MLS.Slim {
 			package let pathSecrets: [MLS.LeafIndex: SecretBytes]
 		}
 
-		public var base: MLS.GroupContext { delta.base }
-		public var newContext: MLS.GroupContext { delta.newContext }
-		package var newTree: MLS.TreeKEM.RatchetTree<HPKEPublicKeyRef> { delta.newTree }
+		@inline(never) public var base: MLS.GroupContext { delta.base }
+		@inline(never) public var newContext: MLS.GroupContext { delta.newContext }
+		@inline(never) package var newTree: MLS.TreeKEM.RatchetTree<HPKEPublicKeyRef> {
+			delta.newTree
+		}
 
 		/// `newTree` as `slim_ratchet_tree` nodes (-01 §13), decoding each
 		/// stored leaf record.
@@ -154,7 +182,7 @@ extension MLS.Slim {
 			confirmationTag: MLS.ConfirmationTag,
 			opened: OpenedCommit? = nil
 		) {
-			self.effects = validated.effects
+			self.storedEffects = validated.effects
 			self.delta = validated.takeDelta()
 			self.learnedKeys = learnedKeys
 			self.learnedSignatures = learnedSignatures
@@ -173,14 +201,14 @@ extension MLS.Slim {
 			let removed = delta.removesMember
 			let (core, membership) = try delta.apply(
 				onto: live.core, membership: live.membership)
-			if removed { return Transition(group: live, output: effects) }
+			if removed { return Transition(group: live, output: storedEffects) }
 			var result = live
 			result.core = core
 			result.membership = membership
 			result.keys.merge(learnedKeys) { first, _ in first }
 			result.signatures.merge(learnedSignatures) { first, _ in first }
 			try result.pruneStores()
-			return Transition(group: result, output: effects)
+			return Transition(group: result, output: storedEffects)
 		}
 	}
 
@@ -223,3 +251,8 @@ extension MLS.Slim {
 }
 
 extension MLS.Slim.Transition: Copyable where Output: Copyable {}
+
+extension MLS.Slim.Transition where Output: Copyable {
+	/// What to act on once `group` is adopted.
+	@inline(never) public var output: Output { storedOutput }
+}

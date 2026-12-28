@@ -356,3 +356,10 @@ let package = Package(
     ],
     swiftLanguageModes: [.v6]
 )
+
+if Context.environment["MLS_VERIFY_SIL"] != nil {
+    for target in package.targets {
+        target.swiftSettings =
+            (target.swiftSettings ?? []) + [.unsafeFlags(["-Xfrontend", "-sil-verify-all"])]
+    }
+}

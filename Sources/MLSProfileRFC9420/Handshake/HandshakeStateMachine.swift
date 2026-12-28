@@ -16,44 +16,46 @@ import SecretBytes
 // (see `CommitProcessing.swift`), and for a join `Group.joining` → `PendingJoin`
 // (see `Group.swift`).
 
+// The getters below are `@inline(never)` so that a value read from a
+// consume-once type stays valid after the type is consumed. With a stored
+// property or an inlined getter, `-O` can turn the read into a borrow that
+// outlives the value (swiftlang/swift#94755, fixed by swiftlang/swift#94112).
+// germ-network/swift-mls#175 tracks restoring the stored properties.
+
 extension MLS.RFC9420 {
 	/// The result of advancing the group: the live `group` to adopt and the
 	/// `output` to act on. `snapshot()` computes the persisted form on demand.
 	/// The three are obtainable only together, which keeps outputs from
 	/// separating from the state that must be persisted with them.
 	///
-	/// `~Copyable` when `Output` is; an ordinary value when `Output` is copyable.
-	///
-	/// Read `group` first (it is `Copyable`); `takeOutput()` then consumes the
-	/// transition to hand back the `output` — a transition is consumed exactly
-	/// once. That accessor, not `@frozen`, is how a `~Copyable` `output` crosses a
-	/// module boundary: a non-frozen public type's stored property cannot be
-	/// partially consumed by another module, and this type deliberately makes no
-	/// `@frozen` layout promise.
+	/// Copyable when `Output` is, as `CommitEffects` and `JoinEffects` are: read
+	/// `group` and `output` directly. For a `~Copyable` `Output`, read `group`
+	/// first, then move the output out with `takeOutput()`, which consumes the
+	/// transition.
 	public struct Transition<Output: ~Copyable & Sendable>: ~Copyable, Sendable {
 		/// The state to adopt. Adopting it and persisting `snapshot()` together
 		/// is a MUST-level contract (D17 §3) — the type cannot force it.
-		public let group: Group
-		public let output: Output
+		@inline(never) public var group: Group { storedGroup }
+		private let storedGroup: Group
+		private let storedOutput: Output
 
 		init(group: Group, output: consuming Output) {
-			self.group = group
-			self.output = output
+			self.storedGroup = group
+			self.storedOutput = output
 		}
 
 		/// The persisted form, computed on demand. Persist it atomically with
 		/// adopting `group`.
 		public func snapshot() throws -> Group.Snapshot {
-			try group.makeSnapshot()
+			try storedGroup.makeSnapshot()
 		}
 
 		/// Consume the transition, handing back its output
 		///
-		/// This is the supported way to move a `~Copyable` `Output` out of the
-		/// transition.
-		/// For a `Copyable` `Output`, reading `.output` directly is equivalent.
+		/// The only access to a `~Copyable` `Output`. For a `Copyable` one,
+		/// reading `output` is equivalent.
 		public consuming func takeOutput() -> Output {
-			output
+			storedOutput
 		}
 	}
 
@@ -86,17 +88,35 @@ extension MLS.RFC9420 {
 	/// *throws* reports nothing; the app holds the KeyPackage and decides whether
 	/// to burn it on a validation failure.)
 	public struct PendingJoin: ~Copyable, Sendable {
-		public let roster: [RosterEntry]
+		@inline(never) public var roster: [RosterEntry] { storedRoster }
 		public let signer: MLS.LeafIndex
-		public let consumedKeyPackage: MLS.HashReference
+		@inline(never) public var consumedKeyPackage: MLS.HashReference {
+			storedConsumedKeyPackage
+		}
 		/// The joined group's context — `groupID`, `epoch`, `cipherSuite` — for the
 		/// caller-side checks above, before `apply()`.
-		public let context: GroupContext
+		@inline(never) public var context: GroupContext { storedContext }
 		/// The joiner's own leaf in the group it is about to enter.
 		public let myLeafIndex: MLS.LeafIndex
 		// The fully-validated joined group. Internal: a `PendingJoin` is produced
 		// only by `joining`, never constructed by a caller.
 		let group: Group
+		private let storedRoster: [RosterEntry]
+		private let storedConsumedKeyPackage: MLS.HashReference
+		private let storedContext: GroupContext
+
+		init(
+			roster: [RosterEntry], signer: MLS.LeafIndex,
+			consumedKeyPackage: MLS.HashReference, context: GroupContext,
+			myLeafIndex: MLS.LeafIndex, group: Group
+		) {
+			self.storedRoster = roster
+			self.signer = signer
+			self.storedConsumedKeyPackage = consumedKeyPackage
+			self.storedContext = context
+			self.myLeafIndex = myLeafIndex
+			self.group = group
+		}
 
 		/// Adopt the join. No `onto:`: a join has no live group to compose onto —
 		/// `joining` built the whole group already, and this hands it back with the
@@ -105,7 +125,8 @@ extension MLS.RFC9420 {
 			Transition(
 				group: group,
 				output: JoinEffects(
-					myLeafIndex: myLeafIndex, signer: signer, roster: roster))
+					myLeafIndex: myLeafIndex, signer: signer,
+					roster: storedRoster))
 		}
 	}
 
@@ -156,11 +177,22 @@ extension MLS.RFC9420 {
 	/// crash between transmit and affirmation still needs that slot — a crash
 	/// there leaves the committer at the old epoch with no in-hand `pending`.
 	public struct SentCommit: ~Copyable, Sendable {
-		public let message: MLS.RFC9420.Message
+		@inline(never) public var message: MLS.RFC9420.Message { storedMessage }
 		/// Present iff the commit added members — sent to them once the commit is
 		/// affirmed and `pending` is applied.
-		public let welcome: MLS.RFC9420.Welcome?
+		@inline(never) public var welcome: MLS.RFC9420.Welcome? { storedWelcome }
 		public let pending: PendingCommit
+		private let storedMessage: MLS.RFC9420.Message
+		private let storedWelcome: MLS.RFC9420.Welcome?
+
+		init(
+			message: MLS.RFC9420.Message, welcome: MLS.RFC9420.Welcome?,
+			pending: consuming PendingCommit
+		) {
+			self.storedMessage = message
+			self.storedWelcome = welcome
+			self.pending = pending
+		}
 
 		/// Consume the `SentCommit` and hand back its `pending` epoch advance —
 		/// the supported way to move the `~Copyable` `PendingCommit` out to
@@ -196,7 +228,8 @@ extension MLS.RFC9420 {
 	/// the library's receive (`validating`) and send (`commit`)
 	/// paths, never constructed by a caller.
 	public struct PendingCommit: ~Copyable, Sendable {
-		public let effects: CommitEffects
+		@inline(never) public var effects: CommitEffects { storedEffects }
+		private let storedEffects: CommitEffects
 		let delta: MLS.GroupEngine.EpochDelta<EngineProjection>
 		/// The opened private commit this was validated from, kept so it can be
 		/// archived. `nil` for a commit this member sent and for a public one.
@@ -204,7 +237,7 @@ extension MLS.RFC9420 {
 
 		/// The **entire** `GroupContext` this delta was validated against;
 		/// `apply(onto:)` requires `live.context == base` (D17 §4).
-		public var base: GroupContext { delta.base }
+		@inline(never) public var base: GroupContext { delta.base }
 
 		// `newContext` and `newTree` are the delta's **public** half: the
 		// `GroupContext` and ratchet tree this commit *will install if applied* —
@@ -215,8 +248,8 @@ extension MLS.RFC9420 {
 		// exposed as its encoding, `encodedRatchetTree()`. The rest of
 		// the delta (epoch secrets, installed keys, message store, exporter tree,
 		// resumption PSK) is secret and stays internal.
-		public var newContext: GroupContext { delta.newContext }
-		package var newTree: MLS.RFC9420.RatchetTree { delta.newTree }
+		@inline(never) public var newContext: GroupContext { delta.newContext }
+		@inline(never) package var newTree: MLS.RFC9420.RatchetTree { delta.newTree }
 
 		/// The TLS-encoded `optional<Node> ratchet_tree<V>` of the tree this
 		/// commit will install, for delivery out of band: pass it to
@@ -236,7 +269,7 @@ extension MLS.RFC9420 {
 			_ validated: consuming MLS.GroupEngine.ValidatedCommit<EngineProjection>,
 			opened: OpenedCommit? = nil
 		) {
-			self.effects = validated.effects
+			self.storedEffects = validated.effects
 			self.delta = validated.takeDelta()
 			self.opened = opened
 		}
@@ -257,9 +290,14 @@ extension MLS.RFC9420 {
 			var result = live
 			result.core.state = coreState
 			result.membership = membership
-			return Transition(group: result, output: effects)
+			return Transition(group: result, output: storedEffects)
 		}
 	}
 }
 
 extension MLS.RFC9420.Transition: Copyable where Output: Copyable {}
+
+extension MLS.RFC9420.Transition where Output: Copyable {
+	/// What to act on once `group` is adopted.
+	@inline(never) public var output: Output { storedOutput }
+}
