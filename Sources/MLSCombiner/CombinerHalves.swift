@@ -71,9 +71,17 @@ extension MLS.Combiner {
 	/// or drops the value to decline. Single-use, like the `PendingJoin`s it
 	/// consumes.
 	public struct PendingJoinPair: ~Copyable, Sendable {
-		public let classical: HalfJoin
-		public let pq: HalfJoin
+		@inline(never) public var classical: HalfJoin { storedClassical }
+		@inline(never) public var pq: HalfJoin { storedPQ }
 		let group: CombinerGroup
+		private let storedClassical: HalfJoin
+		private let storedPQ: HalfJoin
+
+		init(classical: HalfJoin, pq: HalfJoin, group: CombinerGroup) {
+			self.storedClassical = classical
+			self.storedPQ = pq
+			self.group = group
+		}
 
 		/// Adopt the pair. Non-throwing: all validation happened in `joining`.
 		public consuming func apply() -> CombinerGroup {

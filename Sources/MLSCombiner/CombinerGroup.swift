@@ -175,7 +175,6 @@ extension MLS.Combiner.CombinerGroup {
 	/// covered only the `destroy_addr` form, and the crash reproduces only
 	/// cross-compiling for Android). This form has not been tried there
 	/// optimized; it is a one-shot handshake path, so the cost is small.
-	@_optimize(none)
 	private static func createAndAdd(
 		_ provider: any MLS.CipherSuiteProvider,
 		creation: MLS.Combiner.HalfCreation,
