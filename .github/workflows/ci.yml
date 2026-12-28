@@ -49,6 +49,30 @@ jobs:
       - run: swift --version
       - run: swift test
 
+  # Xcode stays on 27.3, which has the bug in swiftlang/swift#94755: a fixed
+  # compiler would pass even without the workaround.
+  optimized:
+    name: optimized (${{ matrix.leg }})
+    runs-on: xcode-27
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The variable keeps -sil-verify-all off dependencies, which fail it.
+          - leg: strict
+            command: MLS_VERIFY_SIL=1 swift build -c release --build-tests -Xswiftc -enable-testing
+          - leg: asan
+            command: swift test -c release -Xswiftc -enable-testing --sanitize=address
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+        with:
+          xcode-version: "27.3"
+      - run: swift --version
+      - run: ${{ matrix.command }}
+
   linux:
     runs-on: ubuntu-latest
     container: swift:6.2.3@sha256:6dd90eb2359663a2cde8f03e9951f488b23134b3b8fce20e9dcb6cada75dd803
