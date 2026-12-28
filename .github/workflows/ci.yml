@@ -8,15 +8,16 @@ on:
 permissions:
   contents: read
 
-# @nonexhaustive (SE-0487) requires Swift >= 6.2.3; the macOS jobs select
-# the runner's latest Xcode for it, the Linux job pins the swift:6.2.3
-# image. If a runner's newest Xcode is older than 6.2.3, this needs the
-# image to catch up.
+# @nonexhaustive (SE-0487) requires Swift >= 6.2.3. The linux job pins
+# that minimum with the swift:6.2.3 image, and ios-build covers the oldest
+# supported Xcode on macos-15. The macos job tests a current Swift on the
+# xcode-27 image.
 jobs:
   lint:
     # Lint with the swift-format the code is written with (it ships in the
     # toolchain); older releases order `@_spi … @testable import` lines
-    # differently. The build and test jobs keep proving the 6.2.3 minimum.
+    # differently. The linux and ios-build jobs keep proving the 6.2.3
+    # minimum.
     runs-on: ubuntu-latest
     container: swift:6.4.0@sha256:4601bf61dab9485a3e93087770b72d268737e945a5b000e2286b6cc48bb048b6
     steps:
