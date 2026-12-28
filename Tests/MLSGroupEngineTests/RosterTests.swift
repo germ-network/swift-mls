@@ -66,6 +66,20 @@ import Testing
 			resumptionPsks: [:])
 	}
 
+	@Test("The roster lists occupied leaves in leaf order and omits blank ones")
+	func rosterIsInLeafOrderWithoutBlanks() throws {
+		let occupied: [UInt32] = [0, 2, 3, 5, 6, 7, 9]
+		let leaves = (0..<10).map { i in
+			occupied.contains(UInt32(i)) ? syntheticLeaf("m\(i)", at: UInt32(i)) : nil
+		}
+		let core = try makeCore(leaves: leaves)
+
+		#expect(core.roster.map(\.leaf.value) == occupied)
+		#expect(
+			core.roster.map(\.presentation)
+				== leaves.compactMap { $0?.view.presentation })
+	}
+
 	/// Property: `Core.memberViews` tracks Add, Update, Remove, and UpdatePath leaf
 	/// replacement, and its keys always equal `tree.nonBlankLeaves()` indices.
 	@Test
