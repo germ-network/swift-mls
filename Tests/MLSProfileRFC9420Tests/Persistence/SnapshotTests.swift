@@ -183,6 +183,15 @@ struct SnapshotTests {
 		}
 	}
 
+	@Test("an archive whose format is 1 is rejected as unsupported")
+	func rejectsFormat1Archive() throws {
+		// The CBOR map { 0: 1 }.
+		let archive = SecretArchive(decodingPlaintext: Data([0xA1, 0x00, 0x01]))
+		#expect(throws: MLS.RFC9420.SnapshotError.unsupportedFormat(1)) {
+			_ = try Group.restore(from: archive, Self.provider)
+		}
+	}
+
 	@Test("a present config section is rejected (§4.5)")
 	func rejectsPresentConfig() throws {
 		var snapshot = try SelfInteropTests.createGroup(
