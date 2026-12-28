@@ -71,6 +71,8 @@ extension MLS.Combiner {
 	/// or drops the value to decline. Single-use, like the `PendingJoin`s it
 	/// consumes.
 	public struct PendingJoinPair: ~Copyable, Sendable {
+		// `@inline(never)` keeps a half read before `apply()` valid after it
+		// (swiftlang/swift#94755; removal: germ-network/swift-mls#175).
 		@inline(never) public var classical: HalfJoin { storedClassical }
 		@inline(never) public var pq: HalfJoin { storedPQ }
 		let group: CombinerGroup

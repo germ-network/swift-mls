@@ -8,13 +8,22 @@ import MLSTreeMath
 import MLSVocabulary
 import SecretBytes
 
+// The getters below are `@inline(never)` so that a value read from a
+// consume-once type stays valid after the type is consumed. With a stored
+// property or an inlined getter, `-O` can turn the read into a borrow that
+// outlives the value (swiftlang/swift#94755, fixed by swiftlang/swift#94112).
+// germ-network/swift-mls#175 tracks restoring the stored properties.
+
 extension MLS.Slim {
 	public typealias CommitRandomness = MLS.CommitRandomness
 	public typealias CommitRejection = MLS.CommitRejection
 
 	/// A state advance: the `group` to adopt and persist, and the `output` to
-	/// act on. Read `group` first; `takeOutput()` consumes the transition, so a
-	/// `~Copyable` output such as a ``PendingCommit`` moves out exactly once.
+	/// act on.
+	///
+	/// Copyable when `Output` is, as `CommitEffects` is: read `group` and
+	/// `output` directly. For a `~Copyable` `Output`, read `group` first, then
+	/// move the output out with `takeOutput()`, which consumes the transition.
 	public struct Transition<Output: ~Copyable & Sendable>: ~Copyable, Sendable {
 		@inline(never) public var group: Group { storedGroup }
 		private let storedGroup: Group
@@ -25,6 +34,8 @@ extension MLS.Slim {
 			self.storedOutput = output
 		}
 
+		/// Consumes the transition and returns its output, the only access to a
+		/// `~Copyable` `Output`.
 		public consuming func takeOutput() -> Output {
 			storedOutput
 		}
@@ -242,5 +253,6 @@ extension MLS.Slim {
 extension MLS.Slim.Transition: Copyable where Output: Copyable {}
 
 extension MLS.Slim.Transition where Output: Copyable {
+	/// What to act on once `group` is adopted.
 	@inline(never) public var output: Output { storedOutput }
 }

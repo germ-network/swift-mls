@@ -16,20 +16,22 @@ import SecretBytes
 // (see `CommitProcessing.swift`), and for a join `Group.joining` → `PendingJoin`
 // (see `Group.swift`).
 
+// The getters below are `@inline(never)` so that a value read from a
+// consume-once type stays valid after the type is consumed. With a stored
+// property or an inlined getter, `-O` can turn the read into a borrow that
+// outlives the value (swiftlang/swift#94755, fixed by swiftlang/swift#94112).
+// germ-network/swift-mls#175 tracks restoring the stored properties.
+
 extension MLS.RFC9420 {
 	/// The result of advancing the group: the live `group` to adopt and the
 	/// `output` to act on. `snapshot()` computes the persisted form on demand.
 	/// The three are obtainable only together, which keeps outputs from
 	/// separating from the state that must be persisted with them.
 	///
-	/// `~Copyable` when `Output` is; an ordinary value when `Output` is copyable.
-	///
-	/// Read `group` first (it is `Copyable`); `takeOutput()` then consumes the
-	/// transition to hand back the `output` — a transition is consumed exactly
-	/// once. That accessor, not `@frozen`, is how a `~Copyable` `output` crosses a
-	/// module boundary: a non-frozen public type's stored property cannot be
-	/// partially consumed by another module, and this type deliberately makes no
-	/// `@frozen` layout promise.
+	/// Copyable when `Output` is, as `CommitEffects` and `JoinEffects` are: read
+	/// `group` and `output` directly. For a `~Copyable` `Output`, read `group`
+	/// first, then move the output out with `takeOutput()`, which consumes the
+	/// transition.
 	public struct Transition<Output: ~Copyable & Sendable>: ~Copyable, Sendable {
 		/// The state to adopt. Adopting it and persisting `snapshot()` together
 		/// is a MUST-level contract (D17 §3) — the type cannot force it.
@@ -50,9 +52,8 @@ extension MLS.RFC9420 {
 
 		/// Consume the transition, handing back its output
 		///
-		/// This is the supported way to move a `~Copyable` `Output` out of the
-		/// transition.
-		/// For a `Copyable` `Output`, reading `.output` directly is equivalent.
+		/// The only access to a `~Copyable` `Output`. For a `Copyable` one,
+		/// reading `output` is equivalent.
 		public consuming func takeOutput() -> Output {
 			storedOutput
 		}
@@ -297,5 +298,6 @@ extension MLS.RFC9420 {
 extension MLS.RFC9420.Transition: Copyable where Output: Copyable {}
 
 extension MLS.RFC9420.Transition where Output: Copyable {
+	/// What to act on once `group` is adopted.
 	@inline(never) public var output: Output { storedOutput }
 }
