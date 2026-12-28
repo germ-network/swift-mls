@@ -54,7 +54,9 @@ struct MemberReadsTests {
 	@Test("Committer and joiners read the same members, themselves included")
 	func committedAndJoinedRoster() throws {
 		let trio = try ProposalValidationTests.trio()
-		let members = [0: trio.alice, 1: trio.bob, 2: trio.carol] as [UInt32: _]
+		let members: [UInt32: SelfInteropTests.Member] = [
+			0: trio.alice, 1: trio.bob, 2: trio.carol,
+		]
 		expectRoster(trio.groupA, members)
 		expectRoster(trio.groupB, members)
 		expectRoster(trio.groupC, members)
@@ -63,7 +65,7 @@ struct MemberReadsTests {
 	@Test("A removed member leaves the roster of sender, receiver and restored groups")
 	func rosterAfterRemove() throws {
 		let trio = try afterRemovingBob()
-		let members = [0: trio.alice, 2: trio.carol] as [UInt32: _]
+		let members: [UInt32: SelfInteropTests.Member] = [0: trio.alice, 2: trio.carol]
 		expectRoster(trio.groupA, members)
 		expectRoster(trio.groupC, members)
 		expectRoster(try restored(trio.groupA), members)
