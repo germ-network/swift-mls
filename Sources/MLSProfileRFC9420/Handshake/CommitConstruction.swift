@@ -307,7 +307,7 @@ extension MLS.RFC9420.Group {
 	/// adapted to `MLS.RFC9420.SigningClosure` (ADR 0002). `newIdentity:` is
 	/// legitimate here too for a credential-only rotation (M1, RFC 9420
 	/// §5.3.1: same signature key, new credential) — the self-verify guard
-	/// below is what rejects a signature-KEY rotation attempted through this
+	/// above is what rejects a signature-KEY rotation attempted through this
 	/// single-key sugar.
 	public mutating func commit(
 		_ provider: any MLS.CipherSuiteProvider,

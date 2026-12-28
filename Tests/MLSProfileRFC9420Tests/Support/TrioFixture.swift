@@ -61,7 +61,7 @@ enum TrioFixture {
 
 	enum TestError: Error { case expectedPublicCommit }
 
-	/// Carol's commit, public-framed, as the raw message a composite receives.
+	/// Carol's commit, public-framed, as the raw message a receiver gets.
 	static func remoteCommit(
 		_ carolView: inout MLS.RFC9420.Group, _ carol: SelfInteropTests.Member
 	)

@@ -164,7 +164,6 @@ extension MLS.GroupEngine.Core {
 			)?
 		var stage: MLS.TreeKEM.CommitPathStage?
 		var unfilteredNodeIndices: [UInt32] = []
-		var pathOutput: (leaf: P.Leaf, nodes: [MLS.TreeKEM.PathNode<P.Slot>])?
 		var framedPath: (leaf: P.Leaf, nodes: [MLS.TreeKEM.PathNode<MLS.HpkePublicKey>])?
 		var provisionalContextEncoded = Data()
 		let commitSecret: SecretBytes
@@ -226,7 +225,6 @@ extension MLS.GroupEngine.Core {
 					encryptionKey: key,
 					encryptedPathSecrets: node.encryptedPathSecrets)
 			}
-			pathOutput = (newLeaf, pathNodes)
 			framedPath = (newLeaf, framedNodes)
 			commitSecret = derivedCommitSecret
 			stage = pathStage

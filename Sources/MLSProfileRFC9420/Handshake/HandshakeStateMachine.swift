@@ -205,13 +205,6 @@ extension MLS.RFC9420 {
 		/// The **entire** `GroupContext` this delta was validated against;
 		/// `apply(onto:)` requires `live.context == base` (D17 §4).
 		public var base: GroupContext { delta.base }
-		/// The local `Membership` leaf this delta was validated against.
-		/// `apply(onto:)` requires `live`'s membership to still be at this leaf
-		/// (D17 §4 L-2): the delta installs key material for that leaf, so
-		/// composing it onto another client's group would misplace it. Together
-		/// with `base`, this is the whole of what the pending assumes about the
-		/// group it applies onto.
-		var baseLeaf: MLS.LeafIndex { delta.baseLeaf }
 
 		// `newContext` and `newTree` are the delta's **public** half: the
 		// `GroupContext` and ratchet tree this commit *will install if applied* —

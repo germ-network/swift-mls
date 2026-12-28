@@ -430,6 +430,40 @@ import Testing
 		#expect(next.membership.leafIndex == index(0))
 	}
 
+	/// A pathless commit changes no key on the committer's path, so a receiver
+	/// keeps every secret key it held, including the parent node it shares with
+	/// the committer.
+	@Test func pathlessCommitKeepsReceiversKeys() throws {
+		let tree = try syntheticTree([syntheticLeaf("a", at: 0), syntheticLeaf("b", at: 1)])
+		let core = try makeCore(tree: tree)
+		let membership = makeMembership(
+			1, secretKeys: [2: try makeSecretKey(0x21), 1: try makeSecretKey(0x22)])
+		let proposals: [(proposal: SyntheticProposal, sender: MLS.Sender)] = [
+			(
+				.add(
+					syntheticKeyPackage(
+						syntheticLeaf(
+							"c", at: 2,
+							credential: .basic(identity: Data("c".utf8))
+						))), .member(index(0))
+			)
+		]
+		let provider = SpyKeyProvider()
+		let transcriptInput = Data("pathless-keeps-keys".utf8)
+		let tag = try pathlessConfirmationTag(
+			core: core, proposals: proposals, committer: index(0),
+			confirmedTranscriptHashInput: transcriptInput, provider: provider)
+		let input = MLS.GroupEngine.CommitInput<SyntheticProjection>(
+			committer: index(0), proposals: proposals, path: nil,
+			confirmedTranscriptHashInput: transcriptInput, confirmationTag: tag)
+
+		let validated = try core.validatedCommit(
+			input, membership: membership, psk: { _ in nil }, currentTime: nil,
+			provider: provider)
+		let next = try validated.takeDelta().apply(onto: core, membership: membership)
+		#expect(Set(next.membership.secretKeys.keys) == [1, 2])
+	}
+
 	/// §12.4: an empty commit requires a path.
 	@Test func emptyCommitWithoutPathIsRejected() throws {
 		let tree = try syntheticTree([syntheticLeaf("a", at: 0), syntheticLeaf("b", at: 1)])
