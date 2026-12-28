@@ -1,6 +1,7 @@
 import Crypto
 import Foundation
 import MLSCodec
+import MLSCrypto
 import MLSExtensions
 import MLSKeySchedule
 import MLSVectorSupport
@@ -167,10 +168,10 @@ struct SnapshotGoldenTests {
 	@Test("the restored mls-rs fixture re-archives to the pinned format-2 bytes")
 	func migratedFixtureArchivesToPinnedBytes() throws {
 		let fixture = try VectorFile.rawBytes(
-			"mls-rs-export-p256-classical", withExtension: "cbor")
+			"snapshot-two-member-p256", withExtension: "cbor")
 		var group = try Group.restore(
 			from: SecretArchive(decodingPlaintext: fixture),
-			MlsRsMigrationTests.provider)
+			SwiftCryptoProvider().cipherSuiteProvider(for: .p256Aes128)!)
 		// The fixture predates the exporter tree; install a fixed frontier so
 		// `makeSnapshot` can run.
 		let epoch = group.context.epoch

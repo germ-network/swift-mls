@@ -658,31 +658,6 @@ struct SnapshotTests {
 			Group.PendingUpdateEntryArchive(publicKey: Data([0]), secret: secret),
 			["publicKey": .plain, "secret": .secret])
 
-		// Format 1 (decode-only migration shape) still carries secret maps
-		// directly; pin them so a retype to plain Data on the migration decode
-		// path is caught.
-		assertClassification(
-			Group.SnapshotFormat1(
-				format: 1, groupContext: Data([0]), ratchetTree: Data([0]),
-				interimTranscriptHash: Data([0]), myLeafIndex: 0,
-				epochSecrets: Group.EpochSecretsArchive(
-					initSecret: secret, exporterSecret: secret,
-					epochAuthenticator: Data([0]), membershipKey: secret),
-				treeSecretKeys: secretMap, resumptionPsks: secretMap,
-				messageSecrets: MLS.RFC9420.IntegerKeyedMap([:]),
-				retention: Group.RetentionArchive(
-					resumptionPskDepth: 0, messageSecretsDepth: 0,
-					maxForwardJump: 0,
-					maxSkippedKeysPerSender: 0),
-				config: nil, exporterTree: nil),
-			[
-				"format": .plain, "groupContext": .plain, "ratchetTree": .plain,
-				"interimTranscriptHash": .plain, "myLeafIndex": .plain,
-				"epochSecrets": .plain, "treeSecretKeys": .secret,
-				"resumptionPsks": .secret, "messageSecrets": .plain,
-				"retention": .plain, "config": .plain, "exporterTree": .plain,
-			])
-
 		// §4.2 — epoch_authenticator is public (RFC 9420 §8.7).
 		assertClassification(
 			Group.EpochSecretsArchive(

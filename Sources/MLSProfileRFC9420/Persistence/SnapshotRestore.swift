@@ -20,9 +20,6 @@ extension MLS.RFC9420.Group {
 		// a decode error, never a silent reinterpretation.
 		let format = try archive.decode(FormatProbe.self).format
 		switch format {
-		case 1:
-			return try restoreFormat1(
-				try archive.decode(SnapshotFormat1.self), provider)
 		case 2:
 			return try restore(from: try archive.decode(Snapshot.self), provider)
 		default:
@@ -59,123 +56,6 @@ extension MLS.RFC9420.Group {
 		let membership = try archive.restoredMembership(
 			leafKey: leafKey, tree: tree, currentEpoch: context.epoch, using: provider)
 		return MLS.RFC9420.Group(core: core, membership: membership)
-	}
-
-	/// Restores a group from a decoded **format 1** archive (the flat,
-	/// single-membership legacy shape, decode-only). Maps the flat client fields
-	/// (`my_leaf_index`, `tree_secret_keys`) to the group's one membership, with
-	/// no pending self-Update (format 1 has no such field).
-	private static func restoreFormat1(
-		_ snapshot: SnapshotFormat1, _ provider: any MLS.CipherSuiteProvider
-	) throws -> MLS.RFC9420.Group {
-		// The current epoch names which store holds the sender's live own-send
-		// ratchets (spec/snapshot.md §4.7); decode it before mapping the stores.
-		let currentEpoch = try MLS.RFC9420.GroupContext(
-			mlsEncoded: snapshot.groupContext
-		).epoch
-		// Cross-check each store's own_next_generation against its own-leaf chains.
-		// For the current epoch, lift those chains into the membership's own_send
-		// (a member that had sent resumes at its recorded position); for retained
-		// epochs, drop them (they cannot be sent in). The core's stores hold remote
-		// senders only either way (§4.3).
-		var stores: [UInt64: MessageSecretStoreArchive] = [:]
-		var ownSend: OwnSendArchive?
-		for (epoch, store) in snapshot.messageSecrets.entries {
-			let (stripped, reconstructed) = try strippingOwnSend(
-				store, myLeafIndex: snapshot.myLeafIndex,
-				isCurrentEpoch: epoch == currentEpoch)
-			stores[epoch] = stripped
-			if epoch == currentEpoch { ownSend = reconstructed }
-		}
-		let (core, tree) = try Self.restoredCore(
-			CoreArchive(
-				groupContext: snapshot.groupContext,
-				ratchetTree: snapshot.ratchetTree,
-				interimTranscriptHash: snapshot.interimTranscriptHash,
-				epochSecrets: snapshot.epochSecrets,
-				resumptionPsks: snapshot.resumptionPsks,
-				messageSecrets: MLS.RFC9420.IntegerKeyedMap(stores),
-				retention: snapshot.retention,
-				config: snapshot.config, exporterTree: snapshot.exporterTree),
-			provider)
-		let membership = try MembershipArchive(
-			treeSecretKeys: snapshot.treeSecretKeys, pendingUpdate: nil,
-			ownSend: ownSend
-		).restoredMembership(
-			leafKey: UInt64(snapshot.myLeafIndex), tree: tree,
-			currentEpoch: core.context.epoch, using: provider)
-		return MLS.RFC9420.Group(core: core, membership: membership)
-	}
-
-	/// spec/snapshot.md §4.7: cross-check a format-1 store's `own_next_generation`
-	/// against its own-leaf chains (each MUST equal the chain `head_generation`
-	/// when present, 0 when absent) and lift the own-leaf chains out of `chains`
-	/// (format 2's store is remote-only, §4.3). For the current epoch the own-leaf
-	/// chains **are** the sender's live send ratchets, returned as an
-	/// `OwnSendArchive` to seed the membership's own_send; a member that had sent
-	/// resumes at its recorded position rather than throwing `subtreeExhausted`
-	/// against a §9.2-deleted leaf secret. Own chains absent → `nil`, and own send
-	/// seeds lazily from the still-present leaf secret. Retained (non-current)
-	/// epochs cannot be sent in, so their own chains are dropped, not returned.
-	private static func strippingOwnSend(
-		_ store: MessageSecretStoreFormat1Archive, myLeafIndex: UInt32,
-		isCurrentEpoch: Bool
-	) throws -> (store: MessageSecretStoreArchive, ownSend: OwnSendArchive?) {
-		var chains = store.chains.entries
-		let handshakeKey = (UInt64(myLeafIndex) << 1) | 0
-		let applicationKey = (UInt64(myLeafIndex) << 1) | 1
-		let handshakeChain = chains.removeValue(forKey: handshakeKey)
-		let applicationChain = chains.removeValue(forKey: applicationKey)
-		try crossCheckOwnGeneration(
-			store.ownNextGeneration.handshake, handshakeChain, kind: "handshake")
-		try crossCheckOwnGeneration(
-			store.ownNextGeneration.application, applicationChain, kind: "application")
-
-		var ownSend: OwnSendArchive?
-		if isCurrentEpoch {
-			switch (handshakeChain, applicationChain) {
-			case (let handshake?, let application?):
-				ownSend = OwnSendArchive(
-					handshakeChain: handshake, applicationChain: application)
-			case (nil, nil):
-				ownSend = nil
-			default:
-				// A member that has sent seeds both ratchets from one leaf secret,
-				// so an honest emitter has both own chains or neither.
-				throw MLS.RFC9420.SnapshotError.inconsistentStore(
-					"current-epoch own-leaf chains partially present")
-			}
-		}
-		return (
-			MessageSecretStoreArchive(
-				groupContext: store.groupContext,
-				senderDataSecret: store.senderDataSecret,
-				signatureKeys: store.signatureKeys,
-				secretTree: store.secretTree,
-				chains: MLS.RFC9420.IntegerKeyedMap(chains)),
-			ownSend
-		)
-	}
-
-	/// spec/snapshot.md §4.7 cross-check for one kind: `own_next_generation` MUST
-	/// equal the own-leaf chain's `head_generation` when the chain is present, and
-	/// 0 when it is absent — a mismatch is a decode error.
-	private static func crossCheckOwnGeneration(
-		_ expected: UInt64, _ chain: ChainArchive?, kind: String
-	) throws {
-		if let chain {
-			guard expected == chain.headGeneration else {
-				throw MLS.RFC9420.SnapshotError.inconsistentStore(
-					"own_next_generation \(expected) != own-leaf \(kind) chain head "
-						+ "\(chain.headGeneration)")
-			}
-		} else {
-			guard expected == 0 else {
-				throw MLS.RFC9420.SnapshotError.inconsistentStore(
-					"own_next_generation \(expected) nonzero but own-leaf \(kind) "
-						+ "chain absent")
-			}
-		}
 	}
 
 	/// The client-agnostic restore shared by both formats: the engine's core
