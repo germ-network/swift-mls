@@ -37,7 +37,7 @@ jobs:
             | xargs -0 swift format lint --configuration .swift-format --strict
 
   macos:
-    runs-on: macos-15
+    runs-on: xcode-27
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -45,6 +45,7 @@ jobs:
       - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
         with:
           xcode-version: latest-stable
+      - run: swift --version
       - run: swift test
 
   linux:
