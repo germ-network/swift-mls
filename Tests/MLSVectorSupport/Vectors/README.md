@@ -100,3 +100,12 @@ in that checkout is an older, non-standard mls-rs-internal fixture — not vendo
 source, and has no official mlswg counterpart either — there is no ground truth for
 what it is even testing. `key-schedule.json`'s own per-epoch `exporter` field already
 covers the MLS-Exporter computation with a documented, executable consumer.
+
+## Snapshot fixture (binary, not JSON)
+
+`snapshot-two-member-p256.cbor` — a plaintext format-2 group Snapshot
+(`spec/snapshot.md`) of a 2-member `P256_AES128` group in which member 1 sent one
+application message that member 0 processed, so it carries both a populated ratchet
+chain and a secret-tree `node_secrets` frontier. It has no `exporter_tree`. The group
+is randomly keyed; `SnapshotGoldenTests` restores it, adds fixed state, and pins the
+digest of the bytes `archive()` then writes.

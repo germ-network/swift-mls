@@ -15,9 +15,10 @@ extension MLS.RFC9420.Group {
 	public static func restore(
 		from archive: SecretArchive, _ provider: any MLS.CipherSuiteProvider
 	) throws -> MLS.RFC9420.Group {
-		// Dispatch on `format` without first committing to a struct shape — the
-		// two formats share only key 0. spec/snapshot.md §5: an unknown format is
-		// a decode error, never a silent reinterpretation.
+		// Probe `format` before decoding the format-2 schema, so another format
+		// throws `unsupportedFormat` instead of a schema mismatch.
+		// spec/snapshot.md §5: an unknown format is a decode error, never a
+		// silent reinterpretation.
 		let format = try archive.decode(FormatProbe.self).format
 		switch format {
 		case 2:
@@ -57,8 +58,8 @@ extension MLS.RFC9420.Group {
 		return MLS.RFC9420.Group(core: core, membership: membership)
 	}
 
-	/// The client-agnostic restore shared by both formats: the engine's core
-	/// section restore, with this profile's tree decode and roster.
+	/// The client-agnostic restore: the engine's core section restore, with
+	/// this profile's tree decode and roster.
 	private static func restoredCore(
 		_ archive: CoreArchive, _ provider: any MLS.CipherSuiteProvider
 	) throws -> (core: MLS.RFC9420.GroupCore, tree: MLS.RFC9420.RatchetTree) {

@@ -12,8 +12,7 @@ import Testing
 @testable import MLSProfileRFC9420
 
 /// Round-trip coverage for `Group.archive()/restore()` (spec/snapshot.md,
-/// format 2 — the client-aware `core` + `memberships` shape; format 1 stays
-/// decode-only, exercised by `MlsRsMigrationTests`). The exact bytes are
+/// format 2 — the `core` + `memberships` shape). The exact bytes are
 /// pinned by `SnapshotGoldenTests`, and snapshots written by earlier releases
 /// by `SnapshotEarlierReleaseTests`. The restore rejections here are only part
 /// of §8's hostile-decode suite.
@@ -406,8 +405,8 @@ struct SnapshotTests {
 		let solo = try SelfInteropTests.member("solo")
 		var group = try SelfInteropTests.createGroup(solo)
 		// A real self-Update stashes a pending-update secret on the membership.
-		// Format 1 could not persist it (and refused); format 2 carries it, so the
-		// group archives and restores with the pending Update intact.
+		// Format 2 carries it, so the group archives and restores with the
+		// pending Update intact.
 		_ = try group.proposeUpdate(Self.provider, signingKey: solo.signingKey)
 		#expect(group.membership.pendingUpdate != nil)
 

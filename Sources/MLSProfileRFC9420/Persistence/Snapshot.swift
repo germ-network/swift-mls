@@ -27,22 +27,16 @@ extension MLS.RFC9420.Group {
 	// MARK: - Schema (spec/snapshot.md §4)
 
 	/// The persisted state of one `MLS.RFC9420` group — the `Snapshot` archive
-	/// (spec/snapshot.md §4.1: format 2 is the native shape; §4.7 the decode-only
-	/// format 1), a `Codable` value with secrets carried as
-	/// `@SecretField`. The API vends this type (design decision D10): a consumer
+	/// (spec/snapshot.md §4.1, format 2), a `Codable` value with secrets carried
+	/// as `@SecretField`. The API vends this type (design decision D10): a consumer
 	/// either composes it into its own archive or seals the standalone
 	/// `SecretArchive` from `archive()`. Sealing is out of this format's scope
 	/// (spec/snapshot.md §7): the library never holds a key for its own state.
 	///
 	/// **Format 2**: a client-agnostic `core` plus the client's
 	/// `MembershipArchive`, keyed by its leaf index, with its tree-path secret
-	/// keys and pending self-Update. `makeSnapshot` always emits format 2.
-	/// Format 1 (the flat, single-membership
-	/// `SnapshotFormat1`) is retained **decode-only**, for archives produced
-	/// before the split — chiefly the deployed `export_for_swift()` migration
-	/// source (#49); a format-1 archive restores to a group with exactly one
-	/// membership and, having no `pending_updates` field, never an outstanding
-	/// self-Update.
+	/// keys and pending self-Update. `makeSnapshot` always emits format 2; restore
+	/// only accepts format 2.
 	public struct Snapshot: Codable, Sendable, Equatable {
 		var format: UInt64
 		var core: CoreArchive
@@ -63,9 +57,7 @@ extension MLS.RFC9420.Group {
 extension MLS.RFC9420.Group {
 	/// Builds the format-2 `Snapshot` of this group's current state: a
 	/// client-agnostic `core` plus the client's membership entry, keyed by its
-	/// leaf index. Unlike format 1, it persists the membership's pending self-Update,
-	/// so an outstanding self-Update is not refused — the format-1
-	/// `pendingUpdatesUnsupported` guard is gone.
+	/// leaf index. It persists the membership's pending self-Update.
 	public func makeSnapshot() throws -> Snapshot {
 		var treeWriter = MLS.Writer()
 		try treeWriter.encodeVector(try tree.nodes)

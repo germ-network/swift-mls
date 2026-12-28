@@ -318,7 +318,7 @@ Retention = {
 
 ### 4.5 Config
 
-Profile configuration the group was running under. Neither format defines any
+Profile configuration the group was running under. Format 2 defines no
 config keys, so the section MUST be absent. When a future format defines
 configuration, an unsupported value MUST fail decode — a group is never
 silently restored under different rules than it was persisted under.
@@ -357,8 +357,7 @@ the overlap of nearby `ComponentID`s. A typical archive carries a handful of
 
 `exporter_tree` is **optional** (`core` key 8, §4.1.1): every live group
 installs a tree, so a conforming producer of format 2 emits it. It is absent
-only from an archive written by a producer that predates the Exporter Tree — a
-migration source such as a peer's cross-implementation export (format 1).
+only from an archive written by a producer that predates the Exporter Tree.
 Restoring such an archive yields a group with no exporter tree;
 `SafeExportSecret` is unavailable until the group advances an epoch and installs
 one, and — since a format-2 producer emits key 8 rather than omitting it — such
@@ -378,11 +377,9 @@ item, first entry included. An unknown `format` is a decode error. A future
 format change is a new `format` value plus an explicit, specified transform
 from the previous one — never a silent reinterpretation of existing fields.
 
-Two formats are defined:
-
-- **Format 2** (`format` = 2) is this profile's native persisted shape (§4.1):
-  a client-agnostic `core` plus the client's one `Membership`. This profile
-  always writes format 2.
+One format is defined. **Format 2** (`format` = 2) is this profile's persisted
+shape (§4.1): a client-agnostic `core` plus the client's one `Membership`. This
+profile writes format 2 and decodes no other.
 
 Format 2 is **frozen**. Any later change to it takes a new `format` value under
 the rule above.
