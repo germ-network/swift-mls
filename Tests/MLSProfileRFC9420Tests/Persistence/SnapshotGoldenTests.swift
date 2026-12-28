@@ -1,6 +1,7 @@
 import Crypto
 import Foundation
 import MLSCodec
+import MLSCrypto
 import MLSExtensions
 import MLSKeySchedule
 import MLSVectorSupport
@@ -114,11 +115,11 @@ struct SnapshotGoldenTests {
 		+ "d1d1d1d102a001a300050144d2d2d2d202a002a100a10344a3a3a3a3"
 
 	/// SHA-256 of the format-2 plaintext `archive()` emits for the restored
-	/// mls-rs format-1 fixture plus fixed own send, pending update, skipped-key
+	/// two-member fixture plus fixed own send, pending update, skipped-key
 	/// and retired chains, and distinct retention values: pins the live-to-
 	/// archive mapping, which the hand-built value above bypasses. Captured with
 	/// `goldenHex`. The retention window filter is not exercised (one epoch).
-	static let migratedFixtureDigest =
+	static let twoMemberFixtureDigest =
 		"b4a68a89ab94919a357aea028d37ea75" + "1d7ca27ba9c44aec65f3a3448a9f864a"
 
 	private static func hex(_ bytes: some Sequence<UInt8>) -> String {
@@ -164,14 +165,14 @@ struct SnapshotGoldenTests {
 		#expect(decoded == value)
 	}
 
-	@Test("the restored mls-rs fixture re-archives to the pinned format-2 bytes")
-	func migratedFixtureArchivesToPinnedBytes() throws {
+	@Test("the restored two-member fixture re-archives to the pinned format-2 bytes")
+	func twoMemberFixtureArchivesToPinnedBytes() throws {
 		let fixture = try VectorFile.rawBytes(
-			"mls-rs-export-p256-classical", withExtension: "cbor")
+			"snapshot-two-member-p256", withExtension: "cbor")
 		var group = try Group.restore(
 			from: SecretArchive(decodingPlaintext: fixture),
-			MlsRsMigrationTests.provider)
-		// The fixture predates the exporter tree; install a fixed frontier so
+			SwiftCryptoProvider().cipherSuiteProvider(for: .p256Aes128)!)
+		// The fixture carries no exporter tree; install a fixed frontier so
 		// `makeSnapshot` can run.
 		let epoch = group.context.epoch
 		group.exporterTrees[epoch] = MLS.Extensions.ExporterTree(
@@ -225,7 +226,7 @@ struct SnapshotGoldenTests {
 			]
 		)
 		let bytes = try Self.plaintext(try group.archive())
-		#expect(Self.hex(SHA256.hash(data: bytes)) == Self.migratedFixtureDigest)
+		#expect(Self.hex(SHA256.hash(data: bytes)) == Self.twoMemberFixtureDigest)
 	}
 }
 

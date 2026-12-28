@@ -12,8 +12,7 @@ import Testing
 @testable import MLSProfileRFC9420
 
 /// Round-trip coverage for `Group.archive()/restore()` (spec/snapshot.md,
-/// format 2 — the client-aware `core` + `memberships` shape; format 1 stays
-/// decode-only, exercised by `MlsRsMigrationTests`). The exact bytes are
+/// format 2 — the `core` + `memberships` shape). The exact bytes are
 /// pinned by `SnapshotGoldenTests`, and snapshots written by earlier releases
 /// by `SnapshotEarlierReleaseTests`. The restore rejections here are only part
 /// of §8's hostile-decode suite.
@@ -180,6 +179,15 @@ struct SnapshotTests {
 		snapshot.format = 3
 		#expect(throws: MLS.RFC9420.SnapshotError.unsupportedFormat(3)) {
 			_ = try Group.restore(from: snapshot, Self.provider)
+		}
+	}
+
+	@Test("an archive whose format is 1 is rejected as unsupported")
+	func rejectsFormat1Archive() throws {
+		// The CBOR map { 0: 1 }.
+		let archive = SecretArchive(decodingPlaintext: Data([0xA1, 0x00, 0x01]))
+		#expect(throws: MLS.RFC9420.SnapshotError.unsupportedFormat(1)) {
+			_ = try Group.restore(from: archive, Self.provider)
 		}
 	}
 
@@ -397,8 +405,8 @@ struct SnapshotTests {
 		let solo = try SelfInteropTests.member("solo")
 		var group = try SelfInteropTests.createGroup(solo)
 		// A real self-Update stashes a pending-update secret on the membership.
-		// Format 1 could not persist it (and refused); format 2 carries it, so the
-		// group archives and restores with the pending Update intact.
+		// Format 2 carries it, so the group archives and restores with the
+		// pending Update intact.
 		_ = try group.proposeUpdate(Self.provider, signingKey: solo.signingKey)
 		#expect(group.membership.pendingUpdate != nil)
 
@@ -648,31 +656,6 @@ struct SnapshotTests {
 		assertClassification(
 			Group.PendingUpdateEntryArchive(publicKey: Data([0]), secret: secret),
 			["publicKey": .plain, "secret": .secret])
-
-		// Format 1 (decode-only migration shape) still carries secret maps
-		// directly; pin them so a retype to plain Data on the migration decode
-		// path is caught.
-		assertClassification(
-			Group.SnapshotFormat1(
-				format: 1, groupContext: Data([0]), ratchetTree: Data([0]),
-				interimTranscriptHash: Data([0]), myLeafIndex: 0,
-				epochSecrets: Group.EpochSecretsArchive(
-					initSecret: secret, exporterSecret: secret,
-					epochAuthenticator: Data([0]), membershipKey: secret),
-				treeSecretKeys: secretMap, resumptionPsks: secretMap,
-				messageSecrets: MLS.RFC9420.IntegerKeyedMap([:]),
-				retention: Group.RetentionArchive(
-					resumptionPskDepth: 0, messageSecretsDepth: 0,
-					maxForwardJump: 0,
-					maxSkippedKeysPerSender: 0),
-				config: nil, exporterTree: nil),
-			[
-				"format": .plain, "groupContext": .plain, "ratchetTree": .plain,
-				"interimTranscriptHash": .plain, "myLeafIndex": .plain,
-				"epochSecrets": .plain, "treeSecretKeys": .secret,
-				"resumptionPsks": .secret, "messageSecrets": .plain,
-				"retention": .plain, "config": .plain, "exporterTree": .plain,
-			])
 
 		// §4.2 — epoch_authenticator is public (RFC 9420 §8.7).
 		assertClassification(

@@ -6,15 +6,12 @@ extension MLS {
 	/// the persistence boundary's, and a caller restoring a snapshot catches a
 	/// different failure set than one processing a commit.
 	public enum SnapshotError: Error, Sendable, Equatable {
-		/// `format` is neither 2 (what this build encodes, and decodes by value or
-		/// from an archive) nor 1 (the legacy flat shape, decoded only from an
-		/// archive via `restore(from archive:)` — the format-2-shaped `Snapshot`
-		/// value cannot represent it, so `restore(from: Snapshot)` throws this for
-		/// a format-1 value). spec/snapshot.md §5: an unknown `format` is a decode
-		/// error, never a silent reinterpretation.
+		/// `format` is not 2, the one format this build encodes and decodes.
+		/// spec/snapshot.md §5: an unknown `format` is a decode error, never a
+		/// silent reinterpretation.
 		case unsupportedFormat(UInt64)
-		/// A `config` section was present. spec/snapshot.md §4.5: neither format
-		/// defines config keys, so the section MUST be absent — a group is
+		/// A `config` section was present. spec/snapshot.md §4.5: format 2
+		/// defines no config keys, so the section MUST be absent — a group is
 		/// never silently restored under rules it was not persisted under.
 		case unexpectedConfig
 		/// The restoring provider's cipher suite differs from the one named in
@@ -52,15 +49,7 @@ extension MLS {
 		/// key 0).
 		case treeSecretKeyOffDirectPath(node: UInt32)
 		/// A membership's leaf index did not name a non-blank leaf of
-		/// `ratchet_tree` (spec/snapshot.md §4.1; format 1's `my_leaf_index`,
-		/// §4.7).
+		/// `ratchet_tree` (spec/snapshot.md §4.1).
 		case myLeafIndexBlank(UInt32)
-		/// Retained for compatibility, no longer thrown: format 1 had no
-		/// `pending_updates` field, so `makeSnapshot()` refused a `Group` holding
-		/// an uncommitted self-proposed Update rather than silently dropping its
-		/// leaf secret. Format 2 persists pending Updates per membership (and is
-		/// what `makeSnapshot()` now emits), so this case is unreachable; format 1
-		/// is decode-only and never encoded.
-		case pendingUpdatesUnsupported
 	}
 }

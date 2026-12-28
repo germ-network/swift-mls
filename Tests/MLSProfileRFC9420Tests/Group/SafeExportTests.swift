@@ -178,10 +178,10 @@ struct SafeExportTests {
 		#expect(try groupB.safeExportSecret(provider, componentID: 0xFF02) == restoredFF02)
 	}
 
-	/// A migration source that predates the exporter tree (e.g. the deployed
-	/// `export_for_swift()`) persists no `exporter_tree`. Such a snapshot still
-	/// restores, but the group has no tree, so `safeExportSecret` reports it
-	/// unavailable until the group advances an epoch and installs one.
+	/// A producer that predates the exporter tree persists no `exporter_tree`.
+	/// Such a snapshot still restores, but the group has no tree, so
+	/// `safeExportSecret` reports it unavailable until the group advances an
+	/// epoch and installs one.
 	@Test("a snapshot without an exporter tree restores; export is unavailable")
 	func restoreWithoutExporterTree() throws {
 		let provider = Self.provider

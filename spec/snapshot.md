@@ -318,7 +318,7 @@ Retention = {
 
 ### 4.5 Config
 
-Profile configuration the group was running under. Neither format defines any
+Profile configuration the group was running under. Format 2 defines no
 config keys, so the section MUST be absent. When a future format defines
 configuration, an unsupported value MUST fail decode — a group is never
 silently restored under different rules than it was persisted under.
@@ -357,78 +357,12 @@ the overlap of nearby `ComponentID`s. A typical archive carries a handful of
 
 `exporter_tree` is **optional** (`core` key 8, §4.1.1): every live group
 installs a tree, so a conforming producer of format 2 emits it. It is absent
-only from an archive written by a producer that predates the Exporter Tree — a
-migration source such as a peer's cross-implementation export (format 1).
+only from an archive written by a producer that predates the Exporter Tree.
 Restoring such an archive yields a group with no exporter tree;
 `SafeExportSecret` is unavailable until the group advances an epoch and installs
 one, and — since a format-2 producer emits key 8 rather than omitting it — such
 a group also cannot be **re-archived** until then. Nothing is re-derivable in the
 meantime, so the absence is forward-secrecy-safe.
-
-### 4.7 Format 1 (decode-only)
-
-Format 1 is the flat, single-membership shape emitted before the D18
-client-aware split — chiefly the deployed mls-rs `export_for_swift()` migration
-source. This profile decodes it and never writes it (§5); its shape is fixed by
-that external emitter and does not grow here.
-
-```
-SnapshotFormat1 = {
-    0: format                  ; uint, format 1
-    1: group_context           ; bstr, MLS GroupContext
-    2: ratchet_tree            ; bstr, ratchet_tree extension content
-    3: interim_transcript_hash ; bstr, length Nh
-    4: my_leaf_index           ; uint, < 2^32
-    5: epoch_secrets           ; EpochSecrets (§4.2)
-    6: tree_secret_keys        ; { + uint => bstr }  SECRET values (Nsk)
-    7: resumption_psks         ; { + uint => bstr }  SECRET values (Nh)
-    8: message_secrets         ; { + uint => MessageSecretStoreFormat1 }
-    9: retention               ; Retention (§4.4)
-  ? 10: config                 ; Config (§4.5) — absent
-  ? 11: exporter_tree          ; SecretTreeState (§4.6) — absent from a producer
-                               ;   that predates it
-}
-
-MessageSecretStoreFormat1 = {
-    0..4: as MessageSecretStore (§4.3)
-    5: own_next_generation   ; { 0: uint, 1: uint }  handshake, application;
-                             ;   each ≤ 2^32
-}
-```
-
-Restore maps the flat fields onto the format-2 shape: `group_context` through
-`exporter_tree` become `core` (§4.1.1), and `my_leaf_index` + `tree_secret_keys`
-become the sole `Membership` (§4.1.2) — with no `pending_updates` (format 1 has
-no such field) and `own_send` reconstructed from the current epoch's own-leaf
-chains (below). The cross-consistency MUSTs of §4.1.1 and §4.3 apply unchanged;
-`my_leaf_index` MUST index a non-blank leaf, and `tree_secret_keys` MUST lie on
-that leaf's direct path.
-
-A format-1 `MessageSecretStore` carries one field format 2's (§4.3) does not:
-`own_next_generation` (key 5), a **required** `{ 0: uint, 1: uint }` giving the
-sender's own next handshake and application send positions. A decoder MUST parse
-it — it is not an unknown key to skip. At restore it is **cross-checked**: for
-each kind, `own_next_generation.<kind>` MUST equal the sender's own-leaf chain
-`head_generation` when that chain is present in `chains` (the own leaf is
-`my_leaf_index`, keyed `(my_leaf_index << 1) | kind`), and MUST be 0 when it is
-absent — a mismatch is a decode error. This is the same value by construction for
-an honest emitter — a sender's own send position is its own ratchet's generation
-— so it turns a field swift does not otherwise carry into a checked one at the
-mis-decode-fatal boundary.
-
-The own-leaf chains are then lifted out of `chains` (a format-2 `chains` holds
-remote senders only, §4.3) and, **for the current epoch**, become the
-membership's `own_send`: those chains *are* the sender's live send ratchets, so a
-member that had sent resumes at its recorded position. Reconstructing rather than
-discarding is required, not optional: under §9.2 a member that has sent deleted
-the leaf secret its own send ratchet derives from, so a discarded `own_send`
-could not be re-seeded and that member could not send again until the next epoch
-— a silent send loss across migration. A member that had **not** sent has both
-own chains absent and `own_send` unseeded; own send then seeds lazily from the
-still-present leaf secret. A member seeds both ratchets from one leaf secret, so
-an honest emitter carries both own chains or neither; exactly one present is a
-decode error. Retained (non-current) epochs cannot be sent in, so their own-leaf
-chains are cross-checked and dropped, never reconstructed.
 
 ## 5. Versioning and dispatch
 
@@ -443,17 +377,9 @@ item, first entry included. An unknown `format` is a decode error. A future
 format change is a new `format` value plus an explicit, specified transform
 from the previous one — never a silent reinterpretation of existing fields.
 
-Two formats are defined:
-
-- **Format 2** (`format` = 2) is this profile's native persisted shape (§4.1):
-  a client-agnostic `core` plus the client's one `Membership`. This profile
-  always writes format 2.
-- **Format 1** (`format` = 1) is the flat, single-membership legacy shape
-  (§4.7), **decode-only**: the shape a pre-split producer emits, chiefly the
-  deployed mls-rs `export_for_swift()` cross-implementation migration source.
-  This profile decodes it — restoring a group with exactly one membership and
-  no pending self-Update — and never writes it. Its shape is fixed by that
-  external emitter and does not grow here.
+One format is defined. **Format 2** (`format` = 2) is this profile's persisted
+shape (§4.1): a client-agnostic `core` plus the client's one `Membership`. This
+profile writes format 2 and decodes no other.
 
 Format 2 is **frozen**. Any later change to it takes a new `format` value under
 the rule above.
