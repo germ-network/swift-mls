@@ -14,98 +14,75 @@ extension MLS.GroupEngine {
 	package struct EpochDelta<P: GroupProjection>: ~Copyable, Sendable {
 		/// The whole context this delta was validated against.
 		package let base: MLS.GroupContext
-		/// The local memberships' leaves this delta was validated against.
-		package let baseMemberships: Set<MLS.LeafIndex>
+		/// The local membership's leaf this delta was validated against.
+		package let baseLeaf: MLS.LeafIndex
 		package let newContext: MLS.GroupContext
 		package let newTree: MLS.TreeKEM.RatchetTree<P.Slot>
 		package let newMemberViews: [MLS.LeafIndex: LeafView<P.Slot>]
 		package let newEpoch: MLS.EpochSecrets
-		/// One entry per surviving membership, keyed by its leaf.
-		package let newSecretKeysByLeaf: [MLS.LeafIndex: [UInt32: MLS.HpkeSecretKey]]
+		package let newSecretKeys: [UInt32: MLS.HpkeSecretKey]
 		package let newInterimTranscriptHash: Data
 		package let newMessageStore: MessageSecrets
 		package let newExporterTree: MLS.Extensions.ExporterTree
 		package let newResumptionPsk: SecretBytes
-		/// The local memberships this commit removes; all of `baseMemberships`
-		/// for a full eviction.
-		package let removedMemberships: Set<MLS.LeafIndex>
+		/// Whether this commit removes the local membership.
+		package let removesMember: Bool
 
 		package init(
-			base: MLS.GroupContext, baseMemberships: Set<MLS.LeafIndex>,
+			base: MLS.GroupContext, baseLeaf: MLS.LeafIndex,
 			newContext: MLS.GroupContext, newTree: MLS.TreeKEM.RatchetTree<P.Slot>,
 			newMemberViews: [MLS.LeafIndex: LeafView<P.Slot>],
 			newEpoch: MLS.EpochSecrets,
-			newSecretKeysByLeaf: [MLS.LeafIndex: [UInt32: MLS.HpkeSecretKey]],
+			newSecretKeys: [UInt32: MLS.HpkeSecretKey],
 			newInterimTranscriptHash: Data, newMessageStore: MessageSecrets,
 			newExporterTree: MLS.Extensions.ExporterTree, newResumptionPsk: SecretBytes,
-			removedMemberships: Set<MLS.LeafIndex>
+			removesMember: Bool
 		) {
 			self.base = base
-			self.baseMemberships = baseMemberships
+			self.baseLeaf = baseLeaf
 			self.newContext = newContext
 			self.newTree = newTree
 			self.newMemberViews = newMemberViews
 			self.newEpoch = newEpoch
-			self.newSecretKeysByLeaf = newSecretKeysByLeaf
+			self.newSecretKeys = newSecretKeys
 			self.newInterimTranscriptHash = newInterimTranscriptHash
 			self.newMessageStore = newMessageStore
 			self.newExporterTree = newExporterTree
 			self.newResumptionPsk = newResumptionPsk
-			self.removedMemberships = removedMemberships
+			self.removesMember = removesMember
 		}
 
-		/// Composes the advance onto `core` and `memberships`. Throws `staleBase`
+		/// Composes the advance onto `core` and `membership`. Throws `staleBase`
 		/// unless `core.context == base`, and `membershipMismatch` unless the
-		/// memberships' leaves are exactly `baseMemberships`. Returns its inputs
-		/// unchanged when every base membership is removed.
+		/// membership's leaf is `baseLeaf`. Returns its inputs unchanged when the
+		/// commit removes the membership.
 		package consuming func apply(
-			onto core: Core<P>, memberships: [MLS.Membership]
-		) throws -> (core: Core<P>, memberships: [MLS.Membership]) {
+			onto core: Core<P>, membership: MLS.Membership
+		) throws -> (core: Core<P>, membership: MLS.Membership) {
 			guard core.context == base else {
 				throw MLS.GroupError.staleBase
 			}
-			// The count check excludes a live membership list with a duplicated
-			// leaf index matching a base that names it once, which would strand
-			// the duplicate with stale keys.
-			let liveLeaves = memberships.map(\.leafIndex)
-			guard liveLeaves.count == baseMemberships.count,
-				Set(liveLeaves) == baseMemberships
-			else {
+			guard membership.leafIndex == baseLeaf else {
 				throw MLS.GroupError.membershipMismatch
 			}
-			// Full eviction: every local membership was removed, so no member
-			// could derive the new epoch — return inputs unchanged.
-			if !removedMemberships.isEmpty, removedMemberships == baseMemberships {
-				return (core: core, memberships: memberships)
+			// The member was removed, so it could not derive the new epoch.
+			if removesMember {
+				return (core: core, membership: membership)
 			}
 			var resultCore = core
 			resultCore.context = newContext
 			resultCore.replaceTree(newTree, memberViews: newMemberViews)
 			resultCore.epoch = newEpoch
 			resultCore.interimTranscriptHash = newInterimTranscriptHash
-			var resultMemberships = memberships.filter {
-				!removedMemberships.contains($0.leafIndex)
-			}
-			for index in resultMemberships.indices {
-				guard
-					let keys = newSecretKeysByLeaf[
-						resultMemberships[index].leafIndex]
-				else {
-					throw MLS.GroupError.membershipMismatch
-				}
-				resultMemberships[index].secretKeys = keys
-			}
+			var resultMembership = membership
+			resultMembership.secretKeys = newSecretKeys
 			// Proposed-but-uncommitted self-Update secrets do not outlive the
 			// epoch (forward secrecy).
-			for index in resultMemberships.indices {
-				resultMemberships[index].pendingUpdate = nil
-			}
+			resultMembership.pendingUpdate = nil
 			// Drop the retired epoch's send ratchet heads; the new epoch starts
 			// unseeded (forward secrecy, RFC 9420 §9.2).
-			for index in resultMemberships.indices {
-				resultMemberships[index].ownSend = MLS.Membership.OwnSendState(
-					epoch: newContext.epoch)
-			}
+			resultMembership.ownSend = MLS.Membership.OwnSendState(
+				epoch: newContext.epoch)
 			// Retained old-epoch stores come from `core`; add the new epoch's
 			// and prune against the new epoch.
 			resultCore.messageSecrets[newContext.epoch] = newMessageStore
@@ -114,7 +91,7 @@ extension MLS.GroupEngine {
 			resultCore.exporterTrees = [newContext.epoch: newExporterTree]
 			resultCore.resumptionPsks[newContext.epoch] = newResumptionPsk
 			resultCore.pruneResumptionPsks(currentEpoch: newContext.epoch)
-			return (core: resultCore, memberships: resultMemberships)
+			return (core: resultCore, membership: resultMembership)
 		}
 	}
 }

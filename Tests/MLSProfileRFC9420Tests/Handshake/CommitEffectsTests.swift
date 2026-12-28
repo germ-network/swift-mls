@@ -8,8 +8,7 @@ import Testing
 /// D18 slice 4b — the §5.3.1 membership/credential effects and eviction. A
 /// commit reports, at the validate→apply seam, every member it added, removed,
 /// or re-credentialed (§5.3.1: the app is the Authentication Service). A
-/// commit that removes one of THIS device's local memberships evicts it —
-/// partial (a survivor advances) or, when it removes the last one, a terminal
+/// commit that removes this device's local member evicts it — a terminal
 /// full eviction.
 @Suite("Commit effects & eviction (D18 4b)")
 struct CommitEffectsTests {
@@ -43,7 +42,7 @@ struct CommitEffectsTests {
 	@Test("a Remove reports `removed` for the removed leaf")
 	func removedEffect() throws {
 		let provider = Self.provider
-		var t = try PerMembershipReceiveTests.trio()  // Alice(0), Bob(1), Carol(2)
+		var t = try TrioFixture.trio()  // Alice(0), Bob(1), Carol(2)
 		let carolLeaf = t.carolView.myLeafIndex
 		let sent = try t.aliceView.commit(
 			provider, proposals: [.proposal(.remove(carolLeaf))],
@@ -55,7 +54,7 @@ struct CommitEffectsTests {
 	@Test("an encryption-key-only Update reports `updated`, not `credentialReplaced`")
 	func updatedEffect() throws {
 		let provider = Self.provider
-		var t = try PerMembershipReceiveTests.trio()
+		var t = try TrioFixture.trio()
 		let bobLeaf = t.bobView.myLeafIndex
 
 		var bob = t.bobView
@@ -84,7 +83,7 @@ struct CommitEffectsTests {
 	@Test("a signature-key rotation reports `credentialReplaced` old→new")
 	func credentialReplacedEffect() throws {
 		let provider = Self.provider
-		var t = try PerMembershipReceiveTests.trio()
+		var t = try TrioFixture.trio()
 		let bobLeaf = t.bobView.myLeafIndex
 
 		let oldRecord = try #require(t.bobView.tree.leaf(at: bobLeaf))
@@ -131,44 +130,11 @@ struct CommitEffectsTests {
 	}
 
 	@Test(
-		"partial eviction: a remote commit removes one local membership; the survivor advances"
-	)
-	func partialEvictionReceive() throws {
-		let provider = Self.provider
-		var t = try PerMembershipReceiveTests.trio()  // {Alice, Bob} local, Carol remote
-		let aliceLeaf = t.multi.memberships[0].leafIndex
-		let bobLeaf = t.multi.memberships[1].leafIndex
-		let baseEpoch = t.multi.context.epoch
-
-		let out = try t.carolView.commitAndApply(
-			provider, proposals: [.proposal(.remove(bobLeaf))],
-			signingKey: t.carol.signingKey, randomness: .generate(provider),
-			framing: .publicMessage)
-		guard case .publicMessage(let removeCommit) = out.commit else {
-			Issue.record("expected a public commit")
-			return
-		}
-		let pending = try t.multi.validating(
-			provider, commit: removeCommit, proposals: .init(), psk: { _ in nil })
-		#expect(pending.effects.events.contains(.removed(leaf: bobLeaf)))
-		#expect(
-			pending.effects.events.contains(
-				.membershipRemoved(
-					leaf: bobLeaf, committer: t.carolView.myLeafIndex)))
-
-		var multi = t.multi
-		try multi.process(
-			provider, commit: removeCommit, proposals: .init(), psk: { _ in nil })
-		#expect(multi.context.epoch == baseEpoch + 1)
-		#expect(multi.memberships.map(\.leafIndex) == [aliceLeaf])
-	}
-
-	@Test(
 		"full eviction (public): validating reports terminal membershipRemoved; the eager shim throws"
 	)
 	func fullEvictionPublic() throws {
 		let provider = Self.provider
-		let t = try PerMembershipReceiveTests.trio()
+		let t = try TrioFixture.trio()
 		let bobLeaf = t.bobView.myLeafIndex  // Bob's own single-membership view
 
 		var alice = t.aliceView
@@ -191,7 +157,7 @@ struct CommitEffectsTests {
 					leaf: bobLeaf, committer: t.aliceView.myLeafIndex)))
 		let terminal = try pending.apply(onto: t.bobView).group
 		#expect(terminal.context.epoch == baseEpoch)  // empty delta: no advance
-		#expect(terminal.memberships.map(\.leafIndex) == [bobLeaf])  // never shrinks to 0
+		#expect(terminal.myLeafIndex == bobLeaf)
 
 		#expect(throws: MLS.RFC9420.GroupError.removedFromGroup) {
 			_ = try t.bobView.processing(
@@ -205,7 +171,7 @@ struct CommitEffectsTests {
 	)
 	func fullEvictionPrivateKeepsConsumption() throws {
 		let provider = Self.provider
-		let t = try PerMembershipReceiveTests.trio()
+		let t = try TrioFixture.trio()
 		let bobLeaf = t.bobView.myLeafIndex
 
 		var alice = t.aliceView
@@ -250,7 +216,7 @@ struct CommitEffectsTests {
 	@Test("a Remove and an Add refilling the same leaf report `removed` before `added`")
 	func removeThenAddSameLeafOrder() throws {
 		let provider = Self.provider
-		var t = try PerMembershipReceiveTests.trio()  // Alice(0), Bob(1), Carol(2)
+		var t = try TrioFixture.trio()  // Alice(0), Bob(1), Carol(2)
 		let dave = try SelfInteropTests.member("dave")
 		let bobLeaf = t.bobView.myLeafIndex
 
@@ -272,50 +238,4 @@ struct CommitEffectsTests {
 		#expect(removedIndex < addedIndex)
 	}
 
-	@Test("N = 2 full eviction: a commit removing BOTH local memberships is terminal")
-	func fullEvictionBothLocalMemberships() throws {
-		let provider = Self.provider
-		var t = try PerMembershipReceiveTests.trio()  // {Alice, Bob} local, Carol remote
-		let aliceLeaf = t.multi.memberships[0].leafIndex
-		let bobLeaf = t.multi.memberships[1].leafIndex
-
-		// Carol removes BOTH Alice and Bob — every local membership of the composite.
-		let out = try t.carolView.commitAndApply(
-			provider,
-			proposals: [.proposal(.remove(aliceLeaf)), .proposal(.remove(bobLeaf))],
-			signingKey: t.carol.signingKey, randomness: .generate(provider),
-			framing: .publicMessage)
-		guard case .publicMessage(let removeCommit) = out.commit else {
-			Issue.record("expected a public commit")
-			return
-		}
-		let baseEpoch = t.multi.context.epoch
-		let pending = try t.multi.validating(
-			provider, commit: removeCommit, proposals: .init(), psk: { _ in nil })
-		// Both reported removed + membership-removed; no epoch advance (terminal).
-		#expect(
-			pending.effects.events.contains(
-				.membershipRemoved(
-					leaf: aliceLeaf, committer: t.carolView.myLeafIndex)))
-		#expect(
-			pending.effects.events.contains(
-				.membershipRemoved(
-					leaf: bobLeaf, committer: t.carolView.myLeafIndex)))
-		#expect(
-			!pending.effects.events.contains {
-				if case .epochAdvanced = $0 { return true }
-				return false
-			})
-		// Terminal apply returns the group unchanged (never shrinks to zero).
-		let terminal = try pending.apply(onto: t.multi).group
-		#expect(terminal.context.epoch == baseEpoch)
-		#expect(terminal.memberships.map(\.leafIndex) == [aliceLeaf, bobLeaf])
-
-		// The eager shim throws, since every local membership is gone.
-		#expect(throws: MLS.RFC9420.GroupError.removedFromGroup) {
-			_ = try t.multi.processing(
-				provider, commit: removeCommit, proposals: .init(),
-				psk: { _ in nil })
-		}
-	}
 }

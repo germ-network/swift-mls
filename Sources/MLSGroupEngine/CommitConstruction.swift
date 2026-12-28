@@ -9,12 +9,14 @@ import MLSVocabulary
 import SecretBytes
 
 extension MLS.GroupEngine {
-	/// A commit the engine built: its effects and epoch delta, plus what the
-	/// profile needs to seal it and write the Welcome. Read the copyable
-	/// fields first, then `takeValidated()`.
+	/// The result of a commit the local client authored, with what is needed to
+	/// construct a wire commit and welcomes, and effects to be applied when
+	/// accepted.
+	///
+	/// ValidatedCommit is not copyable, so read the other fields before consuming with
+	/// `takeValidated()`
 	package struct ConstructedCommit<P: GroupProjection>: ~Copyable {
 		package let confirmationTag: MLS.ConfirmationTag
-		/// The leaves an Add filled, which the Welcome must cover.
 		package let addedLeaves: Set<MLS.LeafIndex>
 		package let joinerSecret: SecretBytes
 		package let welcomeSecret: SecretBytes
@@ -48,7 +50,7 @@ extension MLS.GroupEngine {
 
 extension MLS.GroupEngine.Core {
 	/// RFC 9420 §12.4 for the committer, from proposal validation to the new
-	/// epoch. Never mutates `self` or `memberships`.
+	/// epoch. Never mutates `self` or `membership`.
 	///
 	/// The profile keeps everything bound to its wire form and signer:
 	/// - `signLeaf` builds and signs the committer's path leaf. It is called
@@ -64,18 +66,15 @@ extension MLS.GroupEngine.Core {
 	///
 	/// `pathRandomness` is the caller's randomness for the UpdatePath; nil
 	/// builds a pathless commit. `requiresPath` forces one for a reason only
-	/// the profile knows. `committer` must be one of `memberships`
-	/// (`membershipMismatch` otherwise).
+	/// the profile knows. The committer is `membership`'s leaf.
 	package func constructedCommit(
-		committer: MLS.LeafIndex,
 		proposals: [(proposal: P.Proposal, sender: MLS.Sender)],
 		pathRandomness: (
 			firstPathSecret: SecretBytes, leafKey: MLS.HpkePublicKey,
 			leafSecretKey: MLS.HpkeSecretKey
 		)?,
 		requiresPath: Bool,
-		memberships: [MLS.Membership],
-		migratedUpdateSecrets: [MLS.HpkePublicKey: MLS.HpkeSecretKey],
+		membership: MLS.Membership,
 		psk: (MLS.PreSharedKeyIdentifier) throws -> SecretBytes?,
 		currentTime: UInt64?,
 		provider: any MLS.CipherSuiteProvider,
@@ -88,11 +87,7 @@ extension MLS.GroupEngine.Core {
 			_ path: (leaf: P.Leaf, nodes: [MLS.TreeKEM.PathNode<MLS.HpkePublicKey>])?
 		) throws -> Data
 	) throws -> MLS.GroupEngine.ConstructedCommit<P> {
-		guard
-			let committerMembership = memberships.first(where: {
-				$0.leafIndex == committer
-			})
-		else { throw MLS.GroupError.membershipMismatch }
+		let committer = membership.leafIndex
 		let kinds = proposals.map { P.kind(of: $0.proposal) }
 
 		// Constructing what this project cannot process is refused before any
@@ -160,9 +155,6 @@ extension MLS.GroupEngine.Core {
 			if case .remove(let leaf) = kind { return leaf }
 			return nil
 		}
-		let localLeaves = Set(memberships.map(\.leafIndex))
-		let removedLocal = localLeaves.intersection(removedLeaves)
-
 		guard let senderLeaf = memberViews[committer] else {
 			throw MLS.GroupError.ownLeafNotFound
 		}
@@ -174,7 +166,6 @@ extension MLS.GroupEngine.Core {
 			)?
 		var stage: MLS.TreeKEM.CommitPathStage?
 		var unfilteredNodeIndices: [UInt32] = []
-		var pathOutput: (leaf: P.Leaf, nodes: [MLS.TreeKEM.PathNode<P.Slot>])?
 		var framedPath: (leaf: P.Leaf, nodes: [MLS.TreeKEM.PathNode<MLS.HpkePublicKey>])?
 		var provisionalContextEncoded = Data()
 		let commitSecret: SecretBytes
@@ -236,7 +227,6 @@ extension MLS.GroupEngine.Core {
 					encryptionKey: key,
 					encryptedPathSecrets: node.encryptedPathSecrets)
 			}
-			pathOutput = (newLeaf, pathNodes)
 			framedPath = (newLeaf, framedNodes)
 			commitSecret = derivedCommitSecret
 			stage = pathStage
@@ -255,7 +245,7 @@ extension MLS.GroupEngine.Core {
 		// the direct path, since pruning it otherwise would lock the committer
 		// out of its own group.
 		var committerKeys = MLS.GroupEngine.prunedSecretKeys(
-			heldSecretKeys: committerMembership.secretKeys, ownLeaf: committer,
+			heldSecretKeys: membership.secretKeys, ownLeaf: committer,
 			blankedNodes: applied.blankedNodes,
 			senderIndex: pathRandomness == nil ? nil : committer,
 			leafCount: newTree.leafCount)
@@ -264,28 +254,6 @@ extension MLS.GroupEngine.Core {
 			for (node, key) in zip(unfilteredNodeIndices, stage.nodeSecretKeys) {
 				committerKeys[node] = key
 			}
-		}
-		var newSecretKeysByLeaf = [committer: committerKeys]
-
-		// Every other surviving local membership receives the commit by
-		// decapping it, and must land on the committer's commit secret.
-		let siblings = memberships.filter {
-			$0.leafIndex != committer && !removedLocal.contains($0.leafIndex)
-		}
-		if let pathOutput {
-			let (keysByLeaf, _) = try decappedMemberships(
-				siblings, expecting: commitSecret, pathNodes: pathOutput.nodes,
-				provisionalTree: newTree, committer: committer,
-				provisionalContextEncoded: provisionalContextEncoded,
-				blankedNodes: applied.blankedNodes, addedLeaves: addedLeaves,
-				migratedUpdateSecrets: migratedUpdateSecrets, provider: provider)
-			newSecretKeysByLeaf.merge(keysByLeaf) { first, _ in first }
-		} else {
-			newSecretKeysByLeaf.merge(
-				prunedMemberships(
-					siblings, blankedNodes: applied.blankedNodes,
-					leafCount: newTree.leafCount)
-			) { first, _ in first }
 		}
 
 		var pathSecrets: [MLS.LeafIndex: SecretBytes] = [:]
@@ -312,9 +280,9 @@ extension MLS.GroupEngine.Core {
 				(leaf: $0.leaf, presentation: $0.view.presentation)
 			},
 			committerChange: committerChange, removedLeaves: removedLeaves,
-			localLeaves: localLeaves, removedLocal: removedLocal, advance: advance,
+			localLeaf: committer, advance: advance,
 			tree: newTree, memberViews: newMemberViews,
-			newSecretKeysByLeaf: newSecretKeysByLeaf, provider)
+			newSecretKeys: committerKeys, provider)
 		return MLS.GroupEngine.ConstructedCommit(
 			confirmationTag: advance.confirmationTag, addedLeaves: addedLeaves,
 			joinerSecret: advance.epoch.joinerSecret,

@@ -35,7 +35,7 @@ extension MLS.RFC9420 {
 	public typealias ExternalInitProposal = MLS.ExternalInitProposal
 	public typealias ReInitProposal = MLS.ReInitProposal
 	/// A local client's membership in a group; a `Group` holds its core plus one
-	/// or more memberships.
+	/// membership.
 	public typealias Membership = MLS.Membership
 	public typealias CredentialPresentation = MLS.CredentialPresentation
 	public typealias CommitEffect = MLS.CommitEffect

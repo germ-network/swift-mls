@@ -111,28 +111,7 @@ extension MLS {
 		case referencedProposalWrongEpoch(expected: UInt64, actual: UInt64)
 		/// S18: RFC 9420 §12.4 requires a path for this proposal list.
 		case pathRequired
-		/// The staging fence for operations not yet N > 1-capable (D18). **No
-		/// longer thrown** — slices 3b/4a made send, commit-receive, and the
-		/// snapshot all per-membership, and the bare send entries now surface
-		/// `ambiguousMembership` instead. Kept as a vestige for the slice-6 cleanup
-		/// pass rather than removed mid-stack.
-		case multipleMembershipsUnsupported
-		/// Two local memberships of one group decapped the same commit to
-		/// **different** `commit_secret`s (slice 4a). A commit's UpdatePath lets
-		/// each member recover a *different subset* of the path secrets — only
-		/// those from its own decryption point up to the root (RFC 9420 §7.5) — but
-		/// all derive up through the shared root, and `commit_secret` is
-		/// `path_secret[n+1]` off that last path secret (§12.4.2), so every member,
-		/// including two co-located on one device, lands on the identical value.
-		/// In practice §7.5's step 6 (each decapper verifies its derived public
-		/// keys against the wire nodes — see `RatchetTree.decapCommitPath`) already
-		/// rejects an inconsistent path, so a wire-valid commit cannot diverge:
-		/// this is defense in depth against a construction bug, rejecting rather
-		/// than advancing memberships into disagreeing epochs.
-		case divergentCommitSecret
-		/// A sole-membership convenience was used on a `Group` that does not hold
-		/// exactly one local `Membership` (D18). Use the membership-scoped API
-		/// (`commit(as:)`, `proposeUpdate(as:)`) to name the membership.
+		/// `insertMigratedOwnUpdate(as:)` named a leaf other than the group's own.
 		case ambiguousMembership(count: Int)
 		/// `PendingCommit.apply(onto:)` was given a `live` group whose context
 		/// no longer equals the base the pending was validated against — the
@@ -140,12 +119,11 @@ extension MLS {
 		/// applied first). Applying the stale pending would fork the group, so
 		/// it is rejected rather than silently composed (D17 §4).
 		case staleBase
-		/// `PendingCommit.apply(onto:)` was given a `live` group whose set of
-		/// local memberships differs from the set the pending was validated
-		/// against (D18 / D17 §4 L-2). The delta installs per-membership key
-		/// material keyed by leaf index; composing it onto a different
-		/// membership set would misplace or drop that material, so it is
-		/// rejected rather than applied.
+		/// `PendingCommit.apply(onto:)` was given a `live` group whose
+		/// local membership is at a different leaf than the pending was validated
+		/// against (D18 / D17 §4 L-2). The delta installs key
+		/// material for that leaf; composing it onto another client's group
+		/// would misplace that material, so it is rejected rather than applied.
 		case membershipMismatch
 		/// A commit carried a ReInit proposal. RFC 9420 §12.4.2: such a
 		/// client "MUST NOT use the group to send messages anymore" and

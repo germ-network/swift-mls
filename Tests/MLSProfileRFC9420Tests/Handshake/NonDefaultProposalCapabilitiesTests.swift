@@ -156,7 +156,7 @@ struct NonDefaultProposalCapabilitiesTests {
 	/// than via `Group.proposeUpdate` — that convenience carries the current
 	/// leaf's `capabilities` forward unchanged, and these two tests need it to
 	/// diverge from the leaf actually installed in the tree. Also seeds
-	/// `groupB.pendingUpdates` with the new leaf secret, mirroring what
+	/// `groupB.membership.pendingUpdate` with the new leaf secret, mirroring what
 	/// `proposeUpdate` does internally, so `groupB` can later decap a commit
 	/// that applies this Update — hand-building the proposal means hand-seeding
 	/// the stash too.
@@ -192,7 +192,7 @@ struct NonDefaultProposalCapabilitiesTests {
 			signature: signature, confirmationTag: nil,
 			membershipKey: groupB.epoch.membershipKey)
 
-		groupB.pendingUpdates = (
+		groupB.membership.pendingUpdate = (
 			epoch: groupB.context.epoch, node: 2 * groupB.myLeafIndex.value,
 			updates: [(publicKey: newPublicKey, secret: newSecretKey)]
 		)

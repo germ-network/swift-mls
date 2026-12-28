@@ -74,7 +74,7 @@ struct MessageProtectionTests {
 			resumptionPsks: [:], messageSecrets: [record.epoch: secrets])
 		return MLS.RFC9420.Group(
 			core: core,
-			memberships: [MLS.RFC9420.Membership(leafIndex: member, secretKeys: [:])])
+			membership: MLS.RFC9420.Membership(leafIndex: member, secretKeys: [:]))
 	}
 
 	@Test(

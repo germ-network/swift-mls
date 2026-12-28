@@ -46,24 +46,19 @@ extension MLS.RFC9420.Group {
 		let context = core.context
 
 		// D18: at least one membership (spec/snapshot.md §4.1: `memberships` is
-		// never empty). The composite
-		// `init(core:memberships:)` has a matching precondition, but that guards a
-		// library invariant — a decoded archive is wire-reachable, so an empty
+		// never empty). A decoded archive is wire-reachable, so an empty
 		// map throws rather than trapping.
 		guard !snapshot.memberships.entries.isEmpty else {
 			throw MLS.RFC9420.SnapshotError.unexpectedlyEmpty(field: "memberships")
 		}
-		// Ascending by leaf index: `memberships[0]` (which the sole-membership
-		// accessors read) MUST be
-		// deterministic, and `Dictionary` iteration order is not.
-		var memberships: [MLS.RFC9420.Membership] = []
-		for leafKey in snapshot.memberships.entries.keys.sorted() {
-			memberships.append(
-				try snapshot.memberships.entries[leafKey]!.restoredMembership(
-					leafKey: leafKey, tree: tree, currentEpoch: context.epoch,
-					using: provider))
+		guard snapshot.memberships.entries.count == 1 else {
+			throw MLS.RFC9420.SnapshotError.multipleMemberships(
+				count: snapshot.memberships.entries.count)
 		}
-		return MLS.RFC9420.Group(core: core, memberships: memberships)
+		let (leafKey, archive) = snapshot.memberships.entries.first!
+		let membership = try archive.restoredMembership(
+			leafKey: leafKey, tree: tree, currentEpoch: context.epoch, using: provider)
+		return MLS.RFC9420.Group(core: core, membership: membership)
 	}
 
 	/// Restores a group from a decoded **format 1** archive (the flat,
@@ -109,7 +104,7 @@ extension MLS.RFC9420.Group {
 		).restoredMembership(
 			leafKey: UInt64(snapshot.myLeafIndex), tree: tree,
 			currentEpoch: core.context.epoch, using: provider)
-		return MLS.RFC9420.Group(core: core, memberships: [membership])
+		return MLS.RFC9420.Group(core: core, membership: membership)
 	}
 
 	/// spec/snapshot.md §4.7: cross-check a format-1 store's `own_next_generation`

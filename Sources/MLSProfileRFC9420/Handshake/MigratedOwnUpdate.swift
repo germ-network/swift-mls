@@ -14,8 +14,7 @@ extension MLS.RFC9420.Group {
 	///
 	/// In place of the framing signature `insert` checks, this establishes:
 	/// that `leaf` names the local membership that PROPOSED the Update (the
-	/// `(as:)` convention `commit`/`proposeUpdate` already use, so a
-	/// multi-membership group names which one); that `groupID` and `epoch`
+	/// group's own leaf); that `groupID` and `epoch`
 	/// match the current context, since only a current-epoch proposal can
 	/// ever be committed; that `leafNode`'s own signature verifies under its
 	/// embedded `signatureKey`, bound to `(groupID, leaf)` exactly as a
@@ -38,14 +37,7 @@ extension MLS.RFC9420.Group {
 	/// §12.2 forbids the membership that proposed an Update from ever
 	/// committing it itself (`updateByCommitter`) — an Update in your own
 	/// commit is yours, and `UpdatePath` exists for that instead — so
-	/// `leaf` can never also be the one committing this entry. In a
-	/// multi-membership group, a SIBLING local membership committing it by
-	/// reference relies on the SAME `(ref, leafNode)` pairing this method
-	/// cannot verify: if the pairing is wrong, remote peers — who resolve
-	/// the same ref against their own, correctly-paired data — reject the
-	/// sibling's commit, while THIS device, having built and self-signed
-	/// that commit from its own wrong data, advances alone rather than
-	/// failing closed, diverging from the rest of the group.
+	/// `leaf` can never also be the one committing this entry.
 	///
 	/// `ref` is stored exactly as given and never recomputed. A `ref` that
 	/// resolves to no entry fails closed: this member can't process the
@@ -56,9 +48,8 @@ extension MLS.RFC9420.Group {
 	/// commit from its OWN correct resolution, so this side's UpdatePath,
 	/// tree hash, and confirmation tag stop matching once the wrong
 	/// proposal is applied, and processing fails (just not necessarily with
-	/// that same named error). The sibling-commits-it-wrong risk above is
-	/// different, and worse: getting the `(ref, leafNode)` pairing right is
-	/// the caller's job either way, since nothing here can check it.
+	/// that same named error). Getting the `(ref, leafNode)` pairing right is
+	/// the caller's job, since nothing here can check it.
 	///
 	/// - Parameter leafSecret: the Update's leaf HPKE secret, for an archive
 	///   that kept it separately from the group snapshot rather than in
@@ -79,7 +70,9 @@ extension MLS.RFC9420.Group {
 		groupID: Data,
 		leafSecret: MLS.HpkeSecretKey? = nil
 	) throws {
-		let membershipIndex = try membershipIndex(of: leaf)
+		guard leaf == membership.leafIndex else {
+			throw MLS.RFC9420.GroupError.ambiguousMembership(count: 1)
+		}
 		guard groupID == context.groupID else {
 			throw MLS.RFC9420.GroupError.wrongGroup
 		}
@@ -101,7 +94,7 @@ extension MLS.RFC9420.Group {
 		// entry always wins over a caller-supplied `leafSecret`: nothing here
 		// records the supplied secret in that case.
 		let storedSecret: MLS.HpkeSecretKey?
-		let pendingUpdate = memberships[membershipIndex].pendingUpdate
+		let pendingUpdate = membership.pendingUpdate
 		if let pendingUpdate, pendingUpdate.epoch == context.epoch,
 			let matched = pendingUpdate.updates.first(where: {
 				$0.publicKey == leafNode.encryptionKey

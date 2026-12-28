@@ -15,38 +15,15 @@ extension MLS.RFC9420 {
 	/// owns storage, this owns nothing but its own fields.
 	public struct Group: Sendable {
 		/// The client-agnostic group state (context, tree, transcript, epoch
-		/// secrets, PSKs, receive-side message-secret state, exporter tree) —
-		/// shared by every local membership (D18).
+		/// secrets, PSKs, receive-side message-secret state, exporter tree).
 		public internal(set) var core: GroupCore
 
-		/// The local memberships — one per client this device occupies in the
-		/// group, at least one (see `init(core:memberships:)`), ordered ascending
-		/// by leaf index on restore. The common case is exactly one. Every path is
-		/// N > 1-capable: the client-agnostic `core` and application receive
-		/// (`unprotect`, which touches only `core`); the membership-scoped sends
-		/// (`protect(as:)` / `proposeUpdate(as:)` / `commit(as:)`, each on its
-		/// own membership — slices 3b/4a); commit receive (`validating`, which
-		/// decaps the path once per membership and installs each — slice 4a); and
-		/// format-2 persistence (which stores every membership). The bare
-		/// (non-`as:`) send entries are `ambiguousMembership` at N ≠ 1, since they
-		/// cannot pick a membership. N > 1 arises today only from a format-2 restore
-		/// (there is no op to add a second local membership to a live group).
-		/// **Eviction** is per-membership (slice 4b): a commit removing one local
-		/// membership but not others drops just that one and advances the rest;
-		/// removing every local membership is a terminal full eviction.
-		public internal(set) var memberships: [Membership]
-
-		/// The sole local membership, when there is exactly one (the common
-		/// case). `nil` at N != 1 — use the membership-scoped API there.
-		public var soleMembership: Membership? {
-			memberships.count == 1 ? memberships[0] : nil
-		}
+		/// The one local client this group is for.
+		var membership: Membership
 
 		// The pre-D18 flat surface, preserved by delegation so every existing
 		// method body, caller, and test is unchanged (D18/1a). Group-agnostic
-		// fields read/write `core`; the per-client fields read/write the sole
-		// membership — a documented N = 1 precondition, the scoped API being the
-		// N > 1 path.
+		// fields read/write `core`.
 		public internal(set) var context: GroupContext {
 			get { core.context }
 			set { core.context = newValue }
@@ -85,77 +62,16 @@ extension MLS.RFC9420 {
 			set { core.exporterTrees = newValue }
 		}
 
-		/// This client's leaf. A sole-membership convenience (N = 1 precondition).
-		public internal(set) var myLeafIndex: MLS.LeafIndex {
-			get { memberships[0].leafIndex }
-			set { memberships[0].leafIndex = newValue }
-		}
-		var secretKeys: [UInt32: MLS.HpkeSecretKey] {
-			get { memberships[0].secretKeys }
-			set { memberships[0].secretKeys = newValue }
-		}
-		var pendingUpdates:
-			(
-				epoch: UInt64, node: UInt32,
-				updates: [(publicKey: MLS.HpkePublicKey, secret: MLS.HpkeSecretKey)]
-			)?
-		{
-			get { memberships[0].pendingUpdate }
-			set { memberships[0].pendingUpdate = newValue }
-		}
+		/// This client's leaf.
+		public var myLeafIndex: MLS.LeafIndex { membership.leafIndex }
 
 		mutating func pruneResumptionPsks(currentEpoch: UInt64) {
 			core.pruneResumptionPsks(currentEpoch: currentEpoch)
 		}
 
-		init(core: GroupCore, memberships: [Membership]) {
-			// A live `Group` always holds at least one local membership (D18): the
-			// sole-membership accessors index `memberships[0]`, and the terminal
-			// apply of an eviction marks the group ended without shrinking to zero.
-			// This is an internal invariant — every caller is in-library — so a
-			// violation is a library bug (a trap), not a wire-reachable input;
-			// format-2 restore rejects an empty `memberships` map with a thrown
-			// `SnapshotError` before it reaches here.
-			precondition(
-				!memberships.isEmpty, "a Group must hold at least one Membership")
-			// Leaf index is a membership's identity (D18): duplicates would make the
-			// per-membership key install (slice 4a) last-write-wins into one map
-			// entry, stranding a membership. Also a library invariant — format-2
-			// restore keys memberships by leaf in an `IntegerKeyedMap`, so it cannot
-			// produce a duplicate; only in-library construction could.
-			precondition(
-				Set(memberships.map(\.leafIndex)).count == memberships.count,
-				"a Group's memberships must have distinct leaf indices")
+		init(core: GroupCore, membership: Membership) {
 			self.core = core
-			self.memberships = memberships
-		}
-
-		/// Compatibility memberwise initializer (the pre-D18 shape) — builds a
-		/// `core` and a single `Membership`, so `create`/`join`/`restore` need no
-		/// change.
-		init(
-			context: GroupContext, tree: MLS.RFC9420.RatchetTree,
-			interimTranscriptHash: Data, myLeafIndex: MLS.LeafIndex,
-			epoch: EpochSecrets, retention: RetentionPolicy = RetentionPolicy(),
-			secretKeys: [UInt32: MLS.HpkeSecretKey],
-			resumptionPsks: [UInt64: SecretBytes],
-			messageSecrets: [UInt64: MessageSecrets] = [:],
-			exporterTrees: [UInt64: MLS.Extensions.ExporterTree] = [:],
-			pendingUpdates: (
-				epoch: UInt64, node: UInt32,
-				updates: [(publicKey: MLS.HpkePublicKey, secret: MLS.HpkeSecretKey)]
-			)? = nil
-		) throws {
-			self.core = try GroupCore(
-				context: context, tree: tree,
-				interimTranscriptHash: interimTranscriptHash, epoch: epoch,
-				retention: retention, resumptionPsks: resumptionPsks,
-				messageSecrets: messageSecrets, exporterTrees: exporterTrees)
-			self.memberships = [
-				Membership(
-					leafIndex: myLeafIndex, secretKeys: secretKeys,
-					pendingUpdate: pendingUpdates)
-			]
+			self.membership = membership
 		}
 	}
 }
@@ -402,7 +318,7 @@ extension MLS.RFC9420.Group {
 					confirmationTag: groupInfo.confirmationTag),
 				provider: provider)
 		let group = MLS.RFC9420.Group(
-			core: MLS.RFC9420.GroupCore(state: core), memberships: [membership])
+			core: MLS.RFC9420.GroupCore(state: core), membership: membership)
 
 		return MLS.RFC9420.PendingJoin(
 			roster: roster, signer: groupInfo.signer,

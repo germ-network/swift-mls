@@ -106,9 +106,9 @@ decode error, not a value to be clamped or reinterpreted.
 
 ### 4.1 Top level
 
-Format 2 splits what a device holds for a group into a client-agnostic `core`
-— one copy per group, identical across the device's memberships in it — and
-one `Membership` per local membership, keyed by leaf index:
+Format 2 splits what one client holds for a group into a client-agnostic `core`
+and that client's `Membership`, keyed by its leaf index. A device with several
+clients in one group persists one Snapshot for each:
 
 ```
 Snapshot = {
@@ -118,12 +118,10 @@ Snapshot = {
 }
 ```
 
-- `memberships` is never empty: a group with no local membership is not a
-  thing a device persists (the N ≥ 1 construction invariant). Each key MUST
-  index a non-blank leaf of `core.ratchet_tree`, and the map is the sole
-  carrier of leaf identity — a duplicate leaf is structurally impossible,
-  since it would be a duplicate map key, already a §3 decode error. A decoder
-  orders memberships ascending by key so `memberships[0]` is deterministic.
+- `memberships` holds exactly one entry: a Snapshot is one client's state. An
+  empty map, or one with more than one entry, is a decode error. The key MUST
+  index a non-blank leaf of `core.ratchet_tree`, and is the only place the
+  client's leaf index is recorded.
 
 #### 4.1.1 Core
 
@@ -170,9 +168,8 @@ Core = {
 
 #### 4.1.2 Membership
 
-One local membership's per-client state, keyed in `memberships` by its leaf
-index (D18 makes the leaf index the membership identity), so the index is not
-repeated inside the entry.
+The client's own state, keyed in `memberships` by its leaf index, so the index is
+not repeated inside the entry.
 
 ```
 Membership = {
@@ -241,12 +238,12 @@ are key material and remain secret-marked.
 
 ### 4.3 MessageSecretStore
 
-One retained epoch's `PrivateMessage` decryption state. It is deliberately
-not sufficient to verify that epoch's `PublicMessage` traffic: no per-epoch
+One retained epoch's `PrivateMessage` decryption state. It is deliberately not
+sufficient to verify that epoch's `PublicMessage` traffic: no per-epoch
 `membership_key` is retained, so only the current epoch — whose
 `membership_key` lives in §4.2 — can verify a `PublicMessage`. `chains` holds
-**remote** senders' ratchets only; a local membership's own send ratchets live
-in its `Membership.own_send` (§4.1.2), so no own-send counter appears here.
+**remote** senders' ratchets only; the client's own send ratchets live in
+`Membership.own_send` (§4.1.2), so no own-send counter appears here.
 
 ```
 MessageSecretStore = {
@@ -449,7 +446,7 @@ from the previous one — never a silent reinterpretation of existing fields.
 Two formats are defined:
 
 - **Format 2** (`format` = 2) is this profile's native persisted shape (§4.1):
-  a client-agnostic `core` plus one entry per local membership. This profile
+  a client-agnostic `core` plus the client's one `Membership`. This profile
   always writes format 2.
 - **Format 1** (`format` = 1) is the flat, single-membership legacy shape
   (§4.7), **decode-only**: the shape a pre-split producer emits, chiefly the
@@ -458,12 +455,8 @@ Two formats are defined:
   no pending self-Update — and never writes it. Its shape is fixed by that
   external emitter and does not grow here.
 
-Format 2 is **not frozen** until the wire cut: while the target is still under
-development it may gain required fields in place without a `format` bump, so an
-archive written by an earlier build may fail to decode against a later one. There is no persisted archive corpus to preserve
-pre-cut. Once the wire is cut, format 2 freezes and this in-place-growth
-allowance ends — any later change takes a new `format` value under the rule
-above.
+Format 2 is **frozen**. Any later change to it takes a new `format` value under
+the rule above.
 
 ## 6. The Transition contract
 
@@ -535,15 +528,16 @@ Therefore:
    persist leaves the sender able to reuse that generation, and an AEAD
    key–nonce pair reused across two plaintexts is a confidentiality break.
    A privately-framed commit is one such outbound message (rule 3).
-5. Snapshot supersession MUST be replace-not-append: at most one live
-   snapshot exists per group. A superseded snapshot is retained key
-   material and MUST be destroyed to the storage's ability.
+5. Snapshot supersession MUST be replace-not-append: at most one live snapshot
+   exists per client in a group. A superseded snapshot is retained key material
+   and MUST be destroyed to the storage's ability.
 6. On a failed persist, the application MUST discard the new state and MUST
    NOT transmit or deliver. Implementations MUST keep the pre-operation
    state recoverable until the persist commits.
-7. **One writer per group.** At most one execution context may advance and
-   persist a group's state at a time. Where a platform runs several
-   processes against the same stored group — an application and a
+7. **One writer per Snapshot.** At most one execution context may advance and
+   persist a client's state for a group at a time. Two clients in the same
+   group have separate Snapshots, and each has its own writer. Where a platform
+   runs several processes against the same stored group — an application and a
    notification extension, say — all but one MUST NOT persist the state they
    derive. Two contexts each performing a well-formed atomic write still lose
    one context's consumptions to the other's, which re-arms consumed keys

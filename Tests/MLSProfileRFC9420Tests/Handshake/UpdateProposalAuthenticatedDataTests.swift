@@ -34,7 +34,7 @@ struct UpdateProposalAuthenticatedDataTests {
 	/// discipline `CustomProposalTests`' wire tests follow).
 	private static func roundTrips(framing: MLS.RFC9420.Group.HandshakeFraming) throws {
 		let provider = Self.provider
-		var t = try PerMembershipReceiveTests.trio()
+		var t = try TrioFixture.trio()
 		let bobLeaf = t.bobView.myLeafIndex
 
 		let proposed = try t.bobView.proposeUpdate(
@@ -97,7 +97,7 @@ struct UpdateProposalAuthenticatedDataTests {
 	@Test("omitting authenticatedData: still yields an empty FramedContent.authenticated_data")
 	func defaultsToEmpty() throws {
 		let provider = Self.provider
-		var t = try PerMembershipReceiveTests.trio()
+		var t = try TrioFixture.trio()
 
 		let message = try t.bobView.proposeUpdate(
 			provider, signingKey: t.bob.signingKey, framing: .publicMessage
@@ -116,43 +116,10 @@ struct UpdateProposalAuthenticatedDataTests {
 	@Test("proposeUpdate(_:sign:) forwards authenticatedData")
 	func closureFormForwardsAuthenticatedData() throws {
 		let provider = Self.provider
-		var t = try PerMembershipReceiveTests.trio()
+		var t = try TrioFixture.trio()
 
 		let message = try t.bobView.proposeUpdate(
 			provider, sign: MLS.RFC9420.signingClosure(provider, t.bob.signingKey),
-			framing: .publicMessage, authenticatedData: Self.ad
-		).message
-		guard case .publicMessage(let sealed) = message else {
-			throw TestSetupError.expectedPublicProposal
-		}
-		#expect(sealed.content.authenticatedData == Self.ad)
-	}
-
-	@Test("proposeUpdate(as:sign:) forwards authenticatedData")
-	func proposingUpdateClosureFormForwardsAuthenticatedData() throws {
-		let provider = Self.provider
-		var t = try PerMembershipReceiveTests.trio()
-		let bobLeaf = t.bobView.myLeafIndex
-
-		let message = try t.bobView.proposeUpdate(
-			as: bobLeaf, provider,
-			sign: MLS.RFC9420.signingClosure(provider, t.bob.signingKey),
-			framing: .publicMessage, authenticatedData: Self.ad
-		).message
-		guard case .publicMessage(let sealed) = message else {
-			throw TestSetupError.expectedPublicProposal
-		}
-		#expect(sealed.content.authenticatedData == Self.ad)
-	}
-
-	@Test("proposeUpdate(as:signingKey:) forwards authenticatedData")
-	func proposingUpdateSigningKeySugarForwardsAuthenticatedData() throws {
-		let provider = Self.provider
-		var t = try PerMembershipReceiveTests.trio()
-		let bobLeaf = t.bobView.myLeafIndex
-
-		let message = try t.bobView.proposeUpdate(
-			as: bobLeaf, provider, signingKey: t.bob.signingKey,
 			framing: .publicMessage, authenticatedData: Self.ad
 		).message
 		guard case .publicMessage(let sealed) = message else {
@@ -166,7 +133,7 @@ struct UpdateProposalAuthenticatedDataTests {
 	@Test("a credential rotation (newIdentity:) still carries authenticatedData")
 	func newIdentityCarriesAuthenticatedData() throws {
 		let provider = Self.provider
-		var t = try PerMembershipReceiveTests.trio()
+		var t = try TrioFixture.trio()
 		let target = try CredentialRotationAuthoringTests.rotatedIdentity("bob-rotated-ad")
 
 		let message = try t.bobView.proposeUpdate(
@@ -196,7 +163,7 @@ struct UpdateProposalAuthenticatedDataTests {
 	)
 	func tamperedAuthenticatedDataFailsSignature() throws {
 		let provider = Self.provider
-		var t = try PerMembershipReceiveTests.trio()
+		var t = try TrioFixture.trio()
 
 		let message = try t.bobView.proposeUpdate(
 			provider, signingKey: t.bob.signingKey, framing: .publicMessage,
@@ -235,7 +202,7 @@ struct UpdateProposalAuthenticatedDataTests {
 	@Test("a flipped authenticatedData byte on a privateMessage's wire header fails verifying")
 	func tamperedAuthenticatedDataFailsPrivateVerifying() throws {
 		let provider = Self.provider
-		var t = try PerMembershipReceiveTests.trio()
+		var t = try TrioFixture.trio()
 
 		let message = try t.bobView.proposeUpdate(
 			provider, signingKey: t.bob.signingKey, framing: .privateMessage,

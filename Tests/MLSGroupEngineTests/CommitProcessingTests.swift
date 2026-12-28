@@ -210,7 +210,7 @@ import Testing
 			],
 			committerChange: (leaf: index(0), old: p0, new: p0),
 			removedLeaves: [index(1)],
-			localMembershipLeaves: [index(0)],
+			localLeaf: index(0),
 			appDataUpdates: [appUpdate],
 			customProposals: [(type: customType, body: customBody)])
 		#expect(
@@ -232,7 +232,7 @@ import Testing
 			epochAdvanced: .epochAdvanced(from: 1, to: 2, committer: index(0)),
 			added: [], updateChanges: [], committerChange: nil,
 			removedLeaves: [index(1), index(2)],
-			localMembershipLeaves: [index(0), index(1)],
+			localLeaf: index(1),
 			appDataUpdates: [], customProposals: [])
 		#expect(
 			effects.events == [
@@ -247,7 +247,7 @@ import Testing
 			epochAdvanced: nil,
 			added: [], updateChanges: [], committerChange: nil,
 			removedLeaves: [index(1)],
-			localMembershipLeaves: [index(1)],
+			localLeaf: index(1),
 			appDataUpdates: [], customProposals: [])
 		#expect(
 			fullEviction.events == [
@@ -390,7 +390,7 @@ import Testing
 	@Test func pathlessCommitAdvancesEpoch() throws {
 		let tree = try syntheticTree([syntheticLeaf("a", at: 0), syntheticLeaf("b", at: 1)])
 		let core = try makeCore(tree: tree)
-		let memberships = [makeMembership(0, secretKeys: [0: try makeSecretKey(0x20)])]
+		let membership = makeMembership(0, secretKeys: [0: try makeSecretKey(0x20)])
 		let proposals: [(proposal: SyntheticProposal, sender: MLS.Sender)] = [
 			(
 				.add(
@@ -411,7 +411,7 @@ import Testing
 			confirmedTranscriptHashInput: transcriptInput, confirmationTag: tag)
 
 		let validated = try core.validatedCommit(
-			input, memberships: memberships, psk: { _ in nil }, currentTime: nil,
+			input, membership: membership, psk: { _ in nil }, currentTime: nil,
 			provider: provider)
 		#expect(
 			validated.effects.events == [
@@ -422,25 +422,60 @@ import Testing
 		#expect(delta.base == core.context)
 		#expect(delta.newContext.epoch == 2)
 		#expect(delta.newTree.leaf(at: index(2)) != nil)
-		#expect(delta.removedMemberships.isEmpty)
+		let evicted = delta.removesMember
+		#expect(!evicted)
 
-		let next = try delta.apply(onto: core, memberships: memberships)
+		let next = try delta.apply(onto: core, membership: membership)
 		#expect(next.core.context.epoch == 2)
-		#expect(next.memberships.map(\.leafIndex) == [index(0)])
+		#expect(next.membership.leafIndex == index(0))
+	}
+
+	/// A pathless commit changes no key on the committer's path, so a receiver
+	/// keeps every secret key it held, including the parent node it shares with
+	/// the committer.
+	@Test func pathlessCommitKeepsReceiversKeys() throws {
+		let tree = try syntheticTree([syntheticLeaf("a", at: 0), syntheticLeaf("b", at: 1)])
+		let core = try makeCore(tree: tree)
+		let membership = makeMembership(
+			1, secretKeys: [2: try makeSecretKey(0x21), 1: try makeSecretKey(0x22)])
+		let proposals: [(proposal: SyntheticProposal, sender: MLS.Sender)] = [
+			(
+				.add(
+					syntheticKeyPackage(
+						syntheticLeaf(
+							"c", at: 2,
+							credential: .basic(identity: Data("c".utf8))
+						))), .member(index(0))
+			)
+		]
+		let provider = SpyKeyProvider()
+		let transcriptInput = Data("pathless-keeps-keys".utf8)
+		let tag = try pathlessConfirmationTag(
+			core: core, proposals: proposals, committer: index(0),
+			confirmedTranscriptHashInput: transcriptInput, provider: provider)
+		let input = MLS.GroupEngine.CommitInput<SyntheticProjection>(
+			committer: index(0), proposals: proposals, path: nil,
+			confirmedTranscriptHashInput: transcriptInput, confirmationTag: tag)
+
+		let validated = try core.validatedCommit(
+			input, membership: membership, psk: { _ in nil }, currentTime: nil,
+			provider: provider)
+		let next = try validated.takeDelta().apply(onto: core, membership: membership)
+		#expect(Set(next.membership.secretKeys.keys) == [1, 2])
 	}
 
 	/// §12.4: an empty commit requires a path.
 	@Test func emptyCommitWithoutPathIsRejected() throws {
 		let tree = try syntheticTree([syntheticLeaf("a", at: 0), syntheticLeaf("b", at: 1)])
 		let core = try makeCore(tree: tree)
-		let memberships = [makeMembership(1)]
+		let membership = makeMembership(1)
 		let input = MLS.GroupEngine.CommitInput<SyntheticProjection>(
 			committer: index(0), proposals: [], path: nil,
 			confirmedTranscriptHashInput: Data("empty".utf8),
 			confirmationTag: MLS.ConfirmationTag(Data(repeating: 0, count: 32)))
 		#expect(throws: MLS.GroupError.pathRequired) {
 			_ = try core.validatedCommit(
-				input, memberships: memberships, psk: { _ in nil },
+				input, membership: membership, psk: { _ in nil },
 				currentTime: nil,
 				provider: SpyKeyProvider())
 		}
@@ -449,14 +484,14 @@ import Testing
 	@Test func pathlessRemoveIsRejected() throws {
 		let tree = try syntheticTree([syntheticLeaf("a", at: 0), syntheticLeaf("b", at: 1)])
 		let core = try makeCore(tree: tree)
-		let memberships = [makeMembership(0)]
+		let membership = makeMembership(0)
 		let input = MLS.GroupEngine.CommitInput<SyntheticProjection>(
 			committer: index(0), proposals: [(.remove(index(1)), .member(index(0)))],
 			path: nil, confirmedTranscriptHashInput: Data("remove".utf8),
 			confirmationTag: MLS.ConfirmationTag(Data(repeating: 0, count: 32)))
 		#expect(throws: MLS.GroupError.pathRequired) {
 			_ = try core.validatedCommit(
-				input, memberships: memberships, psk: { _ in nil },
+				input, membership: membership, psk: { _ in nil },
 				currentTime: nil,
 				provider: SpyKeyProvider())
 		}
@@ -465,14 +500,14 @@ import Testing
 	@Test func reInitIsRejected() throws {
 		let tree = try syntheticTree([syntheticLeaf("a", at: 0), syntheticLeaf("b", at: 1)])
 		let core = try makeCore(tree: tree)
-		let memberships = [makeMembership(1)]
+		let membership = makeMembership(1)
 		let input = MLS.GroupEngine.CommitInput<SyntheticProjection>(
 			committer: index(0), proposals: [(.reInit, .member(index(0)))], path: nil,
 			confirmedTranscriptHashInput: Data("reinit".utf8),
 			confirmationTag: MLS.ConfirmationTag(Data(repeating: 0, count: 32)))
 		#expect(throws: MLS.GroupError.unsupportedReInit) {
 			_ = try core.validatedCommit(
-				input, memberships: memberships, psk: { _ in nil },
+				input, membership: membership, psk: { _ in nil },
 				currentTime: nil,
 				provider: SpyKeyProvider())
 		}
@@ -481,7 +516,7 @@ import Testing
 	@Test func unresolvedPskIsRejected() throws {
 		let tree = try syntheticTree([syntheticLeaf("a", at: 0), syntheticLeaf("b", at: 1)])
 		let core = try makeCore(tree: tree)
-		let memberships = [makeMembership(1)]
+		let membership = makeMembership(1)
 		let provider = SpyKeyProvider()
 		let pskID = MLS.PreSharedKeyIdentifier.external(
 			pskID: Data("missing".utf8),
@@ -493,7 +528,7 @@ import Testing
 			confirmationTag: MLS.ConfirmationTag(Data(repeating: 0, count: 32)))
 		#expect(throws: MLS.GroupError.unresolvedPreSharedKey) {
 			_ = try core.validatedCommit(
-				input, memberships: memberships, psk: { _ in nil },
+				input, membership: membership, psk: { _ in nil },
 				currentTime: nil,
 				provider: provider)
 		}
@@ -506,7 +541,7 @@ import Testing
 			syntheticLeaf("b", at: 1, capabilityProposals: [customType]),
 		])
 		let core = try makeCore(tree: tree)
-		let memberships = [makeMembership(1, secretKeys: [2: try makeSecretKey(0x21)])]
+		let membership = makeMembership(1, secretKeys: [2: try makeSecretKey(0x21)])
 		let customBody = Data([0xCA, 0xFE, 0xBA, 0xBE])
 		let proposals: [(proposal: SyntheticProposal, sender: MLS.Sender)] = [
 			(.opaque(customType, body: customBody), .member(index(0)))
@@ -521,7 +556,7 @@ import Testing
 			confirmedTranscriptHashInput: transcriptInput, confirmationTag: tag)
 
 		let validated = try core.validatedCommit(
-			input, memberships: memberships, psk: { _ in nil }, currentTime: nil,
+			input, membership: membership, psk: { _ in nil }, currentTime: nil,
 			provider: provider)
 		#expect(
 			validated.effects.events == [
@@ -538,7 +573,7 @@ import Testing
 			tree: tree,
 			resumptionPsks: [1: try makeSecret(0x44)],
 			messageSecrets: [1: try makeMessageSecrets(epoch: 1, leafCount: 2)])
-		let memberships = [makeMembership(1)]
+		let membership = makeMembership(1)
 		let dummyPathLeaf = syntheticLeaf(
 			"a-next", sigKey: "a-next", at: 0, source: .commit(parentHash: Data()))
 		let input = MLS.GroupEngine.CommitInput<SyntheticProjection>(
@@ -555,7 +590,7 @@ import Testing
 			confirmationTag: MLS.ConfirmationTag(Data(repeating: 0xFF, count: 32)))
 
 		let validated = try core.validatedCommit(
-			input, memberships: memberships, psk: { _ in nil }, currentTime: nil,
+			input, membership: membership, psk: { _ in nil }, currentTime: nil,
 			provider: SpyKeyProvider())
 		#expect(
 			validated.effects.events == [
@@ -563,18 +598,19 @@ import Testing
 				.membershipRemoved(leaf: index(1), committer: index(0)),
 			])
 		let delta = validated.takeDelta()
-		#expect(delta.removedMemberships == [index(1)])
+		let evicted = delta.removesMember
+		#expect(evicted)
 		#expect(delta.newContext == core.context)
 
-		let next = try delta.apply(onto: core, memberships: memberships)
+		let next = try delta.apply(onto: core, membership: membership)
 		#expect(next.core.context == core.context)
-		#expect(next.memberships.map(\.leafIndex) == [index(1)])
+		#expect(next.membership.leafIndex == index(1))
 	}
 
 	@Test func confirmationTagMismatchIsRejected() throws {
 		let tree = try syntheticTree([syntheticLeaf("a", at: 0), syntheticLeaf("b", at: 1)])
 		let core = try makeCore(tree: tree)
-		let memberships = [makeMembership(0, secretKeys: [0: try makeSecretKey(0x20)])]
+		let membership = makeMembership(0, secretKeys: [0: try makeSecretKey(0x20)])
 		let proposals: [(proposal: SyntheticProposal, sender: MLS.Sender)] = [
 			(.add(syntheticKeyPackage(syntheticLeaf("c", at: 2))), .member(index(0)))
 		]
@@ -592,7 +628,7 @@ import Testing
 
 		#expect(throws: MLS.GroupError.confirmationTagMismatch) {
 			_ = try core.validatedCommit(
-				input, memberships: memberships, psk: { _ in nil },
+				input, membership: membership, psk: { _ in nil },
 				currentTime: nil,
 				provider: provider,
 				postCommitCheck: { _, _ in
@@ -607,7 +643,7 @@ import Testing
 	@Test func postCommitCheckFailureRejectsCommit() throws {
 		let tree = try syntheticTree([syntheticLeaf("a", at: 0), syntheticLeaf("b", at: 1)])
 		let core = try makeCore(tree: tree)
-		let memberships = [makeMembership(0, secretKeys: [0: try makeSecretKey(0x20)])]
+		let membership = makeMembership(0, secretKeys: [0: try makeSecretKey(0x20)])
 		let proposals: [(proposal: SyntheticProposal, sender: MLS.Sender)] = [
 			(.add(syntheticKeyPackage(syntheticLeaf("c", at: 2))), .member(index(0)))
 		]
@@ -623,7 +659,7 @@ import Testing
 		var checkCalled = false
 		#expect(throws: TestCheckError.rejected) {
 			_ = try core.validatedCommit(
-				input, memberships: memberships, psk: { _ in nil },
+				input, membership: membership, psk: { _ in nil },
 				currentTime: nil,
 				provider: provider,
 				postCommitCheck: { newContext, newTree in
@@ -642,7 +678,7 @@ import Testing
 			tree: tree,
 			resumptionPsks: [1: try makeSecret(0x44)],
 			messageSecrets: [1: try makeMessageSecrets(epoch: 1, leafCount: 2)])
-		let memberships = [makeMembership(1)]
+		let membership = makeMembership(1)
 		let dummyPathLeaf = syntheticLeaf(
 			"a-next", sigKey: "a-next", at: 0, source: .commit(parentHash: Data()))
 		let input = MLS.GroupEngine.CommitInput<SyntheticProjection>(
@@ -652,13 +688,14 @@ import Testing
 			confirmationTag: MLS.ConfirmationTag(Data(repeating: 0xFF, count: 32)))
 
 		let validated = try core.validatedCommit(
-			input, memberships: memberships, psk: { _ in nil }, currentTime: nil,
+			input, membership: membership, psk: { _ in nil }, currentTime: nil,
 			provider: SpyKeyProvider(),
 			postCommitCheck: { _, _ in
 				Issue.record("postCommitCheck must not run on full eviction")
 				throw TestCheckError.rejected
 			})
-		#expect(validated.takeDelta().removedMemberships == [index(1)])
+		let evicted = validated.takeDelta().removesMember
+		#expect(evicted)
 	}
 
 	/// A path's keys are validated after the freshness check, so a reused
@@ -666,7 +703,7 @@ import Testing
 	@Test func pathKeyValidationFollowsFreshness() throws {
 		let tree = try syntheticTree([syntheticLeaf("a", at: 0), syntheticLeaf("b", at: 1)])
 		let core = try makeCore(tree: tree)
-		let memberships = [makeMembership(1, secretKeys: [2: try makeSecretKey(0x21)])]
+		let membership = makeMembership(1, secretKeys: [2: try makeSecretKey(0x21)])
 		let reusedKey = MLS.HpkePublicKey(Data("b".utf8))
 		let spy = SpyKeyProvider(rejectedKeys: [reusedKey])
 		let pathLeaf = syntheticLeaf(
@@ -692,7 +729,7 @@ import Testing
 
 		#expect(throws: MLS.GroupError.updatePathReusesEncryptionKey) {
 			_ = try core.validatedCommit(
-				input, memberships: memberships, psk: { _ in nil },
+				input, membership: membership, psk: { _ in nil },
 				currentTime: nil,
 				provider: spy)
 		}
@@ -708,7 +745,7 @@ import Testing
 		let other = syntheticLeaf(
 			"b", at: 1, credentials: [MLS.CredentialType(.basic), x509])
 		let core = try makeCore(tree: try syntheticTree([committerOld, other]))
-		let memberships = [makeMembership(1, secretKeys: [2: try makeSecretKey(0x21)])]
+		let membership = makeMembership(1, secretKeys: [2: try makeSecretKey(0x21)])
 		let pathLeaf = syntheticLeaf(
 			"a-next", at: 0, credential: .other(type: x509, data: Data("cert".utf8)),
 			credentials: [MLS.CredentialType(.basic), x509],
@@ -722,7 +759,7 @@ import Testing
 
 		#expect(throws: MLS.TreeKEM.TreeError.wrongPathNodeCount(expected: 1, actual: 0)) {
 			_ = try core.validatedCommit(
-				input, memberships: memberships, psk: { _ in nil },
+				input, membership: membership, psk: { _ in nil },
 				currentTime: nil, provider: SpyKeyProvider())
 		}
 	}
@@ -775,10 +812,10 @@ import Testing
 			path: (leaf: pathLeaf, nodes: []),
 			confirmedTranscriptHashInput: Data("same-commit-add".utf8),
 			confirmationTag: MLS.ConfirmationTag(Data(repeating: 0, count: 32)))
-		let memberships = [makeMembership(1, secretKeys: [2: try makeSecretKey(0x21)])]
+		let membership = makeMembership(1, secretKeys: [2: try makeSecretKey(0x21)])
 		return #expect(throws: MLS.GroupError.self) {
 			_ = try core.validatedCommit(
-				input, memberships: memberships, psk: { _ in nil },
+				input, membership: membership, psk: { _ in nil },
 				currentTime: nil, provider: SpyKeyProvider())
 		}
 	}
@@ -788,7 +825,7 @@ import Testing
 	@Test func pathKeyValidationPrecedesMerge() throws {
 		let tree = try syntheticTree([syntheticLeaf("a", at: 0), syntheticLeaf("b", at: 1)])
 		let core = try makeCore(tree: tree)
-		let memberships = [makeMembership(1, secretKeys: [2: try makeSecretKey(0x21)])]
+		let membership = makeMembership(1, secretKeys: [2: try makeSecretKey(0x21)])
 		let badKey = MLS.HpkePublicKey(Data("fresh-bad".utf8))
 		let spy = SpyKeyProvider(rejectedKeys: [badKey])
 		let pathLeaf = syntheticLeaf(
@@ -803,7 +840,7 @@ import Testing
 
 		Self.expectInvalidPublicKey {
 			_ = try core.validatedCommit(
-				input, memberships: memberships, psk: { _ in nil },
+				input, membership: membership, psk: { _ in nil },
 				currentTime: nil,
 				provider: spy)
 		}
@@ -832,7 +869,6 @@ import Testing
 		var capturedNodes: [MLS.TreeKEM.PathNode<MLS.HpkePublicKey>] = []
 		let transcriptInput = Data("remove-and-reuse".utf8)
 		let constructed = try core.constructedCommit(
-			committer: index(0),
 			proposals: [(.remove(index(1)), .member(index(0)))],
 			pathRandomness: (
 				firstPathSecret: try SecretBytes(bytes: provider.randomBytes(32)),
@@ -840,8 +876,7 @@ import Testing
 				leafSecretKey: newLeafKey.0
 			),
 			requiresPath: false,
-			memberships: [m0, m2],
-			migratedUpdateSecrets: [:],
+			membership: m0,
 			psk: { _ in nil },
 			currentTime: nil,
 			provider: provider,
@@ -874,7 +909,7 @@ import Testing
 			confirmationTag: constructed.confirmationTag)
 
 		let validated = try core.validatedCommit(
-			input, memberships: [m2], psk: { _ in nil }, currentTime: nil,
+			input, membership: m2, psk: { _ in nil }, currentTime: nil,
 			provider: provider)
 		#expect(validated.takeDelta().newContext.epoch == 2)
 	}
@@ -903,7 +938,6 @@ import Testing
 		var capturedNodes: [MLS.TreeKEM.PathNode<MLS.HpkePublicKey>] = []
 		let transcriptInput = Data("add-collision".utf8)
 		let constructed = try core.constructedCommit(
-			committer: index(0),
 			proposals: proposals,
 			pathRandomness: (
 				firstPathSecret: try SecretBytes(bytes: provider.randomBytes(32)),
@@ -911,8 +945,7 @@ import Testing
 				leafSecretKey: newLeafKey.0
 			),
 			requiresPath: false,
-			memberships: [m0, m1],
-			migratedUpdateSecrets: [:],
+			membership: m0,
 			psk: { _ in nil },
 			currentTime: nil,
 			provider: provider,
@@ -946,7 +979,7 @@ import Testing
 
 		#expect(throws: MLS.GroupError.duplicateSignatureKey(leaf: index(2))) {
 			_ = try core.validatedCommit(
-				input, memberships: [m1], psk: { _ in nil }, currentTime: nil,
+				input, membership: m1, psk: { _ in nil }, currentTime: nil,
 				provider: provider)
 		}
 	}

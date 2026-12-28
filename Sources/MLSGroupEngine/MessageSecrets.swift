@@ -23,10 +23,9 @@ extension MLS.GroupEngine {
 		package let senderDataSecret: SecretBytes
 		package let signatureKeys: [MLS.LeafIndex: MLS.SignaturePublicKey]
 		package var tree: MLS.SecretTree.ConsumingSecretTree
-		/// **Remote** senders' ratchet chains only. A local
-		/// membership's own send ratchet lives on its `Membership.ownSend`, seeded
-		/// from `tree` but never cached back here — so this map never keys a local
-		/// leaf, and two local memberships never share a send position.
+		/// **Remote** senders' ratchet chains only. The client's own send
+		/// ratchets live on `Membership.ownSend`, seeded from `tree` but never
+		/// cached back here, so this map never holds the local leaf.
 		package var chains: [ChainKey: MLS.KeySchedule.RatchetChain]
 
 		package struct ChainKey: Hashable, Sendable {

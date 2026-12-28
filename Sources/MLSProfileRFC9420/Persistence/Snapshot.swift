@@ -46,10 +46,8 @@ extension MLS.RFC9420.Group {
 	public struct Snapshot: Codable, Sendable, Equatable {
 		var format: UInt64
 		var core: CoreArchive
-		/// One entry per local membership, keyed by leaf index (membership
-		/// identity, D18). Never empty — a group with no local membership is not a
-		/// thing a client holds; restore rejects an empty map and the composite
-		/// `init(core:memberships:)` has a matching precondition.
+		/// The client's one entry, keyed by its leaf index. Restore rejects an
+		/// empty map and one with more than one entry.
 		var memberships: MLS.RFC9420.IntegerKeyedMap<MembershipArchive>
 
 		enum CodingKeys: Int, CodingKey, ArchiveIntegerCodingKey {
@@ -65,27 +63,18 @@ extension MLS.RFC9420.Group {
 extension MLS.RFC9420.Group {
 	/// Builds the format-2 `Snapshot` of this group's current state (D18): a
 	/// client-agnostic `core` plus one entry per local membership, keyed by leaf
-	/// index. Unlike format 1, it persists *every* local membership and each
-	/// membership's pending self-Update, so neither N > 1 nor an outstanding
-	/// self-Update is refused — the format-1 `multipleMembershipsUnsupported` /
-	/// `pendingUpdatesUnsupported` guards are gone.
+	/// index. Unlike format 1, it persists the membership's pending self-Update,
+	/// so an outstanding self-Update is not refused — the format-1
+	/// `pendingUpdatesUnsupported` guard is gone.
 	public func makeSnapshot() throws -> Snapshot {
 		var treeWriter = MLS.Writer()
 		try treeWriter.encodeVector(try tree.nodes)
 		let coreArchive = try CoreArchive(core.state, ratchetTree: treeWriter.data)
 
-		// One entry per local membership, keyed by leaf index (membership
-		// identity). `uniqueKeysWithValues` would trap on a duplicate leaf, which
-		// the composite invariant forbids (a live `Group` never holds two
-		// memberships on one leaf).
-		let membershipsMap = MLS.RFC9420.IntegerKeyedMap(
-			Dictionary(
-				uniqueKeysWithValues: memberships.map {
-					(
-						UInt64($0.leafIndex.value),
-						MembershipArchive($0, currentEpoch: context.epoch)
-					)
-				}))
+		let membershipsMap = MLS.RFC9420.IntegerKeyedMap([
+			UInt64(membership.leafIndex.value):
+				MembershipArchive(membership, currentEpoch: context.epoch)
+		])
 
 		return Snapshot(format: 2, core: coreArchive, memberships: membershipsMap)
 	}

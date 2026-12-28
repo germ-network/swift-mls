@@ -362,10 +362,10 @@ struct MigratedOwnUpdateTests {
 		// from the natural clearing an actual epoch advance performs
 		// (`rejectsStalePendingSecret`, above).
 		let genuineEntry = try #require(
-			groupA.pendingUpdates?.updates.first(where: {
+			groupA.membership.pendingUpdate?.updates.first(where: {
 				$0.publicKey == f.updateLeaf.encryptionKey
 			}))
-		groupA.pendingUpdates = (
+		groupA.membership.pendingUpdate = (
 			epoch: groupA.context.epoch - 1, node: 2 * f.aliceLeaf.value,
 			updates: [genuineEntry]
 		)
@@ -391,7 +391,7 @@ struct MigratedOwnUpdateTests {
 		// the current epoch without cross-checking secret against public key).
 		let (_, mismatchedPublicKey) = try Self.provider.hpkeGenerateKeyPair()
 		let (unrelatedSecretKey, _) = try Self.provider.hpkeGenerateKeyPair()
-		groupA.pendingUpdates = (
+		groupA.membership.pendingUpdate = (
 			epoch: groupA.context.epoch, node: 2 * f.aliceLeaf.value,
 			updates: [(publicKey: mismatchedPublicKey, secret: unrelatedSecretKey)]
 		)
@@ -405,35 +405,6 @@ struct MigratedOwnUpdateTests {
 				as: f.aliceLeaf, Self.provider, into: &store, ref: f.ref,
 				leafNode: crafted, epoch: groupA.context.epoch,
 				groupID: groupA.context.groupID)
-		}
-		Self.assertStoreUnchanged(store, baseline: f, attemptedRef: f.ref)
-	}
-
-	@Test(
-		"the pending-secret check is scoped to the membership at `leaf`, not any local membership"
-	)
-	func pendingSecretCheckIsScopedToOwningMembership() throws {
-		let f = try Self.fixture()
-		// A genuine multi-membership composite (D18): Alice's and Bob's real
-		// memberships over ONE shared core. Alice's own `pendingUpdate` (the
-		// fixture's real proposal) is real; Bob's is nil.
-		let composite = MLS.RFC9420.Group(
-			core: f.groupA.core,
-			memberships: [f.groupA.memberships[0], f.groupB.memberships[0]])
-
-		// Bound to Bob's leaf, but carrying ALICE's real pending key — if the
-		// check were scoped to "any local membership" instead of the one AT
-		// `leaf`, this would wrongly pass via Alice's sibling entry.
-		let crafted = try Self.craftedLeaf(
-			encryptionKey: f.updateLeaf.encryptionKey,
-			groupID: composite.context.groupID,
-			leafIndex: f.bobLeaf)
-		var store = f.baselineStore
-		#expect(throws: MLS.RFC9420.GroupError.migratedUpdateHasNoPendingSecret) {
-			try composite.insertMigratedOwnUpdate(
-				as: f.bobLeaf, Self.provider, into: &store, ref: f.ref,
-				leafNode: crafted, epoch: composite.context.epoch,
-				groupID: composite.context.groupID)
 		}
 		Self.assertStoreUnchanged(store, baseline: f, attemptedRef: f.ref)
 	}
@@ -467,13 +438,14 @@ struct MigratedOwnUpdateTests {
 		let currentKey = try MLS.RFC9420.LeafNode(
 			mlsEncoded: try #require(groupA.tree.leaf(at: f.aliceLeaf)).encoded
 		).encryptionKey
-		let currentSecret = try #require(groupA.secretKeys[2 * f.aliceLeaf.value])
+		let currentSecret = try #require(
+			groupA.membership.secretKeys[2 * f.aliceLeaf.value])
 
 		// Plant a pending entry for Alice's CURRENT (pre-update) key itself —
 		// genuinely hers, so presence and possession both check out — then
 		// craft a leaf "updating" to that SAME key. Pins `replacing:
 		// currentLeaf`: only the §7.3 changed-key rule catches this.
-		groupA.pendingUpdates = (
+		groupA.membership.pendingUpdate = (
 			epoch: groupA.context.epoch, node: 2 * f.aliceLeaf.value,
 			updates: [(publicKey: currentKey, secret: currentSecret)]
 		)
@@ -502,7 +474,7 @@ struct MigratedOwnUpdateTests {
 		// would ALSO refuse this rotation (the same check runs on send), so
 		// this is crafted directly rather than through the real API.
 		let (secretKey, publicKey) = try Self.provider.hpkeGenerateKeyPair()
-		groupA.pendingUpdates = (
+		groupA.membership.pendingUpdate = (
 			epoch: groupA.context.epoch, node: 2 * f.aliceLeaf.value,
 			updates: [(publicKey: publicKey, secret: secretKey)]
 		)
@@ -739,12 +711,12 @@ struct MigratedOwnUpdateTests {
 			throw Failure.shape
 		}
 		let leafSecret = try #require(
-			groupWithHistory.pendingUpdates?.updates.first(where: {
+			groupWithHistory.membership.pendingUpdate?.updates.first(where: {
 				$0.publicKey == updateLeaf.encryptionKey
 			})?.secret)
 
 		let groupA = try MLS.RFC9420.Group.restore(from: preProposalSnapshot, provider)
-		#expect(groupA.pendingUpdates == nil)
+		#expect(groupA.membership.pendingUpdate == nil)
 
 		var bobStore = MLS.RFC9420.ProposalStore()
 		let insertedRef = try bobStore.insert(
@@ -806,7 +778,7 @@ struct MigratedOwnUpdateTests {
 		// `let`, not `var`: `insertMigratedOwnUpdate` is non-mutating — this
 		// would fail to COMPILE if that ever changed.
 		let groupA = f.groupA
-		#expect(groupA.pendingUpdates == nil)
+		#expect(groupA.membership.pendingUpdate == nil)
 
 		var migratedStore = MLS.RFC9420.ProposalStore()
 		let snapshotBeforeInsert = try groupA.makeSnapshot()
@@ -878,17 +850,20 @@ struct MigratedOwnUpdateTests {
 		// Installed as usual, and it's the GENUINE migrated secret byte for
 		// byte, not merely a non-nil placeholder.
 		#expect(
-			appliedGroupA.secretKeys[2 * f.aliceLeaf.value]?.data == f.leafSecret.data)
+			appliedGroupA.membership.secretKeys[2 * f.aliceLeaf.value]?.data
+				== f.leafSecret.data)
 		// Never persisted through `pendingUpdate` — the migrated secret lived
 		// only on the caller-owned, ephemeral store entry, never the group.
-		#expect(appliedGroupA.pendingUpdates == nil)
+		#expect(appliedGroupA.membership.pendingUpdate == nil)
 
 		// The snapshot carries nothing extra either: restoring it reproduces
 		// the same live state, not a stashed secret.
 		let snapshot = try appliedGroupA.makeSnapshot()
 		let restored = try MLS.RFC9420.Group.restore(from: snapshot, Self.provider)
-		#expect(restored.pendingUpdates == nil)
-		#expect(restored.secretKeys[2 * f.aliceLeaf.value]?.data == f.leafSecret.data)
+		#expect(restored.membership.pendingUpdate == nil)
+		#expect(
+			restored.membership.secretKeys[2 * f.aliceLeaf.value]?.data
+				== f.leafSecret.data)
 	}
 
 	// MARK: Precedence
@@ -941,7 +916,7 @@ struct MigratedOwnUpdateTests {
 		let f = try Self.fixture()
 		var groupA = f.groupA
 		let originalSecret = try #require(
-			groupA.pendingUpdates?.updates.first(where: {
+			groupA.membership.pendingUpdate?.updates.first(where: {
 				$0.publicKey == f.updateLeaf.encryptionKey
 			})?.secret)
 
@@ -960,13 +935,13 @@ struct MigratedOwnUpdateTests {
 		// `installKeysForMembership` can never match the key Bob's commit
 		// actually installs — only the fallback (the store's migrated
 		// secret) can seed it.
-		if var pending = groupA.pendingUpdates {
+		if var pending = groupA.membership.pendingUpdate {
 			pending.updates.removeAll(where: {
 				$0.publicKey == f.updateLeaf.encryptionKey
 			})
-			groupA.pendingUpdates = pending
+			groupA.membership.pendingUpdate = pending
 		}
-		#expect(groupA.pendingUpdates?.updates.count == 1)
+		#expect(groupA.membership.pendingUpdate?.updates.count == 1)
 
 		var store = MLS.RFC9420.ProposalStore()
 		try store.insertMigratedOwnUpdate(
@@ -1293,140 +1268,6 @@ struct MigratedOwnUpdateTests {
 			groupID: groupA.context.groupID, leafSecret: fullSecret)
 		#expect(fullStore.count == 1)
 		#expect(fullStore[fullRef]?.proposal == .update(updateLeaf))
-	}
-
-	@Test(
-		"in a two-membership composite, a wrong supplied secret is rejected via Bob's OWN scope, not by wrongly matching Alice's sibling entry"
-	)
-	func leafSecretScopedToOwningMembership() throws {
-		let f = try Self.fixture()
-		let composite = MLS.RFC9420.Group(
-			core: f.groupA.core,
-			memberships: [f.groupA.memberships[0], f.groupB.memberships[0]])
-
-		// Bound to Bob's leaf, carrying ALICE's real pending key — if the
-		// group-held check were scoped to "any local membership" instead of
-		// the one AT `leaf`, this would find Alice's real entry and never
-		// even look at the (wrong) supplied secret. Correctly scoped, Bob's
-		// OWN `pendingUpdate` (nil) doesn't match, so it falls through to
-		// the `leafSecret` branch, where the WRONG secret fails the probe.
-		let crafted = try Self.craftedLeaf(
-			encryptionKey: f.updateLeaf.encryptionKey,
-			groupID: composite.context.groupID, leafIndex: f.bobLeaf)
-		let (wrongSecret, _) = try Self.provider.hpkeGenerateKeyPair()
-
-		var store = f.baselineStore
-		#expect(throws: MLS.RFC9420.GroupError.migratedUpdateSecretMismatch) {
-			try composite.insertMigratedOwnUpdate(
-				as: f.bobLeaf, Self.provider, into: &store, ref: f.ref,
-				leafNode: crafted, epoch: composite.context.epoch,
-				groupID: composite.context.groupID, leafSecret: wrongSecret)
-		}
-		Self.assertStoreUnchanged(store, baseline: f, attemptedRef: f.ref)
-	}
-
-	// MARK: Send side (committing)
-
-	@Test(
-		"send side: a sibling local membership (Bob) commits Alice's migrated Update by reference via commit(as:)/commitAndApply(as:), and the result succeeds and converges with a remote peer"
-	)
-	func sendSideSiblingCommitsMigratedUpdateByReference() throws {
-		// `CommitConstruction.swift`'s own `commit(committerIndex:)` builds
-		// the SAME `migratedUpdateSecrets` map `validatedDelta` does and feeds
-		// it to `installKeysForMembership` for every OTHER local membership —
-		// this exercises that path specifically: Alice (a migrated pending
-		// Update, no group-held pair) and Bob (the committer) are BOTH local
-		// memberships of one composite, and Carol is a genuinely separate
-		// remote party who receives and applies the wire commit.
-		let provider = Self.provider
-		let alice = try SelfInteropTests.member("migrated-send-alice")
-		let bob = try SelfInteropTests.member("migrated-send-bob")
-		let carol = try SelfInteropTests.member("migrated-send-carol")
-
-		var groupA = try SelfInteropTests.createGroup(alice)
-		let add = try groupA.commitAndApply(
-			provider,
-			proposals: [
-				.proposal(.add(bob.keyPackage)), .proposal(.add(carol.keyPackage)),
-			],
-			signingKey: alice.signingKey, randomness: .generate(provider))
-		groupA = add.group
-		let welcome = try #require(add.welcome)
-		let groupB = try MLS.RFC9420.Group.join(
-			provider, welcome: welcome, credentials: bob.joinCredentials,
-			psk: { _ in nil })
-		var groupC = try MLS.RFC9420.Group.join(
-			provider, welcome: welcome, credentials: carol.joinCredentials,
-			psk: { _ in nil })
-
-		let aliceLeaf = groupA.myLeafIndex
-		let bobLeaf = groupB.myLeafIndex
-
-		// The snapshot BEFORE Alice proposes — the migrated starting point:
-		// no `pendingUpdate` entry for the Update it's about to restore.
-		let preProposalSnapshot = try groupA.makeSnapshot()
-
-		let proposed = try groupA.proposeUpdate(
-			provider, signingKey: alice.signingKey, framing: .publicMessage)
-		let (message, ref) = (proposed.message, proposed.ref)
-		guard case .publicMessage(let framed) = message else { throw Failure.shape }
-		guard case .proposal(.update(let updateLeaf)) = framed.content.content else {
-			throw Failure.shape
-		}
-		let leafSecret = try #require(
-			groupA.pendingUpdates?.updates.first(where: {
-				$0.publicKey == updateLeaf.encryptionKey
-			})?.secret)
-
-		let restoredAlice = try MLS.RFC9420.Group.restore(
-			from: preProposalSnapshot, provider)
-		#expect(restoredAlice.pendingUpdates == nil)
-
-		// Alice's migrated entry alone populates the store the composite will
-		// commit from — carrying the leaf secret directly, since no
-		// group-held `pendingUpdate` covers it (`restoredAlice` has none).
-		// The whole point here is that this entry, NOT an ordinarily-verified
-		// one, is what `commit(as:)` resolves `.reference(ref)` to.
-		var committingStore = MLS.RFC9420.ProposalStore()
-		try restoredAlice.insertMigratedOwnUpdate(
-			as: aliceLeaf, provider, into: &committingStore, ref: ref,
-			leafNode: updateLeaf, epoch: restoredAlice.context.epoch,
-			groupID: restoredAlice.context.groupID, leafSecret: leafSecret)
-
-		// The composite: Alice (migrated, index 0) and Bob (committer, index
-		// 1) as ONE group's two local memberships, sharing `restoredAlice`'s
-		// core (identical to `groupB`'s at this point — both are the state
-		// right after Add/Welcome, before Alice's proposal).
-		var composite = MLS.RFC9420.Group(
-			core: restoredAlice.core,
-			memberships: [restoredAlice.memberships[0], groupB.memberships[0]])
-
-		let result = try composite.commitAndApply(
-			as: bobLeaf, provider, proposals: [.reference(ref)],
-			proposalStore: committingStore, signingKey: bob.signingKey,
-			randomness: .generate(provider), framing: .publicMessage)
-		guard case .publicMessage(let commitMessage) = result.commit else {
-			Issue.record("expected a publicMessage-framed commit")
-			return
-		}
-
-		// Alice's own leaf, from the COMMITTER's side, landed exactly as
-		// migrated.
-		let installed = try MLS.RFC9420.LeafNode(
-			mlsEncoded: try #require(composite.tree.leaf(at: aliceLeaf)).encoded)
-		#expect(installed == updateLeaf)
-
-		// Carol — a genuinely independent remote party, unrelated to the
-		// migration — authenticates Alice's real proposal the ordinary way
-		// and applies Bob's commit, and converges with the composite's
-		// (Alice's) view.
-		var carolStore = MLS.RFC9420.ProposalStore()
-		let carolRef = try carolStore.insert(
-			try groupC.verifying(provider, proposal: framed), provider)
-		#expect(carolRef == ref)
-		try groupC.process(
-			provider, commit: commitMessage, proposals: carolStore, psk: { _ in nil })
-		SelfInteropTests.assertConverged(composite, groupC)
 	}
 
 	// MARK: Wrong secret at fold time (internal plumbing)
