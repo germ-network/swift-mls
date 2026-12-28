@@ -5,11 +5,10 @@ import MLSKeySchedule
 import MLSTreeMath
 
 extension MLS {
-	/// One client's membership in a group: the per-(client, group) state that
-	/// is specific to this client — its
-	/// leaf, its HPKE private keys for that leaf and direct path, its pending
-	/// self-Update, and its own send ratchets. The client-agnostic state (context,
-	/// tree, epoch secrets, receive-side consumption, …) lives in the group core.
+	/// One client's own state in a group: its leaf, its HPKE private keys for
+	/// that leaf and direct path, its pending self-Update, and its own send
+	/// ratchets. The client-agnostic state (context, tree, epoch secrets,
+	/// receive-side consumption, …) lives in the group core.
 	///
 	/// Identity is the leaf index — unique among members, and stable across a
 	/// self-Update (which replaces the leaf in place), so the membership persists

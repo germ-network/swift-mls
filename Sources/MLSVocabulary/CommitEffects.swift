@@ -44,14 +44,11 @@ extension MLS {
 		case updated(leaf: MLS.LeafIndex)
 		/// A member was removed from the roster (every removed leaf, local or not).
 		case removed(leaf: MLS.LeafIndex)
-		/// THIS client's local membership was removed (slice 4b, the D18
-		/// per-membership form of D17's `selfRemoved`). Emitted in addition to
-		/// `removed` for the removed local leaf. The commit is a full eviction:
-		/// the delta is empty and only
-		/// **framing-authenticated, not tag-confirmed** (a removed client
-		/// cannot derive the new epoch to check the confirmation tag), and the
-		/// terminal `apply` records the consumption without advancing — the app
-		/// tears the group down on seeing its membership removed.
+		/// THIS client was removed. Emitted in addition to `removed` for its
+		/// leaf. The delta is empty and only **framing-authenticated, not
+		/// tag-confirmed** (a removed client cannot derive the new epoch to check
+		/// the confirmation tag). The terminal `apply` records the consumption
+		/// without advancing; the app tears the group down.
 		///
 		/// `committer` is the commit's sender. On a full eviction it is the only
 		/// report of who removed this device, since `epochAdvanced` is absent; like

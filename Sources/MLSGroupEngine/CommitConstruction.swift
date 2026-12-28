@@ -9,12 +9,14 @@ import MLSVocabulary
 import SecretBytes
 
 extension MLS.GroupEngine {
-	/// A commit the engine built: its effects and epoch delta, plus what the
-	/// profile needs to seal it and write the Welcome. Read the copyable
-	/// fields first, then `takeValidated()`.
+	/// The result of a commit the local client authored, with what is needed to
+	/// construct a wire commit and welcomes, and effects to be applied when
+	/// accepted.
+	///
+	/// ValidatedCommit is not copyable, so read the other fields before consuming with
+	/// `takeValidated()`
 	package struct ConstructedCommit<P: GroupProjection>: ~Copyable {
 		package let confirmationTag: MLS.ConfirmationTag
-		/// The leaves an Add filled, which the Welcome must cover.
 		package let addedLeaves: Set<MLS.LeafIndex>
 		package let joinerSecret: SecretBytes
 		package let welcomeSecret: SecretBytes

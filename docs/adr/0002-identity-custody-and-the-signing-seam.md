@@ -11,11 +11,6 @@ external key may be a **stateful, consumable** secret — a usage-limited key, o
 hash-based one-time signature whose leaves are consumed and tombstoned — held by
 the application, shared across every group that identity is in.
 
-**This describes the decided target, not the current code.** Today the authoring
-entry points take a raw `signingKey: MLS.SignatureSecretKey` and the send ratchet
-is seeded lazily on first send — both of which this ADR rules out for a stateful
-signer (see Consequences).
-
 ## Why the key cannot live in the group
 
 Two facts force the design. First, the signing identity is **shared across
@@ -33,7 +28,7 @@ consumption state. The invariant is the precondition, not an inconvenience.
 Group state divides into three tiers by sharing scope:
 
 - **`GroupCore`** — context, tree, transcript, epoch secrets, PSKs, message
-  secrets, exporter — per group.
+  secrets, exporter — per group, with a separate copy in each local client's `Group`.
 - **`Membership`** — leaf index, HPKE secret keys, pending self-update, own-send
   ratchets — per (group, membership). Every field is group-specific.
 - **Identity** — the signing key and its consumption state — per identity, shared
@@ -154,34 +149,27 @@ persisted pending-commit slot. The contract:
   main app and an extension both hold the identity, the store — not the actor — is
   what prevents a forked counter.
 
-## Multiple local memberships (N > 1)
+## Several local clients in one group
 
-`GroupCore` has genuinely shared mutable state at N > 1: the consuming secret tree,
-written both by each local membership's send-seed and by remote receives. Two
-memberships of one group are two identities (§7.3 requires unique signature keys),
-so one `Group` value is written by two identity actors — which no identity actor
-serializes.
+One application may control two clients that belong to the same group.
 
-**Decision.** Keep one shared `GroupCore` and make live sends membership-local by
-**seeding each local membership's send ratchet eagerly at epoch install** (beside
-the message-secret state, which is already built eagerly there) instead of lazily
-on first send. Then sends touch only per-`Membership` state and are conflict-free;
-the shared secret tree is written only by the eager seed and by remote receives,
-which are processed from an ordered inbound stream. The group's single-writer
-obligation reduces to a statable precondition — *one group value ⇒ one writer; N
-local memberships funnel their epoch-advancing operations through it* — which
-delivery-order already satisfies and the N = 1 case already requires. No group
-actor is introduced; the identity remains the only actor.
+**Decision**
+A group is a subordinate data structure of one identity actor. An application
+with two clients in a group holds two `Group` values that don't share state.
+The clients may occupy different epochs, and will likely advance independently
+through the epochs.
 
-The consuming secret tree supports this safely: deriving a leaf deletes its path
-nodes but caches every copath sibling, so any remaining leaf stays derivable in any
-order (`ConsumingSecretTree` — the only failure is re-deriving a consumed leaf).
-Eagerly deriving the local leaves at install cannot strand a later remote receive.
+This library will expose a primitive for handling these `Group`s together,
+because they are one logical entity, and the library should be responsible for
+handling the potential forking of client state (e.g. a malformed commit to one
+member), not the application.
 
-The alternative — a private `GroupCore` copy per membership — is **deferred**. Its
-only unique payoff is placing two local memberships of the *same* group in
-*separate* isolation domains, which is out of scope; it costs N-fold duplication and
-loses the cross-membership commit-secret agreement check.
+GroupID suggests but doesn't prove that groups are shared; confirmation requires
+comparing epoch authenticators from the same epoch, so past ones will need to be
+retained to check group equality.
+
+**This replaces an earlier decision** to keep one `GroupCore` shared by every local
+membership. Send ratchets are seeded on first send.
 
 ## Peer context
 
@@ -194,22 +182,18 @@ gains from keeping the key out of the group.
 
 ## Consequences
 
-- The authoring entry points (`committing` and its `as:` form, `proposeUpdate` /
-  `proposingUpdate`, `protect`) and the public `sign*`/`protect*` statics gain a
-  `sign: MLS.RFC9420.SigningClosure` overload alongside `signingKey:`, which
-  stays as sugar over it (a stateless key becomes a trivial closure via the
-  same adapter every `signingKey:` call site now shares). Existing callers are
-  unaffected; only a caller that needs the closure's `role` reaches for the
-  new overload.
+- The authoring entry points (`commit`, `proposeUpdate`, `protect`) and the public
+  `sign*`/`protect*` statics gain a `sign: MLS.RFC9420.SigningClosure` overload
+  alongside `signingKey:`, which stays as sugar over it (a stateless key becomes a
+  trivial closure via the same adapter every `signingKey:` call site now shares).
+  Existing callers are unaffected; only a caller that needs the closure's `role`
+  reaches for the new overload.
 - `SignatureRole` is `@nonexhaustive` (SE-0487), so the library can add a role
   later without an exhaustive external `switch` breaking — which raises this
   project's minimum Swift to 6.2.3 (from 6.1) in CI.
 - A signature is no longer a `SecretBytes`-only affair: a one-time signer's ticket
   (a leaf key + index + auth path) is a distinct shape, so a signer/ticket type is
   introduced rather than widening `SignatureSecretKey`.
-- Send-ratchet seeding moves from lazy (first send) to eager (epoch install) for
-  every local membership; `own_send` becomes always-present after install in the
-  snapshot (already a persisted, optional field).
 - Initial-leaf and KeyPackage signing happen outside the library today (`Group.create`
   takes a pre-signed leaf); a stateful signer's counter is only correct if those
   initial signatures also route through the same custodian.

@@ -46,9 +46,8 @@ extension MLS.RFC9420.Group {
 	public struct Snapshot: Codable, Sendable, Equatable {
 		var format: UInt64
 		var core: CoreArchive
-		/// One entry per local membership, keyed by leaf index (membership
-		/// identity, D18). Never empty — a group with no local membership is not a
-		/// thing a client holds; restore rejects an empty map.
+		/// The client's one entry, keyed by its leaf index. Restore rejects an
+		/// empty map and one with more than one entry.
 		var memberships: MLS.RFC9420.IntegerKeyedMap<MembershipArchive>
 
 		enum CodingKeys: Int, CodingKey, ArchiveIntegerCodingKey {

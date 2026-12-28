@@ -58,8 +58,8 @@ extension MLS.GroupEngine {
 		}
 	}
 
-	/// A validated commit: the effects for the application to adjudicate,
-	/// and the epoch delta to apply once it has.
+	/// The result of validating a commit, pausing to let the application decide
+	/// whether or not to apply its effects.
 	package struct ValidatedCommit<P: GroupProjection>: ~Copyable, Sendable {
 		package let effects: MLS.CommitEffects
 		package let delta: EpochDelta<P>

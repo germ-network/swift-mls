@@ -246,8 +246,9 @@ extension MLS.RFC9420 {
 		/// stores and resumption PSKs come from `live` (more consumed than at
 		/// validation); `pendingUpdate` is cleared by the epoch advance;
 		/// retention pruning runs on the composed result. Throws `staleBase`
-		/// unless `live.context == base`, and `membershipMismatch` unless `live`'s
-		/// membership is still at `baseLeaf`.
+		/// unless `live.context == base`, and `membershipMismatch` if `live`
+		/// belongs to a different local client than the one that validated this
+		/// commit.
 		public consuming func apply(onto live: Group) throws
 			-> Transition<CommitEffects>
 		{

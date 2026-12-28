@@ -111,7 +111,7 @@ extension MLS {
 		case referencedProposalWrongEpoch(expected: UInt64, actual: UInt64)
 		/// S18: RFC 9420 §12.4 requires a path for this proposal list.
 		case pathRequired
-		/// A leaf other than the group's own local `Membership` was named.
+		/// `insertMigratedOwnUpdate(as:)` named a leaf other than the group's own.
 		case ambiguousMembership(count: Int)
 		/// `PendingCommit.apply(onto:)` was given a `live` group whose context
 		/// no longer equals the base the pending was validated against — the
