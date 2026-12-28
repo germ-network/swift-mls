@@ -156,9 +156,6 @@ extension MLS.RFC9420.Group {
 			groupID: context.groupID, epoch: epochNumber,
 			sender: .member(leaf), authenticatedData: authenticatedData,
 			content: content)
-		// Split, rather than the one-shot `protectPrivate`, purely to keep
-		// the signature: behaviorally identical to `protectPrivate`, which
-		// does exactly these two calls internally.
 		let (_, signature) = try MLS.RFC9420.signPrivate(
 			provider, content: framed, groupContext: secrets.groupContext, sign: sign)
 

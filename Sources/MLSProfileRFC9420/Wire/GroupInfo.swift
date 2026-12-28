@@ -61,9 +61,7 @@ extension MLS.RFC9420.GroupInfo {
 
 	/// RFC 9420 §12.4.3.1: verify `signature` under `SignWithLabel`'s
 	/// "GroupInfoTBS" label. Throws rather than returning `Bool` — a
-	/// caller cannot silently ignore a throw the way it can drop a `Bool`,
-	/// matching `unprotectPrivate`'s choice over `verifyPublic`'s
-	/// (`Protect.swift`) for exactly this reason.
+	/// caller cannot silently ignore a throw the way it can drop a `Bool`.
 	public func verifySignature(
 		_ provider: any MLS.CipherSuiteProvider, signatureKey: MLS.SignaturePublicKey
 	) throws {
