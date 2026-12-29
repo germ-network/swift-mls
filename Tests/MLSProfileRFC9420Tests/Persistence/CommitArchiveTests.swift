@@ -328,7 +328,7 @@ struct CommitArchiveTests {
 		let s = try Retry.scenario()
 		let saved = try Self.heldArchive(s)
 		var other = saved.bob
-		other.context.confirmedTranscriptHash.append(0x01)
+		other.core.context.confirmedTranscriptHash.append(0x01)
 		#expect(throws: MLS.CryptoError.self) {
 			_ = try Self.load(other, saved.archive)
 		}

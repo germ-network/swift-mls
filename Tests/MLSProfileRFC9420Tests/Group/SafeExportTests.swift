@@ -115,16 +115,16 @@ struct SafeExportTests {
 		let bob = try SelfInteropTests.member("bob")
 
 		var groupA = try SelfInteropTests.createGroup(alice)
-		#expect(groupA.exporterTrees[0] != nil)  // built at create's install
+		#expect(groupA.core.exporterTrees[0] != nil)  // built at create's install
 		_ = try groupA.safeExportSecret(provider, componentID: 3)
 
 		let add = try groupA.commitAndApply(
 			provider, proposals: [.proposal(.add(bob.keyPackage))],
 			signingKey: alice.signingKey, randomness: .generate(provider))
 		groupA = add.group
-		#expect(groupA.exporterTrees[0] == nil)  // prior epoch dropped
-		#expect(groupA.exporterTrees[1] != nil)  // current epoch built
-		#expect(groupA.exporterTrees.count == 1)
+		#expect(groupA.core.exporterTrees[0] == nil)  // prior epoch dropped
+		#expect(groupA.core.exporterTrees[1] != nil)  // current epoch built
+		#expect(groupA.core.exporterTrees.count == 1)
 	}
 
 	/// A restored group exports exactly what an independent derivation from the
@@ -210,12 +210,12 @@ struct SafeExportTests {
 		for id: MLS.Extensions.ComponentID in [0x0001, 0x8000, 0xFFFF] {
 			_ = try group.safeExportSecret(provider, componentID: id)
 		}
-		let epoch = try #require(group.exporterTrees.keys.first)
-		let before = try #require(group.exporterTrees[epoch]).frontier
+		let epoch = try #require(group.core.exporterTrees.keys.first)
+		let before = try #require(group.core.exporterTrees[epoch]).frontier
 		#expect(!before.isEmpty)  // consumption actually produced a frontier to persist
 
 		let restored = try MLS.RFC9420.Group.restore(from: try group.archive(), provider)
-		let after = try #require(restored.exporterTrees[epoch]).frontier
+		let after = try #require(restored.core.exporterTrees[epoch]).frontier
 		#expect(after == before)
 	}
 }

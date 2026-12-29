@@ -434,7 +434,7 @@ struct CommitRetryTests {
 		var bob = s.bob
 		let held = try Self.held(try Self.validate(&bob, s.sent.message))
 		var other = bob
-		other.context.confirmedTranscriptHash.append(0x01)
+		other.core.context.confirmedTranscriptHash.append(0x01)
 		#expect(throws: MLS.GroupError.staleBase) {
 			_ = try Self.retry(other, held, store: s.storeWithProposal)
 		}
@@ -466,7 +466,7 @@ struct CommitRetryTests {
 		var bob = s.bob
 		let held = try Self.held(try Self.validate(&bob, s.sent.message))
 		var other = bob
-		other.context.groupID.append(0x01)
+		other.core.context.groupID.append(0x01)
 		#expect(throws: MLS.GroupError.wrongGroup) {
 			_ = try Self.retry(other, held, store: s.storeWithProposal)
 		}

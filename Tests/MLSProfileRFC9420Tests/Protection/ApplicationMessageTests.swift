@@ -164,7 +164,7 @@ struct ApplicationMessageTests {
 	func jumpBounded() throws {
 		var d = try Self.duo()
 		let context = d.groupB.context
-		let secrets = try #require(d.groupB.messageSecrets[context.epoch])
+		let secrets = try #require(d.groupB.core.messageSecrets[context.epoch])
 		let message = try MLS.GroupEngine.sealPrivateMessage(
 			Self.provider,
 			key: Data(repeating: 0, count: Self.provider.aeadKeySize),
@@ -232,7 +232,7 @@ struct ApplicationMessageTests {
 		badCiphertext.ciphertext[badCiphertext.ciphertext.count - 1] ^= 0xFF
 
 		var group = d.groupB
-		let before = try #require(group.messageSecrets[epoch])
+		let before = try #require(group.core.messageSecrets[epoch])
 		#expect(before.chains.isEmpty)
 		for (forged, failsSignature) in [(badCiphertext, false), (badSignature, true)] {
 			let thrown = #expect(throws: MLS.CryptoError.self) {
@@ -243,7 +243,7 @@ struct ApplicationMessageTests {
 			} else {
 				#expect(!failsSignature)
 			}
-			let after = try #require(group.messageSecrets[epoch])
+			let after = try #require(group.core.messageSecrets[epoch])
 			#expect(after.chains.isEmpty)
 			#expect(after.tree.nodeSecrets == before.tree.nodeSecrets)
 		}
@@ -269,10 +269,10 @@ struct ApplicationMessageTests {
 		// Force the epoch's consuming tree fully consumed (empty frontier) and
 		// clear its chains, so the next derive re-bootstraps and the tree walk
 		// finds no held ancestor — the exhaustion path.
-		let leafCount = d.groupB.messageSecrets[epoch]!.tree.leafCount
-		d.groupB.messageSecrets[epoch]!.tree = MLS.SecretTree.ConsumingSecretTree(
+		let leafCount = d.groupB.core.messageSecrets[epoch]!.tree.leafCount
+		d.groupB.core.messageSecrets[epoch]!.tree = MLS.SecretTree.ConsumingSecretTree(
 			restoringNodeSecrets: [:], leafCount: leafCount)
-		d.groupB.messageSecrets[epoch]!.chains = [:]
+		d.groupB.core.messageSecrets[epoch]!.chains = [:]
 		let msg = try d.groupA.protect(
 			Self.provider, applicationData: Data("x".utf8),
 			signingKey: d.alice.signingKey)
