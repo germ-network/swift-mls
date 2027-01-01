@@ -565,7 +565,7 @@ import Testing
 			])
 	}
 
-	/// A commit removing the local membership yields a terminal delta whose
+	/// A commit removing the local client yields a terminal delta whose
 	/// effects report only the removals.
 	@Test func fullEvictionYieldsTerminalDelta() throws {
 		let tree = try syntheticTree([syntheticLeaf("a", at: 0), syntheticLeaf("b", at: 1)])

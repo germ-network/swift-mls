@@ -6,7 +6,7 @@ import MLSVocabulary
 import SecretBytes
 
 extension MLS.GroupEngine {
-	/// A membership's own send state in an epoch:
+	/// A local client's own send state in an epoch:
 	/// a handshake and application chain, both seeded from one leaf secret,
 	/// that don't need to carry skipped keys.
 	package struct OwnSendArchive: Codable, Sendable, Equatable {
@@ -39,7 +39,7 @@ extension MLS.GroupEngine.OwnSendArchive {
 			applicationChain: MLS.GroupEngine.ChainArchive(applicationChain))
 	}
 
-	/// Absent ⟹ the membership had not sent this epoch — a fresh, unseeded state
+	/// Absent ⟹ the local client had not sent this epoch — a fresh, unseeded state
 	/// that re-seeds lazily from the secret tree on its first send. Present ⟹ both
 	/// ratchets restored, tagged with the current epoch so the send path resumes
 	/// them. The send positions are the restored chains' head generations.
@@ -58,7 +58,7 @@ extension MLS.GroupEngine.OwnSendArchive {
 }
 
 extension MLS.GroupEngine {
-	/// One proposed new leaf key pair in a membership's pending self-Update. The
+	/// One proposed new leaf key pair in a local client's pending self-Update. The
 	/// public key is opaque wire bytes; the secret is the proposed leaf HPKE
 	/// private key.
 	package struct PendingUpdateEntryArchive: Codable, Sendable, Equatable {
@@ -138,7 +138,7 @@ extension MLS.GroupEngine.PendingUpdateEntryArchive {
 }
 
 extension MLS.GroupEngine {
-	/// One local membership's section (spec/snapshot.md §4.1.2): its HPKE
+	/// One local client's section (spec/snapshot.md §4.1.2): its HPKE
 	/// secret keys along its own direct path, its pending self-Update and its
 	/// own send ratchets. The leaf index is held by the enclosing snapshot.
 	///
@@ -151,7 +151,7 @@ extension MLS.GroupEngine {
 	package struct LocalClientArchive: Codable, Sendable, Equatable {
 		package var treeSecretKeys: IntegerKeyedMap<SecretField<SecretBytes>>
 		package var pendingUpdate: IntegerKeyedMap<PendingUpdateEntryArchive>?
-		/// The membership's own send ratchets for the current epoch
+		/// The local client's own send ratchets for the current epoch
 		/// (spec/snapshot.md §4.1.2 `own_send`). Absent when it has not sent
 		/// this epoch (restore re-seeds lazily from the secret tree); present
 		/// implies both ratchets seeded.

@@ -13,7 +13,7 @@ extension MLS.RFC9420.Group {
 	/// §12.4) could never be resolved on the migrated side.
 	///
 	/// In place of the framing signature `insert` checks, this establishes:
-	/// that `leaf` names the local membership that PROPOSED the Update (the
+	/// that `leaf` names the local client that PROPOSED the Update (the
 	/// group's own leaf); that `groupID` and `epoch`
 	/// match the current context, since only a current-epoch proposal can
 	/// ever be committed; that `leafNode`'s own signature verifies under its
@@ -34,7 +34,7 @@ extension MLS.RFC9420.Group {
 	/// own, assembled locally. **Never call this with data received over the
 	/// network.**
 	///
-	/// §12.2 forbids the membership that proposed an Update from ever
+	/// §12.2 forbids the local client that proposed an Update from ever
 	/// committing it itself (`updateByCommitter`) — an Update in your own
 	/// commit is yours, and `UpdatePath` exists for that instead — so
 	/// `leaf` can never also be the one committing this entry.
@@ -83,7 +83,7 @@ extension MLS.RFC9420.Group {
 		try leafNode.verifySignature(
 			provider, placement: .inGroup(groupID: context.groupID, leafIndex: leaf))
 
-		// Presence: THIS membership's own retained self-Update record, for the
+		// Presence: THIS local client's own retained self-Update record, for the
 		// CURRENT epoch, names an entry under this exact encryption key. Not by
 		// itself proof of possession — `pendingUpdate` isn't written only by
 		// `proposeUpdate` (a snapshot restore also stamps entries at the

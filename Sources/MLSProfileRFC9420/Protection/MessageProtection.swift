@@ -162,7 +162,7 @@ extension MLS.RFC9420.Group {
 		let (_, signature) = try MLS.RFC9420.signPrivate(
 			provider, content: framed, groupContext: secrets.groupContext, sign: sign)
 
-		// Spend this membership's own generation, seeded from and consuming the
+		// Spend this local client's own generation, seeded from and consuming the
 		// shared secret tree. Deferred until after the signature is in hand: the
 		// closure may throw, and a throw after this point wastes a consumed signing
 		// ticket rather than a send generation — the right priority, since a

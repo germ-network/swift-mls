@@ -193,7 +193,7 @@ import Testing
 		#expect(stored != nonCanonical)
 	}
 
-	/// The committer's own delta matches what another membership derives by
+	/// The committer's own delta matches what another local client derives by
 	/// processing the same commit: same new context (so the provisional tree
 	/// hash covered the signed leaf), tree and commit secret.
 	@Test func constructedCommitValidatesAtAnotherLocalClient() throws {

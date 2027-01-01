@@ -385,7 +385,7 @@ struct MigratedOwnUpdateTests {
 		let f = try Self.fixture()
 		var groupA = f.groupA
 		// A genuinely mismatched pair: `publicKey` and `secret` come from TWO
-		// SEPARATE keypairs, planted straight into the membership's own
+		// SEPARATE keypairs, planted straight into the local client's own
 		// `pendingUpdate` — exactly what a corrupted or buggy archive restore
 		// could produce (a snapshot restore stamps `pendingUpdate` entries at
 		// the current epoch without cross-checking secret against public key).

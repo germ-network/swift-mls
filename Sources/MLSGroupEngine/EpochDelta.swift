@@ -14,7 +14,7 @@ extension MLS.GroupEngine {
 	package struct EpochDelta<P: GroupProjection>: ~Copyable, Sendable {
 		/// The whole context this delta was validated against.
 		package let base: MLS.GroupContext
-		/// The local membership's leaf this delta was validated against.
+		/// The local client's leaf this delta was validated against.
 		package let baseLeaf: MLS.LeafIndex
 		package let newContext: MLS.GroupContext
 		package let newTree: MLS.TreeKEM.RatchetTree<P.Slot>
@@ -25,7 +25,7 @@ extension MLS.GroupEngine {
 		package let newMessageStore: MessageSecrets
 		package let newExporterTree: MLS.Extensions.ExporterTree
 		package let newResumptionPsk: SecretBytes
-		/// Whether this commit removes the local membership.
+		/// Whether this commit removes the local client.
 		package let removesMember: Bool
 
 		package init(
@@ -54,8 +54,8 @@ extension MLS.GroupEngine {
 
 		/// Composes the advance onto `core` and `localClient`. Throws `staleBase`
 		/// unless `core.context == base`, and `localClientMismatch` unless the
-		/// membership's leaf is `baseLeaf`. Returns its inputs unchanged when the
-		/// commit removes the membership.
+		/// local client's leaf is `baseLeaf`. Returns its inputs unchanged when the
+		/// commit removes the local client.
 		package consuming func apply(
 			onto core: Core<P>, localClient: MLS.LocalClient
 		) throws -> (core: Core<P>, localClient: MLS.LocalClient) {

@@ -221,7 +221,7 @@ extension MLS.GroupEngine.Core {
 	}
 
 	/// Seals an already-signed, unpadded `body` as `localClient`'s next own
-	/// message in `epoch`, spending that membership's own send generation.
+	/// message in `epoch`, spending that local client's own send generation.
 	/// The caller signs first, so a throwing signer never spends a
 	/// generation. The group ID is `context.groupID`, which no epoch changes.
 	package mutating func seal(
@@ -341,7 +341,7 @@ extension MLS.GroupEngine.Core {
 		// Seed both own ratchets together from a single consumed leaf secret on
 		// the first send this epoch (§9.1: one leaf_secret forks into both). The
 		// leaf secret is consumed from — and deleted in — the shared message-secret
-		// tree; the resulting chains are held on the membership.
+		// tree; the resulting chains are held on the local client.
 		if localClient.ownSend.handshakeChain == nil {
 			guard var store = messageSecrets[epoch] else {
 				throw MLS.GroupError.messageFromUnretainedEpoch(

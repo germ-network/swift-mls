@@ -115,7 +115,7 @@ extension MLS.GroupEngine.GroupProjection {
 extension MLS.GroupEngine.Core {
 	/// RFC 9420 §12.4.3.1 from the path secret onward: installs the path
 	/// secrets, checks the confirmation tag, and builds the joined group's
-	/// core and the joiner's membership.
+	/// core and the joiner's local client.
 	///
 	/// `postJoinCheck` sees the joined context and tree after the
 	/// confirmation tag verifies, and rejects the join by throwing.

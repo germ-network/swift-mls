@@ -258,7 +258,7 @@ extension MLS.RFC9420 {
 			try newTree.encodedRatchetTree()
 		}
 
-		/// Whether this commit removes the local membership. If so the commit is an
+		/// Whether this commit removes the local client. If so the commit is an
 		/// **eviction**: `apply` is terminal — the epoch does not
 		/// advance (the delta is empty), the group is returned unchanged with its
 		/// consumption, and the `membershipRemoved` effects tell the app to tear

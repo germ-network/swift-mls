@@ -174,7 +174,7 @@ import Testing
 		}
 	}
 
-	/// A delta applies only onto the membership at its base leaf.
+	/// A delta applies only onto the local client at its base leaf.
 	@Test
 	func applyRejectsLocalClientMismatch() throws {
 		let core = try makeCore()
@@ -193,7 +193,7 @@ import Testing
 		}
 	}
 
-	/// An eviction returns the core and membership unchanged.
+	/// An eviction returns the core and local client unchanged.
 	@Test
 	func applyLeavesStateUnchangedOnEviction() throws {
 		let oldContext = makeContext(epoch: 2, treeHash: Data([0x01]))
@@ -255,7 +255,7 @@ import Testing
 		#expect(outLocalClient.ownSend.applicationChain?.headGeneration == 4)
 	}
 
-	/// The membership gets exactly its new secret keys.
+	/// The local client gets exactly its new secret keys.
 	@Test
 	func applyInstallsNewKeys() throws {
 		let core = try makeCore()

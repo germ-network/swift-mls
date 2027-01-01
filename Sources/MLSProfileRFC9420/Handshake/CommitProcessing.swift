@@ -402,7 +402,7 @@ extension MLS.RFC9420.Group {
 	/// sharing an encryption key, before the caller below ever reaches
 	/// this — and an Update proposal only ever replaces its own sender's
 	/// leaf besides, so a match here is already scoped to the right
-	/// membership. Used by `validatedDelta`.
+	/// local client. Used by `validatedDelta`.
 	static func migratedUpdateSecrets(
 		_ resolved: [MLS.RFC9420.StoredProposal]
 	) -> [MLS.HpkePublicKey: MLS.HpkeSecretKey] {

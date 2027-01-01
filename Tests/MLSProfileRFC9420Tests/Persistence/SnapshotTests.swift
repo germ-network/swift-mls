@@ -405,7 +405,7 @@ struct SnapshotTests {
 	func roundTripsPendingUpdate() throws {
 		let solo = try SelfInteropTests.member("solo")
 		var group = try SelfInteropTests.createGroup(solo)
-		// A real self-Update stashes a pending-update secret on the membership.
+		// A real self-Update stashes a pending-update secret on the local client.
 		// Format 2 carries it, so the group archives and restores with the
 		// pending Update intact.
 		_ = try group.proposeUpdate(Self.provider, signingKey: solo.signingKey)
@@ -431,7 +431,7 @@ struct SnapshotTests {
 		var snapshot = try SelfInteropTests.createGroup(
 			try SelfInteropTests.member("solo")
 		).makeSnapshot()
-		// A group with no local membership is not a client-held state; restore
+		// A group with no local client is not a client-held state; restore
 		// throws rather than building one.
 		snapshot.memberships = MLS.RFC9420.IntegerKeyedMap([:])
 		#expect(
@@ -492,7 +492,7 @@ struct SnapshotTests {
 			Self.provider, applicationData: Data("first".utf8),
 			signingKey: duo.alice.signingKey)
 		let epoch = duo.groupA.context.epoch
-		// The own send position is on the membership.
+		// The own send position is on the local client.
 		#expect(duo.groupA.localClient.ownSend.epoch == epoch)
 		#expect(duo.groupA.localClient.ownSend.nextGeneration(isHandshake: false) == 1)
 

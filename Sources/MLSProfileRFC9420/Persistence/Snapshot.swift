@@ -57,7 +57,7 @@ extension MLS.RFC9420.Group {
 extension MLS.RFC9420.Group {
 	/// Builds the format-2 `Snapshot` of this group's current state: a
 	/// client-agnostic `core` plus the client's membership entry, keyed by its
-	/// leaf index. It persists the membership's pending self-Update.
+	/// leaf index. It persists the local client's pending self-Update.
 	public func makeSnapshot() throws -> Snapshot {
 		var treeWriter = MLS.Writer()
 		try treeWriter.encodeVector(try tree.nodes)

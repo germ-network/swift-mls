@@ -321,7 +321,7 @@ struct SignerSeamTests {
 
 	/// Pins the S2 reorder (frame → sign → derive → seal): a signer closure
 	/// that throws must leave `LocalClient.ownSend` untouched, because
-	/// `deriveOwnSendKey` — the mutation that spends this membership's own
+	/// `deriveOwnSendKey` — the mutation that spends this local client's own
 	/// generation — now runs strictly after the signature is in hand.
 	/// Getting the order backwards (derive, THEN sign) would burn a
 	/// generation on every declined/exhausted signature.

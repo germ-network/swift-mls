@@ -118,7 +118,7 @@ extension MLS {
 		/// it is rejected rather than silently composed.
 		case staleBase
 		/// `PendingCommit.apply(onto:)` was given a `live` group whose local
-		/// membership is at a different leaf than the pending was validated
+		/// client is at a different leaf than the pending was validated
 		/// against. The delta installs key material for that leaf; composing it
 		/// onto another client's group would misplace that material, so it is
 		/// rejected rather than applied.
@@ -293,7 +293,7 @@ extension MLS {
 		/// epoch" — so this is the caller's decision to make, not a
 		/// mandate to wipe immediately.
 		case removedFromGroup
-		/// `@_spi(Migration) Group.insertMigratedOwnUpdate`: the membership at
+		/// `@_spi(Migration) Group.insertMigratedOwnUpdate`: the local client at
 		/// `leaf` has no retained self-Update record (`pendingUpdate`, current
 		/// epoch) naming the given leaf's `encryptionKey`, AND the caller
 		/// supplied no `leafSecret` either. Without either, nothing here
