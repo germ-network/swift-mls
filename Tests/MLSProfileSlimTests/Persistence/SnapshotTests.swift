@@ -188,17 +188,18 @@ import Testing
 			signatures: try canonical(carrier.signatures))
 	}
 
-	/// A top-level map of format 2's shape (a `memberships` map at key 2),
+	/// A top-level map of format 2's shape (a `local_clients` map at key 2),
 	/// built from engine types.
 	private struct FormatTwo: Codable {
 		var format: UInt64
 		var core: MLS.GroupEngine.CoreArchive
-		var memberships: MLS.GroupEngine.IntegerKeyedMap<MLS.GroupEngine.LocalClientArchive>
+		var localClients:
+			MLS.GroupEngine.IntegerKeyedMap<MLS.GroupEngine.LocalClientArchive>
 
 		enum CodingKeys: Int, CodingKey, ArchiveIntegerCodingKey {
 			case format = 0
 			case core = 1
-			case memberships = 2
+			case localClients = 2
 		}
 	}
 
@@ -491,8 +492,8 @@ import Testing
 		let archive = try SecretArchive(
 			encoding: FormatTwo(
 				format: 2, core: snapshot.core,
-				memberships: MLS.GroupEngine.IntegerKeyedMap([
-					UInt64(snapshot.leafIndex): snapshot.membership
+				localClients: MLS.GroupEngine.IntegerKeyedMap([
+					UInt64(snapshot.leafIndex): snapshot.localClient
 				])))
 		#expect(throws: MLS.SnapshotError.unsupportedFormat(2)) {
 			try Slim.Group.restore(from: archive, provider)
@@ -672,21 +673,21 @@ import Testing
 				bytes: Data(repeating: 1, count: provider.hpkeSecretKeySize ?? 32)))
 		// bob is leaf 1 (node 2): node 0 is alice's leaf, off his direct path.
 		var otherLeaf = snapshot
-		otherLeaf.membership.treeSecretKeys.entries[0] = secret
+		otherLeaf.localClient.treeSecretKeys.entries[0] = secret
 		#expect(throws: MLS.SnapshotError.treeSecretKeyOffDirectPath(node: 0)) {
 			try restoring(otherLeaf, provider)
 		}
 		// A node index past UInt32 names no node, even where its low 32 bits
 		// are bob's own leaf.
 		var beyond = snapshot
-		beyond.membership.treeSecretKeys.entries[(1 << 32) | 2] = secret
+		beyond.localClient.treeSecretKeys.entries[(1 << 32) | 2] = secret
 		#expect(throws: MLS.SnapshotError.treeSecretKeyOffDirectPath(node: UInt32.max)) {
 			try restoring(beyond, provider)
 		}
 		// A direct-path node that is blank holds no key.
 		let (_, bob, _, b) = try Fixture.pair()
 		var blankParent = try b.makeSnapshot()
-		blankParent.membership.treeSecretKeys.entries[1] = secret
+		blankParent.localClient.treeSecretKeys.entries[1] = secret
 		#expect(throws: MLS.SnapshotError.treeSecretKeyOffDirectPath(node: 1)) {
 			try restoring(blankParent, bob.provider)
 		}

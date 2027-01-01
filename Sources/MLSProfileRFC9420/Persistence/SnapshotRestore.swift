@@ -30,7 +30,7 @@ extension MLS.RFC9420.Group {
 
 	/// Restores a group from a decoded **format 2** `Snapshot`: validates
 	/// the core section (spec/snapshot.md §4.1.1/§4.3 cross-consistency MUSTs)
-	/// and the membership, then composes them. Every failure is a thrown
+	/// and the local client, then composes them. Every failure is a thrown
 	/// `SnapshotError` (or a propagated codec/tree error), never a trap. A
 	/// context epoch at or above ``GroupContext/restoreEpochLimit`` throws
 	/// ``MLS/RFC9420/GroupError/epochOutOfRange(_:)``.
@@ -43,16 +43,16 @@ extension MLS.RFC9420.Group {
 		let (core, tree) = try Self.restoredCore(snapshot.core, provider)
 		let context = core.context
 
-		// spec/snapshot.md §4.1: `memberships` holds exactly one entry. A decoded
+		// spec/snapshot.md §4.1: `local_clients` holds exactly one entry. A decoded
 		// archive is wire-reachable, so any other count throws rather than trapping.
-		guard !snapshot.memberships.entries.isEmpty else {
-			throw MLS.RFC9420.SnapshotError.unexpectedlyEmpty(field: "memberships")
+		guard !snapshot.localClients.entries.isEmpty else {
+			throw MLS.RFC9420.SnapshotError.unexpectedlyEmpty(field: "local_clients")
 		}
-		guard snapshot.memberships.entries.count == 1 else {
+		guard snapshot.localClients.entries.count == 1 else {
 			throw MLS.RFC9420.SnapshotError.multipleLocalClients(
-				count: snapshot.memberships.entries.count)
+				count: snapshot.localClients.entries.count)
 		}
-		let (leafKey, archive) = snapshot.memberships.entries.first!
+		let (leafKey, archive) = snapshot.localClients.entries.first!
 		let localClient = try archive.restoredLocalClient(
 			leafKey: leafKey, tree: tree, currentEpoch: context.epoch, using: provider)
 		return MLS.RFC9420.Group(core: core, localClient: localClient)

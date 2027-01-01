@@ -42,12 +42,12 @@ extension MLS.RFC9420.Group {
 		var core: CoreArchive
 		/// The client's one entry, keyed by its leaf index. Restore rejects an
 		/// empty map and one with more than one entry.
-		var memberships: MLS.RFC9420.IntegerKeyedMap<LocalClientArchive>
+		var localClients: MLS.RFC9420.IntegerKeyedMap<LocalClientArchive>
 
 		enum CodingKeys: Int, CodingKey, ArchiveIntegerCodingKey {
 			case format = 0
 			case core = 1
-			case memberships = 2
+			case localClients = 2
 		}
 	}
 }
@@ -56,19 +56,19 @@ extension MLS.RFC9420.Group {
 
 extension MLS.RFC9420.Group {
 	/// Builds the format-2 `Snapshot` of this group's current state: a
-	/// client-agnostic `core` plus the client's membership entry, keyed by its
+	/// client-agnostic `core` plus the local client's entry, keyed by its
 	/// leaf index. It persists the local client's pending self-Update.
 	public func makeSnapshot() throws -> Snapshot {
 		var treeWriter = MLS.Writer()
 		try treeWriter.encodeVector(try tree.nodes)
 		let coreArchive = try CoreArchive(core.state, ratchetTree: treeWriter.data)
 
-		let membershipsMap = MLS.RFC9420.IntegerKeyedMap([
+		let localClientsMap = MLS.RFC9420.IntegerKeyedMap([
 			UInt64(localClient.leafIndex.value):
 				LocalClientArchive(localClient, currentEpoch: context.epoch)
 		])
 
-		return Snapshot(format: 2, core: coreArchive, memberships: membershipsMap)
+		return Snapshot(format: 2, core: coreArchive, localClients: localClientsMap)
 	}
 
 	/// The standalone artifact convenience of D10: the `Snapshot` encoded into a

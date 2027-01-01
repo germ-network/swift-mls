@@ -93,7 +93,7 @@ struct SnapshotGoldenTests {
 			pendingUpdate: nil, ownSend: nil)
 		return Group.Snapshot(
 			format: 2, core: core,
-			memberships: MLS.RFC9420.IntegerKeyedMap([
+			localClients: MLS.RFC9420.IntegerKeyedMap([
 				0: localClient, 2: idleLocalClient,
 			])
 		)
@@ -158,7 +158,7 @@ struct SnapshotGoldenTests {
 		var value = try Self.fullyPopulated()
 		value.core.messageSecrets.entries[5]?.secretTree.nodeSecrets.entries = [:]
 		value.core.messageSecrets.entries[5]?.chains.entries = [:]
-		value.memberships.entries[0]?.ownSend?.applicationChain.skipped.entries = [:]
+		value.localClients.entries[0]?.ownSend?.applicationChain.skipped.entries = [:]
 		let bytes = try Self.plaintext(try SecretArchive(encoding: value))
 		#expect(Self.hex(bytes) == Self.emptyMapsHex)
 		let pinned = try #require(Data(hexString: Self.emptyMapsHex))

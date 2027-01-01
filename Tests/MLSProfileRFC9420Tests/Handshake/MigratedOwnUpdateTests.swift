@@ -642,7 +642,7 @@ struct MigratedOwnUpdateTests {
 		}
 		// A public-framed `process` assigns only on success — a throw leaves
 		// `groupA` exactly as it was. Compare full snapshots, not just
-		// `context`, so "unchanged" covers the tree and memberships too.
+		// `context`, so "unchanged" covers the tree and local client too.
 		let snapshotAfter = try groupA.makeSnapshot()
 		#expect(snapshotBefore == snapshotAfter)
 	}

@@ -107,18 +107,18 @@ decode error, not a value to be clamped or reinterpreted.
 ### 4.1 Top level
 
 Format 2 splits what one client holds for a group into a client-agnostic `core`
-and that client's `Membership`, keyed by its leaf index. A device with several
+and that client's `LocalClient`, keyed by its leaf index. A device with several
 clients in one group persists one Snapshot for each:
 
 ```
 Snapshot = {
     0: format          ; uint, format 2
     1: core            ; Core (§4.1.1)
-    2: memberships     ; { + uint => Membership }  key: leaf index (§4.1.2)
+    2: local_clients   ; { + uint => LocalClient }  key: leaf index (§4.1.2)
 }
 ```
 
-- `memberships` holds exactly one entry: a Snapshot is one client's state. An
+- `local_clients` holds exactly one entry: a Snapshot is one client's state. An
   empty map, or one with more than one entry, is a decode error. The key MUST
   index a non-blank leaf of `core.ratchet_tree`, and is the only place the
   client's leaf index is recorded.
@@ -152,7 +152,7 @@ Core = {
   on the wire. At decode, an implementation MUST perform the structural parse
   and the tree-integrity checks that need no cryptographic provider:
   well-formed node vector, consistent leaf/parent placement, and every
-  `memberships` key naming a non-blank leaf. Signature and parent-hash
+  `local_clients` key naming a non-blank leaf. Signature and parent-hash
   verification are **not** decode-time obligations — they run when the tree is
   used, exactly as on the wire path — so snapshot decode does not require a
   `CipherSuiteProvider`.
@@ -166,14 +166,13 @@ Core = {
   ≤ `group_context.epoch` and MUST fall within `message_secrets_depth` of it.
   Never empty: the current epoch always has a store.
 
-#### 4.1.2 Membership
+#### 4.1.2 LocalClient
 
-The client's own state, keyed in `memberships` by its leaf index, so the index is
-not repeated inside the entry. `memberships` and `Membership` are this format's
-names; the Swift type they describe is now `LocalClient`.
+The client's own state, keyed in `local_clients` by its leaf index, so the index is
+not repeated inside the entry.
 
 ```
-Membership = {
+LocalClient = {
     0: tree_secret_keys   ; { + uint => bstr }  SECRET values (Nsk)
   ? 1: pending_updates    ; { + uint => PendingUpdateEntry }  absent when none
   ? 2: own_send           ; OwnSend  absent when nothing sent this epoch
@@ -192,18 +191,18 @@ OwnSend = {
 
 - `tree_secret_keys` maps node index (< 2^32) → the node's KEM private key, in
   the raw serialized form the suite's KEM accepts for key reconstruction
-  (length `Nsk`). Keys MUST lie on this membership's own direct path (its own
+  (length `Nsk`). Keys MUST lie on this local client's own direct path (its own
   leaf included) and reference non-blank nodes. Never empty: a member always
   holds at least its own leaf key.
-- `pending_updates` is this membership's outstanding self-Update — the set of
+- `pending_updates` is this local client's outstanding self-Update — the set of
   proposed new leaf key pairs (a set: the committer, not the proposer, picks
   which lands), keyed by dense index `0..<count` in proposal order. Absent when
   none is outstanding, never empty when present (§3's one-wire-form rule). The
   epoch and own-leaf node the live value also carries are not stored: the epoch
   can only be `group_context.epoch` (a pending Update is cleared on every
-  advance), and the node is the membership's own leaf.
-- `own_send` is this membership's two send ratchets for the current epoch
-  (sending happens only in the current epoch). Absent when the membership has
+  advance), and the node is the local client's own leaf.
+- `own_send` is this local client's two send ratchets for the current epoch
+  (sending happens only in the current epoch). Absent when the local client has
   not sent this epoch — restore re-seeds it lazily from the consuming secret
   tree; present ⟹ both ratchets seeded. Each chain's next generation is not
   stored: it equals that chain's `head_generation` by construction (own chains
@@ -244,7 +243,7 @@ sufficient to verify that epoch's `PublicMessage` traffic: no per-epoch
 `membership_key` is retained, so only the current epoch — whose
 `membership_key` lives in §4.2 — can verify a `PublicMessage`. `chains` holds
 **remote** senders' ratchets only; the client's own send ratchets live in
-`Membership.own_send` (§4.1.2), so no own-send counter appears here.
+`LocalClient.own_send` (§4.1.2), so no own-send counter appears here.
 
 ```
 MessageSecretStore = {
@@ -379,7 +378,7 @@ format change is a new `format` value plus an explicit, specified transform
 from the previous one — never a silent reinterpretation of existing fields.
 
 One format is defined. **Format 2** (`format` = 2) is this profile's persisted
-shape (§4.1): a client-agnostic `core` plus the client's one `Membership`. This
+shape (§4.1): a client-agnostic `core` plus the client's one `LocalClient`. This
 profile writes format 2 and decodes no other.
 
 Format 2 is **frozen**. Any later change to it takes a new `format` value under

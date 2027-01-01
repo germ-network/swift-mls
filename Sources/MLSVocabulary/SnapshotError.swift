@@ -22,10 +22,10 @@ extension MLS {
 		/// wrong length for the suite: `Nh`/`Nk`/`Nn`/`Nsk`.
 		case wrongLength(field: String, expected: Int, actual: Int)
 		/// A `{ + uint => ... }` map the schema marks "never empty" was empty
-		/// (spec/snapshot.md §4.1.1/§4.1.2/§4.3), or `memberships` itself was
+		/// (spec/snapshot.md §4.1.1/§4.1.2/§4.3), or `local_clients` itself was
 		/// empty (§4.1).
 		case unexpectedlyEmpty(field: String)
-		/// `memberships` held more than one entry. A group is one client's.
+		/// `local_clients` held more than one entry. A group is one client's.
 		case multipleLocalClients(count: Int)
 		/// An integer map key exceeded the addressable range (`Int`), so it
 		/// could neither be emitted as a CBOR integer key nor round-tripped.
@@ -48,7 +48,7 @@ extension MLS {
 		/// direct path, is blank, or is out of range (spec/snapshot.md §4.1.2
 		/// key 0).
 		case treeSecretKeyOffDirectPath(node: UInt32)
-		/// A membership's leaf index did not name a non-blank leaf of
+		/// A local client's leaf index did not name a non-blank leaf of
 		/// `ratchet_tree` (spec/snapshot.md §4.1).
 		case myLeafIndexBlank(UInt32)
 	}

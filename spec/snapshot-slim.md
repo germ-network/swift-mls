@@ -17,8 +17,8 @@ By reference, unchanged, from [`snapshot.md`](snapshot.md):
   no proposal store, no pre-published KeyPackages);
 - §3 and §3.1 encoding and cryptographic lengths: deterministic CBOR, integer
   keys in increasing order, strict decode, `Nh`/`Nk`/`Nn`/`Nsk`;
-- §4.1.1 `Core`, except `ratchet_tree` (§2), and §4.1.2 `Membership`, whose
-  leaf is named by `leaf_index` (§2) rather than a `memberships` key; §4.2 `EpochSecrets`, §4.3
+- §4.1.1 `Core`, except `ratchet_tree` (§2), and §4.1.2 `LocalClient`, whose
+  leaf is named by `leaf_index` (§2) rather than a `local_clients` key; §4.2 `EpochSecrets`, §4.3
   `MessageSecretStore`, §4.4 `Retention`, §4.5 `Config` (always absent) and
   §4.6 Exporter Tree;
 - §7 security considerations: the consumer seals the archive.
@@ -30,12 +30,12 @@ Snapshot = {
     0: format          ; uint, 0x10001
     1: core            ; Core (snapshot.md §4.1.1)
     2: leaf_index      ; uint < 2^32, this member's leaf
-    3: membership      ; Membership (snapshot.md §4.1.2)
+    3: local_client    ; LocalClient (snapshot.md §4.1.2)
     4: objects         ; bstr, TLS LargeObjectCarrier (§4)
 }
 ```
 
-- A Slim group has exactly one local membership, so `membership` is a single
+- A Slim group has exactly one local client, so `local_client` is a single
   value and `leaf_index` its identity, where an `MLS.RFC9420` snapshot holds a
   map of them. `leaf_index` MUST name a non-blank leaf of the tree.
 - `core.ratchet_tree` holds the `slim_ratchet_tree` extension content (-01
@@ -111,7 +111,7 @@ Checks run in this order, so the same defect always fails with the same error:
 
    then the retained epochs' resumption PSKs and message secrets, and the
    Exporter Tree.
-4. The membership against the tree: `leaf_index` names a non-blank leaf, every
+4. The local client against the tree: `leaf_index` names a non-blank leaf, every
    secret key lies on its direct path at a non-blank node, every length
    matches the suite.
 5. The objects against the restored group: exactly the canonical set of §4.
