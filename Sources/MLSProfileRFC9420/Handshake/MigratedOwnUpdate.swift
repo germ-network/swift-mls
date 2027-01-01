@@ -71,7 +71,7 @@ extension MLS.RFC9420.Group {
 		leafSecret: MLS.HpkeSecretKey? = nil
 	) throws {
 		guard leaf == membership.leafIndex else {
-			throw MLS.RFC9420.GroupError.ambiguousMembership(count: 1)
+			throw MLS.RFC9420.GroupError.localClientMismatch
 		}
 		guard groupID == context.groupID else {
 			throw MLS.RFC9420.GroupError.wrongGroup
