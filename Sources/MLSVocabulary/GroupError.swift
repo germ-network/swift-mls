@@ -111,8 +111,6 @@ extension MLS {
 		case referencedProposalWrongEpoch(expected: UInt64, actual: UInt64)
 		/// S18: RFC 9420 §12.4 requires a path for this proposal list.
 		case pathRequired
-		/// `insertMigratedOwnUpdate(as:)` named a leaf other than the group's own.
-		case ambiguousMembership(count: Int)
 		/// `PendingCommit.apply(onto:)` was given a `live` group whose context
 		/// no longer equals the base the pending was validated against — the
 		/// group has moved to a different state (typically another commit
@@ -120,11 +118,11 @@ extension MLS {
 		/// it is rejected rather than silently composed.
 		case staleBase
 		/// `PendingCommit.apply(onto:)` was given a `live` group whose local
-		/// membership is at a different leaf than the pending was validated
+		/// client is at a different leaf than the pending was validated
 		/// against. The delta installs key material for that leaf; composing it
 		/// onto another client's group would misplace that material, so it is
 		/// rejected rather than applied.
-		case membershipMismatch
+		case localClientMismatch
 		/// A commit carried a ReInit proposal. RFC 9420 §12.4.2: such a
 		/// client "MUST NOT use the group to send messages anymore" and
 		/// must wait for a §11.2 Welcome — a transition this project
@@ -295,7 +293,7 @@ extension MLS {
 		/// epoch" — so this is the caller's decision to make, not a
 		/// mandate to wipe immediately.
 		case removedFromGroup
-		/// `@_spi(Migration) Group.insertMigratedOwnUpdate`: the membership at
+		/// `@_spi(Migration) Group.insertMigratedOwnUpdate`: the local client at
 		/// `leaf` has no retained self-Update record (`pendingUpdate`, current
 		/// epoch) naming the given leaf's `encryptionKey`, AND the caller
 		/// supplied no `leafSecret` either. Without either, nothing here

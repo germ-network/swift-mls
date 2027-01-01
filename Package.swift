@@ -69,7 +69,7 @@ let package = Package(
             // * the framed content both RFC 9420 and SlimMLS profiles use,
             //   generic over the profile
             // * the shared WireError and GroupError
-            // * the per-group state value types (Membership, EpochSecrets,
+            // * the per-group state value types (LocalClient, EpochSecrets,
             //   RetentionPolicy)
             // * the commit inputs and outcomes both profiles share
             //   (CommitRandomness, CommitEffects, CommitRejection)

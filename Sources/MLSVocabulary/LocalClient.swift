@@ -11,9 +11,9 @@ extension MLS {
 	/// receive-side consumption, …) lives in the group core.
 	///
 	/// Identity is the leaf index — unique among members, and stable across a
-	/// self-Update (which replaces the leaf in place), so the membership persists
+	/// self-Update (which replaces the leaf in place), so the local client persists
 	/// across its leaf transition.
-	public struct Membership: Sendable {
+	public struct LocalClient: Sendable {
 		/// Which leaf this client occupies in the group.
 		public package(set) var leafIndex: MLS.LeafIndex
 

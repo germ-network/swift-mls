@@ -57,15 +57,15 @@ struct SeparateLocalClientsTests {
 		#expect(pending.base == t.bobView.context)
 		do {
 			_ = try pending.apply(onto: t.bobView)
-			Issue.record("expected membershipMismatch")
-		} catch MLS.RFC9420.GroupError.membershipMismatch {}
+			Issue.record("expected localClientMismatch")
+		} catch MLS.RFC9420.GroupError.localClientMismatch {}
 	}
 
 	@Test("a client that cannot process a commit does not hold back the other")
 	func oneClientFailingLeavesTheOtherAdvancing() throws {
 		var t = try TrioFixture.trio()
 		let base = t.bobView.context
-		t.bobView.membership.secretKeys = [:]
+		t.bobView.localClient.secretKeys = [:]
 		let commit = try TrioFixture.remoteCommit(&t.carolView, t.carol)
 		#expect(throws: (any Error).self) {
 			try t.bobView.process(
@@ -125,7 +125,7 @@ struct SeparateLocalClientsTests {
 			try t.bobView.makeSnapshot().memberships.entries
 		) { first, _ in first }
 		#expect(snapshot.memberships.entries.count == 2)
-		#expect(throws: MLS.SnapshotError.multipleMemberships(count: 2)) {
+		#expect(throws: MLS.SnapshotError.multipleLocalClients(count: 2)) {
 			_ = try Group.restore(from: snapshot, Self.provider)
 		}
 	}

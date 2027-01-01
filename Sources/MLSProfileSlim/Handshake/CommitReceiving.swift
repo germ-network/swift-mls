@@ -252,7 +252,7 @@ extension MLS.Slim.Group {
 		_ provider: any MLS.CipherSuiteProvider, _ message: MLS.PrivateMessage
 	) throws -> Frame {
 		try core.openPrivate(
-			message, localLeaf: membership.leafIndex, provider,
+			message, localLeaf: localClient.leafIndex, provider,
 			decode: { reader in
 				try MLS.Slim.PrivateMessageContent.decode(
 					Data(try reader.readBytes(reader.bytesRemaining)),
@@ -445,7 +445,7 @@ extension MLS.Slim.Group {
 			return .success(
 				Slim.PendingCommit(
 					try core.validatedCommit(
-						input, membership: membership,
+						input, localClient: localClient,
 						psk: psk,
 						currentTime: lifetimeCheck.unixSeconds,
 						provider: provider,

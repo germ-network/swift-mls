@@ -77,7 +77,7 @@ struct SnapshotGoldenTests {
 				maxSkippedKeysPerSender: 4),
 			config: nil,
 			exporterTree: try secretTree(leafCount: 1 << 16, 0x90))
-		let membership = Group.MembershipArchive(
+		let localClient = Group.LocalClientArchive(
 			treeSecretKeys: MLS.RFC9420.IntegerKeyedMap([1: try field(0xA1)]),
 			pendingUpdate: MLS.RFC9420.IntegerKeyedMap([
 				0: Group.PendingUpdateEntryArchive(
@@ -88,12 +88,14 @@ struct SnapshotGoldenTests {
 			ownSend: Group.OwnSendArchive(
 				handshakeChain: try chain(head: 2, 0xD1, skippedAt: nil),
 				applicationChain: try chain(head: 5, 0xD2, skippedAt: 4)))
-		let idleMembership = Group.MembershipArchive(
+		let idleLocalClient = Group.LocalClientArchive(
 			treeSecretKeys: MLS.RFC9420.IntegerKeyedMap([3: try field(0xA3)]),
 			pendingUpdate: nil, ownSend: nil)
 		return Group.Snapshot(
 			format: 2, core: core,
-			memberships: MLS.RFC9420.IntegerKeyedMap([0: membership, 2: idleMembership])
+			memberships: MLS.RFC9420.IntegerKeyedMap([
+				0: localClient, 2: idleLocalClient,
+			])
 		)
 	}
 
@@ -204,15 +206,15 @@ struct SnapshotGoldenTests {
 		store.chains[.init(leaf: MLS.LeafIndex(value: 1), isHandshake: false)] =
 			retiredChain
 		group.core.messageSecrets[epoch] = store
-		var ownSend = group.membership.ownSend
+		var ownSend = group.localClient.ownSend
 		ownSend.epoch = epoch
 		ownSend.handshakeChain = MLS.KeySchedule.RatchetChain(
 			headGeneration: 1, headSecret: try Self.secret(0xD5, 32), skipped: [:])
 		ownSend.applicationChain = MLS.KeySchedule.RatchetChain(
 			headGeneration: 6, headSecret: try Self.secret(0xD6, 32), skipped: [:])
-		group.membership.ownSend = ownSend
-		let leaf = group.membership.leafIndex.value
-		group.membership.pendingUpdate = (
+		group.localClient.ownSend = ownSend
+		let leaf = group.localClient.leafIndex.value
+		group.localClient.pendingUpdate = (
 			epoch: epoch, node: 2 * leaf,
 			updates: [
 				(

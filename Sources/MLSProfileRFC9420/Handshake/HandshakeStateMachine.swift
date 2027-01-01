@@ -258,7 +258,7 @@ extension MLS.RFC9420 {
 			try newTree.encodedRatchetTree()
 		}
 
-		/// Whether this commit removes the local membership. If so the commit is an
+		/// Whether this commit removes the local client. If so the commit is an
 		/// **eviction**: `apply` is terminal — the epoch does not
 		/// advance (the delta is empty), the group is returned unchanged with its
 		/// consumption, and the `membershipRemoved` effects tell the app to tear
@@ -279,17 +279,17 @@ extension MLS.RFC9420 {
 		/// stores and resumption PSKs come from `live` (more consumed than at
 		/// validation); `pendingUpdate` is cleared by the epoch advance;
 		/// retention pruning runs on the composed result. Throws `staleBase`
-		/// unless `live.context == base`, and `membershipMismatch` if `live`
+		/// unless `live.context == base`, and `localClientMismatch` if `live`
 		/// belongs to a different local client than the one that validated this
 		/// commit.
 		public consuming func apply(onto live: Group) throws
 			-> Transition<CommitEffects>
 		{
-			let (coreState, membership) = try delta.apply(
-				onto: live.core.state, membership: live.membership)
+			let (coreState, localClient) = try delta.apply(
+				onto: live.core.state, localClient: live.localClient)
 			var result = live
 			result.core.state = coreState
-			result.membership = membership
+			result.localClient = localClient
 			return Transition(group: result, output: storedEffects)
 		}
 	}

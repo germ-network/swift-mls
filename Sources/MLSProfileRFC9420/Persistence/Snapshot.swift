@@ -18,7 +18,7 @@ extension MLS.RFC9420.Group {
 	typealias SkippedKeyArchive = MLS.GroupEngine.SkippedKeyArchive
 	typealias RetentionArchive = MLS.GroupEngine.RetentionArchive
 	typealias CoreArchive = MLS.GroupEngine.CoreArchive
-	typealias MembershipArchive = MLS.GroupEngine.MembershipArchive
+	typealias LocalClientArchive = MLS.GroupEngine.LocalClientArchive
 	typealias FormatProbe = MLS.GroupEngine.FormatProbe
 	typealias SnapshotConfig = MLS.GroupEngine.SnapshotConfig
 }
@@ -34,7 +34,7 @@ extension MLS.RFC9420.Group {
 	/// (spec/snapshot.md §7): the library never holds a key for its own state.
 	///
 	/// **Format 2**: a client-agnostic `core` plus the client's
-	/// `MembershipArchive`, keyed by its leaf index, with its tree-path secret
+	/// `LocalClientArchive`, keyed by its leaf index, with its tree-path secret
 	/// keys and pending self-Update. `makeSnapshot` always emits format 2; restore
 	/// only accepts format 2.
 	public struct Snapshot: Codable, Sendable, Equatable {
@@ -42,7 +42,7 @@ extension MLS.RFC9420.Group {
 		var core: CoreArchive
 		/// The client's one entry, keyed by its leaf index. Restore rejects an
 		/// empty map and one with more than one entry.
-		var memberships: MLS.RFC9420.IntegerKeyedMap<MembershipArchive>
+		var memberships: MLS.RFC9420.IntegerKeyedMap<LocalClientArchive>
 
 		enum CodingKeys: Int, CodingKey, ArchiveIntegerCodingKey {
 			case format = 0
@@ -57,15 +57,15 @@ extension MLS.RFC9420.Group {
 extension MLS.RFC9420.Group {
 	/// Builds the format-2 `Snapshot` of this group's current state: a
 	/// client-agnostic `core` plus the client's membership entry, keyed by its
-	/// leaf index. It persists the membership's pending self-Update.
+	/// leaf index. It persists the local client's pending self-Update.
 	public func makeSnapshot() throws -> Snapshot {
 		var treeWriter = MLS.Writer()
 		try treeWriter.encodeVector(try tree.nodes)
 		let coreArchive = try CoreArchive(core.state, ratchetTree: treeWriter.data)
 
 		let membershipsMap = MLS.RFC9420.IntegerKeyedMap([
-			UInt64(membership.leafIndex.value):
-				MembershipArchive(membership, currentEpoch: context.epoch)
+			UInt64(localClient.leafIndex.value):
+				LocalClientArchive(localClient, currentEpoch: context.epoch)
 		])
 
 		return Snapshot(format: 2, core: coreArchive, memberships: membershipsMap)

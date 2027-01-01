@@ -6,7 +6,7 @@ import MLSVocabulary
 import SecretBytes
 
 extension MLS.GroupEngine {
-	/// A membership's own send state in an epoch:
+	/// A local client's own send state in an epoch:
 	/// a handshake and application chain, both seeded from one leaf secret,
 	/// that don't need to carry skipped keys.
 	package struct OwnSendArchive: Codable, Sendable, Equatable {
@@ -29,7 +29,7 @@ extension MLS.GroupEngine.OwnSendArchive {
 	/// Nil when the state is unseeded, or tagged for another epoch (a live group
 	/// resets it on every advance, so that only guards a stale in-memory tag).
 	/// Both ratchets seed together, so one missing chain means neither is seeded.
-	package init?(seeded state: MLS.Membership.OwnSendState, currentEpoch: UInt64) {
+	package init?(seeded state: MLS.LocalClient.OwnSendState, currentEpoch: UInt64) {
 		guard state.epoch == currentEpoch,
 			let handshakeChain = state.handshakeChain,
 			let applicationChain = state.applicationChain
@@ -39,15 +39,15 @@ extension MLS.GroupEngine.OwnSendArchive {
 			applicationChain: MLS.GroupEngine.ChainArchive(applicationChain))
 	}
 
-	/// Absent ⟹ the membership had not sent this epoch — a fresh, unseeded state
+	/// Absent ⟹ the local client had not sent this epoch — a fresh, unseeded state
 	/// that re-seeds lazily from the secret tree on its first send. Present ⟹ both
 	/// ratchets restored, tagged with the current epoch so the send path resumes
 	/// them. The send positions are the restored chains' head generations.
 	package static func restoredState(
 		from archive: Self?, currentEpoch: UInt64,
 		hashSize: Int, aeadKeySize: Int, aeadNonceSize: Int
-	) throws -> MLS.Membership.OwnSendState {
-		var state = MLS.Membership.OwnSendState(epoch: currentEpoch)
+	) throws -> MLS.LocalClient.OwnSendState {
+		var state = MLS.LocalClient.OwnSendState(epoch: currentEpoch)
 		guard let archive else { return state }
 		state.handshakeChain = try archive.handshakeChain.restoredChain(
 			hashSize: hashSize, aeadKeySize: aeadKeySize, aeadNonceSize: aeadNonceSize)
@@ -58,7 +58,7 @@ extension MLS.GroupEngine.OwnSendArchive {
 }
 
 extension MLS.GroupEngine {
-	/// One proposed new leaf key pair in a membership's pending self-Update. The
+	/// One proposed new leaf key pair in a local client's pending self-Update. The
 	/// public key is opaque wire bytes; the secret is the proposed leaf HPKE
 	/// private key.
 	package struct PendingUpdateEntryArchive: Codable, Sendable, Equatable {
@@ -138,7 +138,7 @@ extension MLS.GroupEngine.PendingUpdateEntryArchive {
 }
 
 extension MLS.GroupEngine {
-	/// One local membership's section (spec/snapshot.md §4.1.2): its HPKE
+	/// One local client's section (spec/snapshot.md §4.1.2): its HPKE
 	/// secret keys along its own direct path, its pending self-Update and its
 	/// own send ratchets. The leaf index is held by the enclosing snapshot.
 	///
@@ -148,10 +148,10 @@ extension MLS.GroupEngine {
 	/// Update is cleared on every advance, so its epoch is the current one,
 	/// and its node is `2 · leaf`. Absent when none is outstanding; never
 	/// empty when present.
-	package struct MembershipArchive: Codable, Sendable, Equatable {
+	package struct LocalClientArchive: Codable, Sendable, Equatable {
 		package var treeSecretKeys: IntegerKeyedMap<SecretField<SecretBytes>>
 		package var pendingUpdate: IntegerKeyedMap<PendingUpdateEntryArchive>?
-		/// The membership's own send ratchets for the current epoch
+		/// The local client's own send ratchets for the current epoch
 		/// (spec/snapshot.md §4.1.2 `own_send`). Absent when it has not sent
 		/// this epoch (restore re-seeds lazily from the secret tree); present
 		/// implies both ratchets seeded.
@@ -175,23 +175,23 @@ extension MLS.GroupEngine {
 	}
 }
 
-extension MLS.GroupEngine.MembershipArchive {
-	/// The section of `membership` for `currentEpoch`; its own send ratchets
+extension MLS.GroupEngine.LocalClientArchive {
+	/// The section of `localClient` for `currentEpoch`; its own send ratchets
 	/// are omitted when unseeded or tagged for another epoch.
-	package init(_ membership: MLS.Membership, currentEpoch: UInt64) {
+	package init(_ localClient: MLS.LocalClient, currentEpoch: UInt64) {
 		self.init(
 			treeSecretKeys: MLS.GroupEngine.IntegerKeyedMap(
 				Dictionary(
-					uniqueKeysWithValues: membership.secretKeys.map {
+					uniqueKeysWithValues: localClient.secretKeys.map {
 						(
 							UInt64($0.key),
 							SecretField(wrappedValue: $0.value.data)
 						)
 					})),
 			pendingUpdate: MLS.GroupEngine.PendingUpdateEntryArchive.entries(
-				for: membership.pendingUpdate),
+				for: localClient.pendingUpdate),
 			ownSend: MLS.GroupEngine.OwnSendArchive(
-				seeded: membership.ownSend, currentEpoch: currentEpoch))
+				seeded: localClient.ownSend, currentEpoch: currentEpoch))
 	}
 
 	/// Validates this section against `tree` (spec/snapshot.md §4.1.2): the
@@ -199,10 +199,10 @@ extension MLS.GroupEngine.MembershipArchive {
 	/// direct path at a non-blank node, and every length matches `provider`.
 	/// `leafKey` is wider than a leaf index so a key at or above 2^32 is
 	/// rejected rather than narrowed.
-	package func restoredMembership<Slot>(
+	package func restoredLocalClient<Slot>(
 		leafKey: UInt64, tree: MLS.TreeKEM.RatchetTree<Slot>, currentEpoch: UInt64,
 		using provider: any MLS.CipherSuiteProvider
-	) throws -> MLS.Membership {
+	) throws -> MLS.LocalClient {
 		// `leaf(at:)` computes `2 * index` as a trapping UInt32 multiply, so an
 		// out-of-range key is rejected first (decode never traps).
 		guard leafKey < UInt64(tree.leafCount.value) else {
@@ -223,7 +223,7 @@ extension MLS.GroupEngine.MembershipArchive {
 		let ownSend = try MLS.GroupEngine.OwnSendArchive.restoredState(
 			from: ownSend, currentEpoch: currentEpoch, hashSize: provider.hashSize,
 			aeadKeySize: provider.aeadKeySize, aeadNonceSize: provider.aeadNonceSize)
-		return MLS.Membership(
+		return MLS.LocalClient(
 			leafIndex: leafIndex, secretKeys: secretKeys, pendingUpdate: pendingUpdate,
 			ownSend: ownSend)
 	}

@@ -328,12 +328,12 @@ struct SnapshotTests {
 		var group = try SelfInteropTests.createGroup(solo)
 		_ = try group.proposeUpdate(Self.provider, signingKey: solo.signingKey)
 		var snapshot = try group.makeSnapshot()
-		var membership = try #require(snapshot.memberships.entries[0])
-		var pending = try #require(membership.pendingUpdate)
+		var localClient = try #require(snapshot.memberships.entries[0])
+		var pending = try #require(localClient.pendingUpdate)
 		let index = try #require(pending.entries.keys.sorted().first)
 		pending.entries[index]!.secret = SecretBytes(randomByteCount: 31)
-		membership.pendingUpdate = pending
-		snapshot.memberships.entries[0] = membership
+		localClient.pendingUpdate = pending
+		snapshot.memberships.entries[0] = localClient
 		#expect(
 			throws: MLS.RFC9420.SnapshotError.wrongLength(
 				field: "pending_update.secret", expected: 32, actual: 31)
@@ -405,16 +405,16 @@ struct SnapshotTests {
 	func roundTripsPendingUpdate() throws {
 		let solo = try SelfInteropTests.member("solo")
 		var group = try SelfInteropTests.createGroup(solo)
-		// A real self-Update stashes a pending-update secret on the membership.
+		// A real self-Update stashes a pending-update secret on the local client.
 		// Format 2 carries it, so the group archives and restores with the
 		// pending Update intact.
 		_ = try group.proposeUpdate(Self.provider, signingKey: solo.signingKey)
-		#expect(group.membership.pendingUpdate != nil)
+		#expect(group.localClient.pendingUpdate != nil)
 
 		// Through `archive()` (CBOR), so the pending-update encode/decode is
 		// exercised at the byte level, not only value-to-value.
 		let restored = try Group.restore(from: try group.archive(), Self.provider)
-		#expect(restored.membership.pendingUpdate != nil)
+		#expect(restored.localClient.pendingUpdate != nil)
 		#expect(try restored.makeSnapshot() == (try group.makeSnapshot()))
 	}
 
@@ -431,7 +431,7 @@ struct SnapshotTests {
 		var snapshot = try SelfInteropTests.createGroup(
 			try SelfInteropTests.member("solo")
 		).makeSnapshot()
-		// A group with no local membership is not a client-held state; restore
+		// A group with no local client is not a client-held state; restore
 		// throws rather than building one.
 		snapshot.memberships = MLS.RFC9420.IntegerKeyedMap([:])
 		#expect(
@@ -492,12 +492,12 @@ struct SnapshotTests {
 			Self.provider, applicationData: Data("first".utf8),
 			signingKey: duo.alice.signingKey)
 		let epoch = duo.groupA.context.epoch
-		// The own send position is on the membership.
-		#expect(duo.groupA.membership.ownSend.epoch == epoch)
-		#expect(duo.groupA.membership.ownSend.nextGeneration(isHandshake: false) == 1)
+		// The own send position is on the local client.
+		#expect(duo.groupA.localClient.ownSend.epoch == epoch)
+		#expect(duo.groupA.localClient.ownSend.nextGeneration(isHandshake: false) == 1)
 
 		var restored = try Group.restore(from: try duo.groupA.archive(), Self.provider)
-		#expect(restored.membership.ownSend.nextGeneration(isHandshake: false) == 1)
+		#expect(restored.localClient.ownSend.nextGeneration(isHandshake: false) == 1)
 
 		// The restored sender's next message uses generation 1, not a reused 0.
 		let second = try restored.protect(
@@ -539,7 +539,7 @@ struct SnapshotTests {
 		duo.groupA = empty.group
 
 		let root = MLS.TreeMath.root(leafCount: duo.groupA.tree.leafCount)
-		let hasStrictInterior = duo.groupA.membership.secretKeys.keys.contains {
+		let hasStrictInterior = duo.groupA.localClient.secretKeys.keys.contains {
 			!MLS.TreeMath.isLeaf($0) && $0 != root
 		}
 		#expect(hasStrictInterior)
@@ -649,7 +649,7 @@ struct SnapshotTests {
 		// the update-set map (a container; its per-entry secret is in the table
 		// below).
 		assertClassification(
-			Group.MembershipArchive(
+			Group.LocalClientArchive(
 				treeSecretKeys: secretMap, pendingUpdate: nil, ownSend: nil),
 			["treeSecretKeys": .secret, "pendingUpdate": .plain, "ownSend": .plain])
 

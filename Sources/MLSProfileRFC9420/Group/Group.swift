@@ -19,7 +19,7 @@ extension MLS.RFC9420 {
 		public internal(set) var core: GroupCore
 
 		/// The one local client this group is for.
-		var membership: Membership
+		var localClient: LocalClient
 
 		// Convenience accessors for the group-wide state in `core`.
 		public var context: GroupContext { core.context }
@@ -36,11 +36,11 @@ extension MLS.RFC9420 {
 		}
 
 		/// This client's leaf.
-		public var myLeafIndex: MLS.LeafIndex { membership.leafIndex }
+		public var myLeafIndex: MLS.LeafIndex { localClient.leafIndex }
 
-		init(core: GroupCore, membership: Membership) {
+		init(core: GroupCore, localClient: LocalClient) {
 			self.core = core
-			self.membership = membership
+			self.localClient = localClient
 		}
 	}
 }
@@ -258,7 +258,7 @@ extension MLS.RFC9420.Group {
 		}
 
 		// bullets 10, 13 and 14
-		let (core, membership) = try MLS.GroupEngine.Core<MLS.RFC9420.EngineProjection>
+		let (core, localClient) = try MLS.GroupEngine.Core<MLS.RFC9420.EngineProjection>
 			.makeJoined(
 				MLS.GroupEngine.JoinInput(
 					context: groupInfo.groupContext, tree: tree,
@@ -271,7 +271,7 @@ extension MLS.RFC9420.Group {
 					confirmationTag: groupInfo.confirmationTag),
 				provider: provider)
 		let group = MLS.RFC9420.Group(
-			core: MLS.RFC9420.GroupCore(state: core), membership: membership)
+			core: MLS.RFC9420.GroupCore(state: core), localClient: localClient)
 
 		return MLS.RFC9420.PendingJoin(
 			roster: roster, signer: groupInfo.signer,

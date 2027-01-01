@@ -96,7 +96,7 @@ import Testing
 		leaf2.view.encryptionKey = TagSlot(keys2.1.data)
 
 		let core = try makeCore(leaves: [leaf0, leaf1, leaf2])
-		let membership0 = MLS.Membership(leafIndex: index(0), secretKeys: [0: keys0.0])
+		let localClient0 = MLS.LocalClient(leafIndex: index(0), secretKeys: [0: keys0.0])
 
 		let addLeaf = syntheticLeaf("d", at: 3)
 		let updateKey = try provider.hpkeGenerateKeyPair()
@@ -117,7 +117,7 @@ import Testing
 				leafSecretKey: newPathLeafKey.0
 			),
 			requiresPath: false,
-			membership: membership0,
+			localClient: localClient0,
 			psk: { _ in nil },
 			currentTime: nil,
 			provider: provider,
@@ -132,7 +132,7 @@ import Testing
 
 		let delta = constructed.takeValidated().takeDelta()
 		let (nextCore, _) = try delta.apply(
-			onto: core, membership: membership0)
+			onto: core, localClient: localClient0)
 
 		#expect(
 			Set(nextCore.memberViews.keys)
@@ -161,14 +161,14 @@ import Testing
 		leaf0.view.encryptionKey = TagSlot(keys0.1.data)
 
 		let core = try makeCore(leaves: [leaf0])
-		let membership0 = MLS.Membership(leafIndex: index(0), secretKeys: [0: keys0.0])
+		let localClient0 = MLS.LocalClient(leafIndex: index(0), secretKeys: [0: keys0.0])
 		let addedLeaf = syntheticLeaf("b", at: 1, credential: nonCanonical)
 
 		let constructed = try core.constructedCommit(
 			proposals: [(.add(syntheticKeyPackage(addedLeaf)), .newMemberCommit)],
 			pathRandomness: nil,
 			requiresPath: false,
-			membership: membership0,
+			localClient: localClient0,
 			psk: { _ in nil },
 			currentTime: nil,
 			provider: provider,
@@ -188,7 +188,7 @@ import Testing
 		}
 
 		let delta = validated.takeDelta()
-		let (nextCore, _) = try delta.apply(onto: core, membership: membership0)
+		let (nextCore, _) = try delta.apply(onto: core, localClient: localClient0)
 		let expectedStoredView = try Projection.storage(for: addedLeaf).view
 		#expect(nextCore.memberViews[index(1)]?.credential == expectedStoredView.credential)
 		#expect(nextCore.memberViews[index(1)]?.credential != nonCanonical)
@@ -273,7 +273,7 @@ import Testing
 		}
 
 		// 3. constructedCommit reads `memberViews[committer]` for `committerChange.old` (via presentation).
-		let membership0 = MLS.Membership(leafIndex: index(0), secretKeys: [0: keys0.0])
+		let localClient0 = MLS.LocalClient(leafIndex: index(0), secretKeys: [0: keys0.0])
 		let newLeafKey = try provider.hpkeGenerateKeyPair()
 		let constructed = try core.constructedCommit(
 			proposals: [],
@@ -283,7 +283,7 @@ import Testing
 				leafSecretKey: newLeafKey.0
 			),
 			requiresPath: false,
-			membership: membership0,
+			localClient: localClient0,
 			psk: { _ in nil },
 			currentTime: nil,
 			provider: provider,

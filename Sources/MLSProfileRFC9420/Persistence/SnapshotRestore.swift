@@ -49,13 +49,13 @@ extension MLS.RFC9420.Group {
 			throw MLS.RFC9420.SnapshotError.unexpectedlyEmpty(field: "memberships")
 		}
 		guard snapshot.memberships.entries.count == 1 else {
-			throw MLS.RFC9420.SnapshotError.multipleMemberships(
+			throw MLS.RFC9420.SnapshotError.multipleLocalClients(
 				count: snapshot.memberships.entries.count)
 		}
 		let (leafKey, archive) = snapshot.memberships.entries.first!
-		let membership = try archive.restoredMembership(
+		let localClient = try archive.restoredLocalClient(
 			leafKey: leafKey, tree: tree, currentEpoch: context.epoch, using: provider)
-		return MLS.RFC9420.Group(core: core, membership: membership)
+		return MLS.RFC9420.Group(core: core, localClient: localClient)
 	}
 
 	/// The client-agnostic restore: the engine's core section restore, with

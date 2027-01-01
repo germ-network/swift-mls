@@ -360,8 +360,8 @@ struct CommitArchiveTests {
 		}
 	}
 
-	@Test("a commit archive whose sender is a local membership is refused")
-	func aCommitArchiveWhoseSenderIsALocalMembershipIsRefused() throws {
+	@Test("a commit archive whose sender is a local client is refused")
+	func aCommitArchiveWhoseSenderIsALocalClientIsRefused() throws {
 		let s = try Retry.scenario()
 		let saved = try Self.heldArchive(s)
 		#expect(throws: MLS.GroupError.unsupportedSender) {

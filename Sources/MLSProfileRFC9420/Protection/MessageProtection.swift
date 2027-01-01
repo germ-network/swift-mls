@@ -146,7 +146,7 @@ extension MLS.RFC9420.Group {
 		paddingLength: Int
 	) throws -> (message: MLS.RFC9420.PrivateMessage, signature: MLS.Signature) {
 		let epochNumber = context.epoch
-		let leaf = membership.leafIndex
+		let leaf = localClient.leafIndex
 		guard let secrets = core.messageSecrets[epochNumber] else {
 			throw MLS.RFC9420.GroupError.messageFromUnretainedEpoch(
 				epoch: epochNumber)
@@ -162,7 +162,7 @@ extension MLS.RFC9420.Group {
 		let (_, signature) = try MLS.RFC9420.signPrivate(
 			provider, content: framed, groupContext: secrets.groupContext, sign: sign)
 
-		// Spend this membership's own generation, seeded from and consuming the
+		// Spend this local client's own generation, seeded from and consuming the
 		// shared secret tree. Deferred until after the signature is in hand: the
 		// closure may throw, and a throw after this point wastes a consumed signing
 		// ticket rather than a send generation — the right priority, since a
@@ -171,7 +171,7 @@ extension MLS.RFC9420.Group {
 		let body = try MLS.RFC9420.PrivateMessageContent(content: content, auth: auth)
 			.encode(paddingLength: 0)
 		let message = try core.state.seal(
-			body, as: &membership, epoch: epochNumber,
+			body, as: &localClient, epoch: epochNumber,
 			contentType: content.contentType,
 			authenticatedData: authenticatedData,
 			reuseGuard: reuseGuard, paddingLength: paddingLength, provider)
@@ -205,7 +205,7 @@ extension MLS.RFC9420.Group {
 		)
 		.encode(paddingLength: 0)
 		return try core.state.seal(
-			body, as: &membership, epoch: oldEpoch,
+			body, as: &localClient, epoch: oldEpoch,
 			contentType: framed.content.contentType,
 			authenticatedData: framed.authenticatedData,
 			reuseGuard: reuseGuard, paddingLength: paddingLength, provider)
@@ -233,7 +233,7 @@ extension MLS.RFC9420.Group {
 	) throws -> OpenedPrivate {
 		try core.state.openPrivate(
 			message,
-			localLeaf: membership.leafIndex, provider,
+			localLeaf: localClient.leafIndex, provider,
 			decode: {
 				try MLS.RFC9420.PrivateMessageContent.decodeBody(
 					from: &$0, contentType: message.contentType)

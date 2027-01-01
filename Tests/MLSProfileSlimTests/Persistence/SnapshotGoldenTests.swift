@@ -71,7 +71,7 @@ import Testing
 				maxSkippedKeysPerSender: 4),
 			config: nil,
 			exporterTree: try secretTree(leafCount: 1 << 16, 0x90))
-		let membership = Engine.MembershipArchive(
+		let localClient = Engine.LocalClientArchive(
 			treeSecretKeys: Map([1: try field(0xA1)]),
 			pendingUpdate: Map([
 				0: Engine.PendingUpdateEntryArchive(
@@ -89,7 +89,7 @@ import Testing
 			signatures: [MLS.Slim.Signature(Data([0xF4]))])
 		return MLS.Slim.Group.Snapshot(
 			format: MLS.Slim.Group.snapshotFormat, core: core, leafIndex: 2,
-			membership: membership, objects: try objects.mlsEncoded())
+			membership: localClient, objects: try objects.mlsEncoded())
 	}
 
 	private static let goldenHex =

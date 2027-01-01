@@ -35,7 +35,7 @@ import Testing
 	/// with the leaf `local` held by this client.
 	struct Group {
 		var core: Core
-		var membership: MLS.Membership
+		var localClient: MLS.LocalClient
 		let provider: SpyKeyProvider
 		let keys: [Keys]
 	}
@@ -64,9 +64,9 @@ import Testing
 			tree: tree, memberViews: try syntheticMembers(of: tree),
 			interimTranscriptHash: Data(),
 			epoch: epochSecrets, resumptionPsks: [:], messageSecrets: [:])
-		let membership = MLS.Membership(
+		let localClient = MLS.LocalClient(
 			leafIndex: index(local), secretKeys: [2 * local: keys[Int(local)].0])
-		return Group(core: core, membership: membership, provider: provider, keys: keys)
+		return Group(core: core, localClient: localClient, provider: provider, keys: keys)
 	}
 
 	private func randomness(
@@ -107,11 +107,11 @@ import Testing
 		tweakLeaf: (inout SyntheticLeaf) -> Void = { _ in }
 	) throws -> MLS.GroupEngine.ConstructedCommit<SyntheticProjection> {
 		let pathRandomness = try path ?? randomness(group)
-		let committer = group.membership.leafIndex.value
+		let committer = group.localClient.leafIndex.value
 		return try group.core.constructedCommit(
 			proposals: self.list(committer, proposals),
 			pathRandomness: pathRandomness, requiresPath: requiresPath,
-			membership: group.membership,
+			localClient: group.localClient,
 			psk: psk, currentTime: nil, provider: group.provider,
 			keyFor: { node, slot in
 				trace.askedNodes.append(node)
@@ -177,12 +177,12 @@ import Testing
 		let trace = Trace()
 		let constructed = try construct(
 			group, trace: trace, tweakLeaf: { $0.view.credential = nonCanonical })
-		let receiver = MLS.Membership(
+		let receiver = MLS.LocalClient(
 			leafIndex: index(1), secretKeys: [2: group.keys[1].0])
 
 		let received = try group.core.validatedCommit(
 			input(trace, tag: constructed.confirmationTag),
-			membership: receiver, psk: { _ in nil }, currentTime: nil,
+			localClient: receiver, psk: { _ in nil }, currentTime: nil,
 			provider: group.provider
 		).takeDelta()
 
@@ -193,10 +193,10 @@ import Testing
 		#expect(stored != nonCanonical)
 	}
 
-	/// The committer's own delta matches what another membership derives by
+	/// The committer's own delta matches what another local client derives by
 	/// processing the same commit: same new context (so the provisional tree
 	/// hash covered the signed leaf), tree and commit secret.
-	@Test func constructedCommitValidatesAtAnotherMembership() throws {
+	@Test func constructedCommitValidatesAtAnotherLocalClient() throws {
 		let group = try makeGroup(leaves: 3, local: 0)
 		let trace = Trace()
 		let proposals = [newMember()]
@@ -204,10 +204,10 @@ import Testing
 		let tag = constructed.confirmationTag
 		let mine = delta(constructed)
 
-		let receiver = MLS.Membership(
+		let receiver = MLS.LocalClient(
 			leafIndex: index(1), secretKeys: [2: group.keys[1].0])
 		let validated = try group.core.validatedCommit(
-			input(trace, proposals: proposals, tag: tag), membership: receiver,
+			input(trace, proposals: proposals, tag: tag), localClient: receiver,
 			psk: { _ in nil }, currentTime: nil, provider: group.provider)
 		let theirs = validated.takeDelta()
 		#expect(mine.newContext == theirs.newContext)
@@ -270,7 +270,7 @@ import Testing
 
 		let spy = SpyKeyProvider(rejectedKeys: [probe.keys[1].1])
 		let both = Group(
-			core: probe.core, membership: probe.membership, provider: spy,
+			core: probe.core, localClient: probe.localClient, provider: spy,
 			keys: probe.keys)
 		let duplicate = Trace()
 		#expect(throws: MLS.GroupError.updatePathReusesEncryptionKey) {
@@ -348,7 +348,7 @@ import Testing
 		// A receiver recomputes the tag from an all-zero commit secret.
 		let validated = try group.core.validatedCommit(
 			input(trace, proposals: proposals, tag: tag),
-			membership: MLS.Membership(
+			localClient: MLS.LocalClient(
 				leafIndex: index(1), secretKeys: [2: group.keys[1].0]),
 			psk: { _ in nil }, currentTime: nil, provider: group.provider)
 		_ = validated.takeDelta()
@@ -358,8 +358,8 @@ import Testing
 	/// keys, so it can still decap a later path commit.
 	@Test func pathlessCommitKeepsCommitterParentKeys() throws {
 		var group = try makeGroup(leaves: 3, local: 0)
-		group.membership.secretKeys[1] = group.keys[1].0
-		group.membership.secretKeys[3] = group.keys[2].0
+		group.localClient.secretKeys[1] = group.keys[1].0
+		group.localClient.secretKeys[3] = group.keys[2].0
 		let mine = delta(try construct(group, proposals: [newMember()], path: .some(nil)))
 		#expect(Set(mine.newSecretKeys.keys) == [0, 1, 3])
 	}
@@ -374,21 +374,21 @@ import Testing
 		#expect(
 			installed.data.withUnsafeBytes { Data($0) }
 				== path.leafSecretKey.data.withUnsafeBytes { Data($0) })
-		(group.core, group.membership) = try first.apply(
-			onto: group.core, membership: group.membership)
+		(group.core, group.localClient) = try first.apply(
+			onto: group.core, localClient: group.localClient)
 
 		// Member 2 commits; member 0 opens the node-1 secret the first commit
 		// installed.
 		let other = Group(
 			core: group.core,
-			membership: MLS.Membership(
+			localClient: MLS.LocalClient(
 				leafIndex: index(2), secretKeys: [4: group.keys[2].0]),
 			provider: group.provider, keys: group.keys)
 		let trace = Trace()
 		let second = try construct(other, trace: trace)
 		let received = try group.core.validatedCommit(
 			input(trace, committer: 2, tag: second.confirmationTag),
-			membership: group.membership, psk: { _ in nil }, currentTime: nil,
+			localClient: group.localClient, psk: { _ in nil }, currentTime: nil,
 			provider: group.provider)
 		#expect(received.takeDelta().newSecretKeys[3] != nil)
 	}

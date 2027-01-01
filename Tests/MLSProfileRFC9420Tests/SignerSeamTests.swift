@@ -320,8 +320,8 @@ struct SignerSeamTests {
 	// MARK: - throwingClosureLeavesGroupUnchanged
 
 	/// Pins the S2 reorder (frame → sign → derive → seal): a signer closure
-	/// that throws must leave `Membership.ownSend` untouched, because
-	/// `deriveOwnSendKey` — the mutation that spends this membership's own
+	/// that throws must leave `LocalClient.ownSend` untouched, because
+	/// `deriveOwnSendKey` — the mutation that spends this local client's own
 	/// generation — now runs strictly after the signature is in hand.
 	/// Getting the order backwards (derive, THEN sign) would burn a
 	/// generation on every declined/exhausted signature.
@@ -332,14 +332,14 @@ struct SignerSeamTests {
 		let alice = try SelfInteropTests.member("alice")
 		var group = try SelfInteropTests.createGroup(alice)
 
-		let before = group.membership.ownSend.nextGeneration(isHandshake: false)
+		let before = group.localClient.ownSend.nextGeneration(isHandshake: false)
 		#expect(throws: Boom.self) {
 			_ = try group.protect(
 				provider, applicationData: Data("declined".utf8),
 				sign: { _ in throw Boom() },
 				reuseGuard: MLS.Framing.ReuseGuard(provider.randomBytes(4)))
 		}
-		#expect(group.membership.ownSend.nextGeneration(isHandshake: false) == before)
+		#expect(group.localClient.ownSend.nextGeneration(isHandshake: false) == before)
 
 		// Sanity: an ordinary protect on the same group DOES advance it, so the
 		// check above is not vacuously true of a ratchet that never moves.
@@ -348,7 +348,7 @@ struct SignerSeamTests {
 			sign: Self.plainClosure(provider, alice.signingKey),
 			reuseGuard: MLS.Framing.ReuseGuard(provider.randomBytes(4)))
 		#expect(
-			group.membership.ownSend.nextGeneration(isHandshake: false) == before
+			group.localClient.ownSend.nextGeneration(isHandshake: false) == before
 				+ 1)
 	}
 

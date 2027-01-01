@@ -172,8 +172,8 @@ import Testing
 		return core
 	}
 
-	private static func membership(_ leaf: MLS.LeafIndex) -> MLS.Membership {
-		MLS.Membership(leafIndex: leaf, secretKeys: [:])
+	private static func localClient(_ leaf: MLS.LeafIndex) -> MLS.LocalClient {
+		MLS.LocalClient(leafIndex: leaf, secretKeys: [:])
 	}
 
 	/// `count` consecutive messages from `leaf`, sealed by a sender that shares
@@ -183,7 +183,7 @@ import Testing
 		contentType: MLS.ContentType = .application
 	) throws -> [MLS.PrivateMessage] {
 		var sender = try core(leaves: leaves)
-		var member = membership(leaf)
+		var member = localClient(leaf)
 		return try (0..<count).map { _ in
 			try sender.seal(
 				body, as: &member, epoch: 1, contentType: contentType,
@@ -338,7 +338,7 @@ import Testing
 	/// send in a new epoch starts from a fresh, unseeded state.
 	@Test func ownSendSeedsBothChainsAndResetsAcrossEpoch() throws {
 		var core = try Self.core(epochs: [1, 2])
-		var member = Self.membership(Self.local)
+		var member = Self.localClient(Self.local)
 		func send(_ type: MLS.ContentType, epoch: UInt64) throws -> UInt32 {
 			let envelope = try core.seal(
 				Self.body, as: &member, epoch: epoch, contentType: type,
@@ -395,8 +395,8 @@ import Testing
 	/// refused rather than wrapping the ratchet.
 	@Test func sendGenerationExhausted() throws {
 		var core = try Self.core()
-		var member = Self.membership(Self.local)
-		member.ownSend = MLS.Membership.OwnSendState(epoch: 1)
+		var member = Self.localClient(Self.local)
+		member.ownSend = MLS.LocalClient.OwnSendState(epoch: 1)
 		member.ownSend.applicationChain = MLS.KeySchedule.RatchetChain(
 			headGeneration: .max, headSecret: nil)
 		#expect(throws: MLS.GroupError.sendGenerationExhausted) {
@@ -420,7 +420,7 @@ import Testing
 	/// bytes longer than an unpadded one.
 	@Test func sealPadsOnce() throws {
 		var core = try Self.core()
-		var member = Self.membership(Self.local)
+		var member = Self.localClient(Self.local)
 		func seal(_ paddingLength: Int) throws -> MLS.PrivateMessage {
 			try core.seal(
 				Self.body, as: &member, epoch: 1, contentType: .application,

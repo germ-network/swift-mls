@@ -50,7 +50,7 @@ extension MLS.GroupEngine {
 
 extension MLS.GroupEngine.Core {
 	/// RFC 9420 §12.4 for the committer, from proposal validation to the new
-	/// epoch. Never mutates `self` or `membership`.
+	/// epoch. Never mutates `self` or `localClient`.
 	///
 	/// The profile keeps everything bound to its wire form and signer:
 	/// - `signLeaf` builds and signs the committer's path leaf. It is called
@@ -66,7 +66,7 @@ extension MLS.GroupEngine.Core {
 	///
 	/// `pathRandomness` is the caller's randomness for the UpdatePath; nil
 	/// builds a pathless commit. `requiresPath` forces one for a reason only
-	/// the profile knows. The committer is `membership`'s leaf.
+	/// the profile knows. The committer is `localClient`'s leaf.
 	package func constructedCommit(
 		proposals: [(proposal: P.Proposal, sender: MLS.Sender)],
 		pathRandomness: (
@@ -74,7 +74,7 @@ extension MLS.GroupEngine.Core {
 			leafSecretKey: MLS.HpkeSecretKey
 		)?,
 		requiresPath: Bool,
-		membership: MLS.Membership,
+		localClient: MLS.LocalClient,
 		psk: (MLS.PreSharedKeyIdentifier) throws -> SecretBytes?,
 		currentTime: UInt64?,
 		provider: any MLS.CipherSuiteProvider,
@@ -87,7 +87,7 @@ extension MLS.GroupEngine.Core {
 			_ path: (leaf: P.Leaf, nodes: [MLS.TreeKEM.PathNode<MLS.HpkePublicKey>])?
 		) throws -> Data
 	) throws -> MLS.GroupEngine.ConstructedCommit<P> {
-		let committer = membership.leafIndex
+		let committer = localClient.leafIndex
 		let kinds = proposals.map { P.kind(of: $0.proposal) }
 
 		// Constructing what this project cannot process is refused before any
@@ -245,7 +245,7 @@ extension MLS.GroupEngine.Core {
 		// the direct path, since pruning it otherwise would lock the committer
 		// out of its own group.
 		var committerKeys = MLS.GroupEngine.prunedSecretKeys(
-			heldSecretKeys: membership.secretKeys, ownLeaf: committer,
+			heldSecretKeys: localClient.secretKeys, ownLeaf: committer,
 			blankedNodes: applied.blankedNodes,
 			senderIndex: pathRandomness == nil ? nil : committer,
 			leafCount: newTree.leafCount)

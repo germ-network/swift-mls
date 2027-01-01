@@ -29,17 +29,17 @@ Group state divides into three tiers by sharing scope:
 
 - **`GroupCore`** — context, tree, transcript, epoch secrets, PSKs, message
   secrets, exporter — per group, with a separate copy in each local client's `Group`.
-- **`Membership`** — leaf index, HPKE secret keys, pending self-update, own-send
-  ratchets — per (group, membership). Every field is group-specific.
+- **`LocalClient`** — leaf index, HPKE secret keys, pending self-update, own-send
+  ratchets — per (group, local client). Every field is group-specific.
 - **Identity** — the signing key and its consumption state — per identity, shared
   across that identity's groups. This tier does not exist in the current model;
   it is the only cross-group state.
 
-`Group` and `Membership` are **values**. The **identity is the one actor**, owned
+`Group` and `LocalClient` are **values**. The **identity is the one actor**, owned
 by the application, serializing access to the shared consumable. Serialized access
 is inherent to a shared consumable, so an actor is unavoidable there — but it
 belongs on the identity, **not** the group. The library remains actor-free; an
-operation runs under the identity's isolation, takes the group and membership
+operation runs under the identity's isolation, takes the group and local client
 values, and yields new values plus the wire message, while the consumed
 identity-state is persisted in the identity's domain.
 
@@ -55,7 +55,7 @@ consumable resources generally, not a signer alone.
 
 A stateful signature is a third kind of consumption, distinct from the two the
 library already has. The send-ratchet spend is *performed by the library* and
-recorded in the value it returns (`Membership.ownSend`). The KeyPackage
+recorded in the value it returns (`LocalClient.ownSend`). The KeyPackage
 consumption is *performed by the library* with a reference *reported* to an
 app-held store. A signature is neither: the library **cannot perform it** (it
 holds no key) and **needs the result mid-computation** — the leaf signature feeds

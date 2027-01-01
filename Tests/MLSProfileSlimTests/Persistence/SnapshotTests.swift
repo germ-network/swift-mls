@@ -193,7 +193,7 @@ import Testing
 	private struct FormatTwo: Codable {
 		var format: UInt64
 		var core: MLS.GroupEngine.CoreArchive
-		var memberships: MLS.GroupEngine.IntegerKeyedMap<MLS.GroupEngine.MembershipArchive>
+		var memberships: MLS.GroupEngine.IntegerKeyedMap<MLS.GroupEngine.LocalClientArchive>
 
 		enum CodingKeys: Int, CodingKey, ArchiveIntegerCodingKey {
 			case format = 0
@@ -326,9 +326,9 @@ import Testing
 		_ = try b.proposeUpdate(
 			bob.provider, encryptionKey: try bob.provider.hpkeGenerateKeyPair(),
 			sign: bob.sign, framing: .clear)
-		#expect(b.membership.pendingUpdate?.updates.count == 2)
+		#expect(b.localClient.pendingUpdate?.updates.count == 2)
 		let restored = try roundTrip(b)
-		#expect(restored.membership.pendingUpdate?.updates.count == 2)
+		#expect(restored.localClient.pendingUpdate?.updates.count == 2)
 	}
 
 	/// A group whose custom proposal its classifier reads as an Add

@@ -539,7 +539,7 @@
 			let transition = try pending.apply(onto: state.group)
 			let advanced = transition.group
 			let effects = transition.takeOutput()
-			// An eviction is terminal: the local membership was removed, apply did
+			// An eviction is terminal: the local client was removed, apply did
 			// not advance the epoch, and the app tears the group down. The
 			// pre-two-step receive signalled this by throwing `removedFromGroup`;
 			// preserve that signal for the harness.

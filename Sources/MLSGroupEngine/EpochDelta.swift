@@ -14,7 +14,7 @@ extension MLS.GroupEngine {
 	package struct EpochDelta<P: GroupProjection>: ~Copyable, Sendable {
 		/// The whole context this delta was validated against.
 		package let base: MLS.GroupContext
-		/// The local membership's leaf this delta was validated against.
+		/// The local client's leaf this delta was validated against.
 		package let baseLeaf: MLS.LeafIndex
 		package let newContext: MLS.GroupContext
 		package let newTree: MLS.TreeKEM.RatchetTree<P.Slot>
@@ -25,7 +25,7 @@ extension MLS.GroupEngine {
 		package let newMessageStore: MessageSecrets
 		package let newExporterTree: MLS.Extensions.ExporterTree
 		package let newResumptionPsk: SecretBytes
-		/// Whether this commit removes the local membership.
+		/// Whether this commit removes the local client.
 		package let removesMember: Bool
 
 		package init(
@@ -52,36 +52,36 @@ extension MLS.GroupEngine {
 			self.removesMember = removesMember
 		}
 
-		/// Composes the advance onto `core` and `membership`. Throws `staleBase`
-		/// unless `core.context == base`, and `membershipMismatch` unless the
-		/// membership's leaf is `baseLeaf`. Returns its inputs unchanged when the
-		/// commit removes the membership.
+		/// Composes the advance onto `core` and `localClient`. Throws `staleBase`
+		/// unless `core.context == base`, and `localClientMismatch` unless the
+		/// local client's leaf is `baseLeaf`. Returns its inputs unchanged when the
+		/// commit removes the local client.
 		package consuming func apply(
-			onto core: Core<P>, membership: MLS.Membership
-		) throws -> (core: Core<P>, membership: MLS.Membership) {
+			onto core: Core<P>, localClient: MLS.LocalClient
+		) throws -> (core: Core<P>, localClient: MLS.LocalClient) {
 			guard core.context == base else {
 				throw MLS.GroupError.staleBase
 			}
-			guard membership.leafIndex == baseLeaf else {
-				throw MLS.GroupError.membershipMismatch
+			guard localClient.leafIndex == baseLeaf else {
+				throw MLS.GroupError.localClientMismatch
 			}
 			// The member was removed, so it could not derive the new epoch.
 			if removesMember {
-				return (core: core, membership: membership)
+				return (core: core, localClient: localClient)
 			}
 			var resultCore = core
 			resultCore.context = newContext
 			resultCore.replaceTree(newTree, memberViews: newMemberViews)
 			resultCore.epoch = newEpoch
 			resultCore.interimTranscriptHash = newInterimTranscriptHash
-			var resultMembership = membership
-			resultMembership.secretKeys = newSecretKeys
+			var resultLocalClient = localClient
+			resultLocalClient.secretKeys = newSecretKeys
 			// Proposed-but-uncommitted self-Update secrets do not outlive the
 			// epoch (forward secrecy).
-			resultMembership.pendingUpdate = nil
+			resultLocalClient.pendingUpdate = nil
 			// Drop the retired epoch's send ratchet heads; the new epoch starts
 			// unseeded (forward secrecy, RFC 9420 §9.2).
-			resultMembership.ownSend = MLS.Membership.OwnSendState(
+			resultLocalClient.ownSend = MLS.LocalClient.OwnSendState(
 				epoch: newContext.epoch)
 			// Retained old-epoch stores come from `core`; add the new epoch's
 			// and prune against the new epoch.
@@ -91,7 +91,7 @@ extension MLS.GroupEngine {
 			resultCore.exporterTrees = [newContext.epoch: newExporterTree]
 			resultCore.resumptionPsks[newContext.epoch] = newResumptionPsk
 			resultCore.pruneResumptionPsks(currentEpoch: newContext.epoch)
-			return (core: resultCore, membership: resultMembership)
+			return (core: resultCore, localClient: resultLocalClient)
 		}
 	}
 }

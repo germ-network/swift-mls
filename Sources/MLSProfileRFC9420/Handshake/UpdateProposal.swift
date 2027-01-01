@@ -15,7 +15,7 @@ extension MLS.RFC9420.Group {
 		newIdentity: MLS.RFC9420.NewSigningIdentity? = nil,
 		authenticatedData: Data = Data()
 	) throws -> MLS.RFC9420.SentProposal {
-		let leaf = membership.leafIndex
+		let leaf = localClient.leafIndex
 		guard let currentRecord = tree.leaf(at: leaf) else {
 			throw MLS.RFC9420.GroupError.ownLeafNotFound
 		}
@@ -127,11 +127,11 @@ extension MLS.RFC9420.Group {
 		else { throw MLS.CryptoError.signatureVerificationFailed }
 
 		let ref = try MLS.RFC9420.proposalRef(provider, authenticated)
-		if updated.membership.pendingUpdate?.epoch == context.epoch {
-			updated.membership.pendingUpdate?.updates.append(
+		if updated.localClient.pendingUpdate?.epoch == context.epoch {
+			updated.localClient.pendingUpdate?.updates.append(
 				(publicKey: newPublicKey, secret: newSecretKey))
 		} else {
-			updated.membership.pendingUpdate = (
+			updated.localClient.pendingUpdate = (
 				epoch: context.epoch, node: 2 * leaf.value,
 				updates: [(publicKey: newPublicKey, secret: newSecretKey)]
 			)

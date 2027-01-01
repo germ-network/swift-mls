@@ -81,15 +81,15 @@ extension MLS.GroupEngine {
 extension MLS.GroupEngine.Core {
 	/// RFC 9420 §12.4.2 from proposal validation onward, for a commit whose
 	/// framing is already authenticated. Never mutates `self` or
-	/// `membership`: every change is in the returned delta.
+	/// `localClient`: every change is in the returned delta.
 	///
-	/// A commit that removes the local membership is an eviction: its
+	/// A commit that removes the local client is an eviction: its
 	/// delta is terminal and its effects report only the removals.
 	/// `postCommitCheck` sees the new context and tree of any other commit
 	/// after its confirmation tag verifies, and rejects the commit by throwing.
 	package func validatedCommit(
 		_ commit: MLS.GroupEngine.CommitInput<P>,
-		membership: MLS.Membership,
+		localClient: MLS.LocalClient,
 		psk: (MLS.PreSharedKeyIdentifier) throws -> SecretBytes?,
 		currentTime: UInt64?,
 		provider: any MLS.CipherSuiteProvider,
@@ -167,7 +167,7 @@ extension MLS.GroupEngine.Core {
 			if case .remove(let leaf) = kind { return leaf }
 			return nil
 		}
-		let localLeaf = membership.leafIndex
+		let localLeaf = localClient.leafIndex
 
 		if removedLeaves.contains(localLeaf) {
 			// Framing-authenticated, not tag-confirmed. The
@@ -290,12 +290,12 @@ extension MLS.GroupEngine.Core {
 
 			// 9: provisional context (new epoch, post-merge tree hash, old
 			// confirmed transcript hash, provisional extensions) and the
-			// membership's decap.
+			// local client's decap.
 			let provisionalContextEncoded = try provisionalContext(
 				tree: provisionalTree, extensions: provisionalExtensions, provider
 			).mlsEncoded()
 			let (keys, derived) = try decappedKeys(
-				for: membership, pathNodes: pathNodeSlots,
+				for: localClient, pathNodes: pathNodeSlots,
 				provisionalTree: provisionalTree, committer: commit.committer,
 				provisionalContextEncoded: provisionalContextEncoded,
 				blankedNodes: blankedNodes, addedLeaves: addedLeaves,
@@ -310,7 +310,7 @@ extension MLS.GroupEngine.Core {
 			commitSecret = try SecretBytes(
 				bytes: Data(repeating: 0, count: provider.hashSize))
 			newSecretKeys = MLS.GroupEngine.prunedSecretKeys(
-				heldSecretKeys: membership.secretKeys, ownLeaf: localLeaf,
+				heldSecretKeys: localClient.secretKeys, ownLeaf: localLeaf,
 				blankedNodes: blankedNodes, senderIndex: nil,
 				leafCount: provisionalTree.leafCount)
 		}
@@ -545,11 +545,11 @@ extension MLS.GroupEngine.Core {
 		return resumptionPsks[resumption.epoch]
 	}
 
-	/// Decaps the committer's path for the local membership, against its own
+	/// Decaps the committer's path for the local client, against its own
 	/// private keys and pending self-Update, returning its new-epoch keys and the
 	/// `commit_secret` it derives.
 	package func decappedKeys(
-		for membership: MLS.Membership,
+		for localClient: MLS.LocalClient,
 		pathNodes: [MLS.TreeKEM.PathNode<P.Slot>],
 		provisionalTree: MLS.TreeKEM.RatchetTree<P.Slot>,
 		committer: MLS.LeafIndex,
@@ -561,18 +561,18 @@ extension MLS.GroupEngine.Core {
 	) throws -> (keys: [UInt32: MLS.HpkeSecretKey], commitSecret: SecretBytes) {
 		// Stale keys go before the fresh ones arrive (prune-before-merge prevents a
 		// stale entry from overwriting a fresh one at the same node; §7.5's MUST is
-		// the deletion itself), pruned against this membership's own path.
+		// the deletion itself), pruned against this local client's own path.
 		var keys = MLS.GroupEngine.prunedSecretKeys(
-			heldSecretKeys: membership.secretKeys, ownLeaf: membership.leafIndex,
+			heldSecretKeys: localClient.secretKeys, ownLeaf: localClient.leafIndex,
 			blankedNodes: blankedNodes, senderIndex: committer,
 			leafCount: provisionalTree.leafCount)
-		// Seed this membership's committed self-Update leaf key: retain every
+		// Seed this local client's committed self-Update leaf key: retain every
 		// proposed secret, install the one whose commitment matches what the
 		// provisional tree actually placed at this leaf. A group-held
 		// `pendingUpdate` entry wins; otherwise fall back to a migration-supplied
 		// secret attached to the resolved entry for that Update.
-		let installedSlot = provisionalTree.leaf(at: membership.leafIndex)?.encryptionKey
-		if let pending = membership.pendingUpdate, pending.epoch == context.epoch,
+		let installedSlot = provisionalTree.leaf(at: localClient.leafIndex)?.encryptionKey
+		if let pending = localClient.pendingUpdate, pending.epoch == context.epoch,
 			let installedSlot,
 			let match = try pending.updates.first(where: {
 				try P.Slot.commitment(to: $0.publicKey, provider) == installedSlot
@@ -580,7 +580,7 @@ extension MLS.GroupEngine.Core {
 		{
 			keys[pending.node] = match.secret
 		} else if let installedSlot, let secret = migratedUpdateSecrets[installedSlot] {
-			keys[2 * membership.leafIndex.value] = secret
+			keys[2 * localClient.leafIndex.value] = secret
 		}
 		let result = try provisionalTree.decapCommitPath(
 			heldSecretKeys: keys, sender: committer, pathNodes: pathNodes,
@@ -595,7 +595,7 @@ extension MLS.GroupEngine {
 	/// receive and send.
 	/// `epochAdvanced` is nil for an eviction;
 	/// `committerChange` is the committer's own path-leaf refresh.
-	/// A removed local membership also yields `membershipRemoved`.
+	/// A removed local client also yields `membershipRemoved`.
 	package static func commitEffects(
 		committer: MLS.LeafIndex,
 		epochAdvanced: MLS.CommitEffect?,

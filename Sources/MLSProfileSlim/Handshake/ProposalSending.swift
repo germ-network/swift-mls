@@ -119,7 +119,7 @@ extension MLS.Slim.Group {
 			confirmationTag: nil, framing: framing, reuseGuard: reuseGuard,
 			paddingLength: paddingLength, carrier: &outgoing, provider)
 		if let pendingUpdate {
-			var pending = sealed.membership.pendingUpdate
+			var pending = sealed.localClient.pendingUpdate
 			if pending?.epoch == context.epoch {
 				pending?.updates.append(
 					(pendingUpdate.publicKey, pendingUpdate.secretKey))
@@ -129,7 +129,7 @@ extension MLS.Slim.Group {
 					[(pendingUpdate.publicKey, pendingUpdate.secretKey)]
 				)
 			}
-			sealed.membership.pendingUpdate = pending
+			sealed.localClient.pendingUpdate = pending
 		}
 		let ref = try MLS.Slim.AuthenticatedContent(
 			wireFormat: framing.wireFormat, content: framed, auth: auth

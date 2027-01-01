@@ -236,7 +236,7 @@ struct MigratedOwnUpdateTests {
 			groupID: f.groupA.context.groupID,
 			leafIndex: f.bobLeaf)
 		var store = f.baselineStore
-		#expect(throws: MLS.RFC9420.GroupError.ambiguousMembership(count: 1)) {
+		#expect(throws: MLS.RFC9420.GroupError.localClientMismatch) {
 			try f.groupA.insertMigratedOwnUpdate(
 				as: f.bobLeaf, Self.provider, into: &store, ref: f.ref,
 				leafNode: crafted, epoch: f.groupA.context.epoch,
@@ -362,10 +362,10 @@ struct MigratedOwnUpdateTests {
 		// from the natural clearing an actual epoch advance performs
 		// (`rejectsStalePendingSecret`, above).
 		let genuineEntry = try #require(
-			groupA.membership.pendingUpdate?.updates.first(where: {
+			groupA.localClient.pendingUpdate?.updates.first(where: {
 				$0.publicKey == f.updateLeaf.encryptionKey
 			}))
-		groupA.membership.pendingUpdate = (
+		groupA.localClient.pendingUpdate = (
 			epoch: groupA.context.epoch - 1, node: 2 * f.aliceLeaf.value,
 			updates: [genuineEntry]
 		)
@@ -385,13 +385,13 @@ struct MigratedOwnUpdateTests {
 		let f = try Self.fixture()
 		var groupA = f.groupA
 		// A genuinely mismatched pair: `publicKey` and `secret` come from TWO
-		// SEPARATE keypairs, planted straight into the membership's own
+		// SEPARATE keypairs, planted straight into the local client's own
 		// `pendingUpdate` — exactly what a corrupted or buggy archive restore
 		// could produce (a snapshot restore stamps `pendingUpdate` entries at
 		// the current epoch without cross-checking secret against public key).
 		let (_, mismatchedPublicKey) = try Self.provider.hpkeGenerateKeyPair()
 		let (unrelatedSecretKey, _) = try Self.provider.hpkeGenerateKeyPair()
-		groupA.membership.pendingUpdate = (
+		groupA.localClient.pendingUpdate = (
 			epoch: groupA.context.epoch, node: 2 * f.aliceLeaf.value,
 			updates: [(publicKey: mismatchedPublicKey, secret: unrelatedSecretKey)]
 		)
@@ -439,13 +439,13 @@ struct MigratedOwnUpdateTests {
 			mlsEncoded: try #require(groupA.tree.leaf(at: f.aliceLeaf)).encoded
 		).encryptionKey
 		let currentSecret = try #require(
-			groupA.membership.secretKeys[2 * f.aliceLeaf.value])
+			groupA.localClient.secretKeys[2 * f.aliceLeaf.value])
 
 		// Plant a pending entry for Alice's CURRENT (pre-update) key itself —
 		// genuinely hers, so presence and possession both check out — then
 		// craft a leaf "updating" to that SAME key. Pins `replacing:
 		// currentLeaf`: only the §7.3 changed-key rule catches this.
-		groupA.membership.pendingUpdate = (
+		groupA.localClient.pendingUpdate = (
 			epoch: groupA.context.epoch, node: 2 * f.aliceLeaf.value,
 			updates: [(publicKey: currentKey, secret: currentSecret)]
 		)
@@ -474,7 +474,7 @@ struct MigratedOwnUpdateTests {
 		// would ALSO refuse this rotation (the same check runs on send), so
 		// this is crafted directly rather than through the real API.
 		let (secretKey, publicKey) = try Self.provider.hpkeGenerateKeyPair()
-		groupA.membership.pendingUpdate = (
+		groupA.localClient.pendingUpdate = (
 			epoch: groupA.context.epoch, node: 2 * f.aliceLeaf.value,
 			updates: [(publicKey: publicKey, secret: secretKey)]
 		)
@@ -711,12 +711,12 @@ struct MigratedOwnUpdateTests {
 			throw Failure.shape
 		}
 		let leafSecret = try #require(
-			groupWithHistory.membership.pendingUpdate?.updates.first(where: {
+			groupWithHistory.localClient.pendingUpdate?.updates.first(where: {
 				$0.publicKey == updateLeaf.encryptionKey
 			})?.secret)
 
 		let groupA = try MLS.RFC9420.Group.restore(from: preProposalSnapshot, provider)
-		#expect(groupA.membership.pendingUpdate == nil)
+		#expect(groupA.localClient.pendingUpdate == nil)
 
 		var bobStore = MLS.RFC9420.ProposalStore()
 		let insertedRef = try bobStore.insert(
@@ -778,7 +778,7 @@ struct MigratedOwnUpdateTests {
 		// `let`, not `var`: `insertMigratedOwnUpdate` is non-mutating — this
 		// would fail to COMPILE if that ever changed.
 		let groupA = f.groupA
-		#expect(groupA.membership.pendingUpdate == nil)
+		#expect(groupA.localClient.pendingUpdate == nil)
 
 		var migratedStore = MLS.RFC9420.ProposalStore()
 		let snapshotBeforeInsert = try groupA.makeSnapshot()
@@ -850,19 +850,19 @@ struct MigratedOwnUpdateTests {
 		// Installed as usual, and it's the GENUINE migrated secret byte for
 		// byte, not merely a non-nil placeholder.
 		#expect(
-			appliedGroupA.membership.secretKeys[2 * f.aliceLeaf.value]?.data
+			appliedGroupA.localClient.secretKeys[2 * f.aliceLeaf.value]?.data
 				== f.leafSecret.data)
 		// Never persisted through `pendingUpdate` — the migrated secret lived
 		// only on the caller-owned, ephemeral store entry, never the group.
-		#expect(appliedGroupA.membership.pendingUpdate == nil)
+		#expect(appliedGroupA.localClient.pendingUpdate == nil)
 
 		// The snapshot carries nothing extra either: restoring it reproduces
 		// the same live state, not a stashed secret.
 		let snapshot = try appliedGroupA.makeSnapshot()
 		let restored = try MLS.RFC9420.Group.restore(from: snapshot, Self.provider)
-		#expect(restored.membership.pendingUpdate == nil)
+		#expect(restored.localClient.pendingUpdate == nil)
 		#expect(
-			restored.membership.secretKeys[2 * f.aliceLeaf.value]?.data
+			restored.localClient.secretKeys[2 * f.aliceLeaf.value]?.data
 				== f.leafSecret.data)
 	}
 
@@ -916,7 +916,7 @@ struct MigratedOwnUpdateTests {
 		let f = try Self.fixture()
 		var groupA = f.groupA
 		let originalSecret = try #require(
-			groupA.membership.pendingUpdate?.updates.first(where: {
+			groupA.localClient.pendingUpdate?.updates.first(where: {
 				$0.publicKey == f.updateLeaf.encryptionKey
 			})?.secret)
 
@@ -935,13 +935,13 @@ struct MigratedOwnUpdateTests {
 		// `installKeysForMembership` can never match the key Bob's commit
 		// actually installs — only the fallback (the store's migrated
 		// secret) can seed it.
-		if var pending = groupA.membership.pendingUpdate {
+		if var pending = groupA.localClient.pendingUpdate {
 			pending.updates.removeAll(where: {
 				$0.publicKey == f.updateLeaf.encryptionKey
 			})
-			groupA.membership.pendingUpdate = pending
+			groupA.localClient.pendingUpdate = pending
 		}
-		#expect(groupA.membership.pendingUpdate?.updates.count == 1)
+		#expect(groupA.localClient.pendingUpdate?.updates.count == 1)
 
 		var store = MLS.RFC9420.ProposalStore()
 		try store.insertMigratedOwnUpdate(
@@ -1001,7 +1001,7 @@ struct MigratedOwnUpdateTests {
 			encryptionKey: f.updateLeaf.encryptionKey,
 			groupID: groupA.context.groupID, leafIndex: f.bobLeaf)
 		var store = f.baselineStore
-		#expect(throws: MLS.RFC9420.GroupError.ambiguousMembership(count: 1)) {
+		#expect(throws: MLS.RFC9420.GroupError.localClientMismatch) {
 			try groupA.insertMigratedOwnUpdate(
 				as: f.bobLeaf, Self.provider, into: &store, ref: f.ref,
 				leafNode: crafted, epoch: groupA.context.epoch,

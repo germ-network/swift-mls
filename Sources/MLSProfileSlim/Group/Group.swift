@@ -33,7 +33,7 @@ extension MLS.Slim {
 	/// ``UnresolvedReferences``, so the caller can fetch the objects and retry.
 	public struct Group: Sendable {
 		var core: MLS.GroupEngine.Core<EngineProjection>
-		var membership: MLS.Membership
+		var localClient: MLS.LocalClient
 		/// Resolved HPKE public keys for the current tree's slots. A slot with
 		/// no entry is a key this member has not been given (-01 §9.5
 		/// basic-processing delivery); it is needed only to send a commit with
@@ -65,7 +65,7 @@ extension MLS.Slim {
 
 		public var context: MLS.GroupContext { core.context }
 		public var epoch: UInt64 { core.context.epoch }
-		public var myLeafIndex: MLS.LeafIndex { membership.leafIndex }
+		public var myLeafIndex: MLS.LeafIndex { localClient.leafIndex }
 		/// The current members, computed from the tree (O(members)).
 		public var roster: [MLS.RosterEntry] { core.roster }
 
@@ -179,7 +179,7 @@ extension MLS.Slim {
 				applicationExportSecret: fanOut.applicationExportSecret)
 			return Group(
 				core: core,
-				membership: MLS.Membership(
+				localClient: MLS.LocalClient(
 					leafIndex: MLS.LeafIndex(value: 0),
 					secretKeys: [0: leafSecretKey]),
 				keys: [leaf.leafNode.encryptionKeyRef: encryptionKey],
@@ -256,7 +256,7 @@ extension MLS.Slim {
 			let epoch = try MLS.KeySchedule.fromJoinerSecret(
 				provider, joinerSecret: joinerSecret, pskSecret: pskSecret,
 				groupContext: try context.mlsEncoded())
-			let (core, membership) = try MLS.GroupEngine.Core<EngineProjection>
+			let (core, localClient) = try MLS.GroupEngine.Core<EngineProjection>
 				.makeJoined(
 					MLS.GroupEngine.JoinInput(
 						context: context, tree: tree,
@@ -270,7 +270,7 @@ extension MLS.Slim {
 						confirmationTag: confirmationTag),
 					provider: provider, postJoinCheck: postJoinCheck)
 			return Group(
-				core: core, membership: membership, keys: keys,
+				core: core, localClient: localClient, keys: keys,
 				leafAuthentication: leafAuthentication, signatures: signatures,
 				classifier: classifier, postCommitCheck: postCommitCheck)
 		}
