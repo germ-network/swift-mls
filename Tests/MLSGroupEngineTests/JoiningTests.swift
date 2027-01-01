@@ -307,7 +307,7 @@ import Testing
 			(MLS.GroupContext, MLS.TreeKEM.RatchetTree<TagSlot>) throws -> Void
 		)? = nil
 	) throws -> (
-		core: MLS.GroupEngine.Core<SyntheticProjection>, membership: MLS.Membership
+		core: MLS.GroupEngine.Core<SyntheticProjection>, localClient: MLS.LocalClient
 	) {
 		try MLS.GroupEngine.Core<SyntheticProjection>.makeJoined(
 			fixture.input, provider: Self.suite, postJoinCheck: postJoinCheck)
@@ -349,30 +349,30 @@ import Testing
 	}
 
 	@Test
-	func joinedMembershipHoldsLeafSecretKey() throws {
+	func joinedLocalClientHoldsLeafSecretKey() throws {
 		let fixture = try makeFixture()
-		let (_, membership) = try join(fixture)
-		#expect(membership.leafIndex == MLS.LeafIndex(value: 1))
-		#expect(Set(membership.secretKeys.keys) == [2])
+		let (_, localClient) = try join(fixture)
+		#expect(localClient.leafIndex == MLS.LeafIndex(value: 1))
+		#expect(Set(localClient.secretKeys.keys) == [2])
 		#expect(
-			membership.secretKeys[2].map { bytes($0.data) }
+			localClient.secretKeys[2].map { bytes($0.data) }
 				== bytes(fixture.leafSecretKey.data))
 	}
 
 	@Test
-	func joinInstallsPathSecretKeysIntoMembership() throws {
+	func joinInstallsPathSecretKeysIntoLocalClient() throws {
 		let pathSecret = try makePathSecret(0x42)
 		let tree = try makePathTree(pathSecret: pathSecret)
 		let fixture = try makeFixture(tree: tree, pathSecret: pathSecret)
-		let (_, membership) = try join(fixture)
-		#expect(Set(membership.secretKeys.keys) == [1, 2])
+		let (_, localClient) = try join(fixture)
+		#expect(Set(localClient.secretKeys.keys) == [1, 2])
 		#expect(
-			membership.secretKeys[2].map { bytes($0.data) }
+			localClient.secretKeys[2].map { bytes($0.data) }
 				== bytes(fixture.leafSecretKey.data))
 		let rootKey = try MLS.TreeKEM.nodeKeyPair(Self.suite, pathSecret: pathSecret)
 			.secretKey
 		#expect(
-			membership.secretKeys[1].map { bytes($0.data) }
+			localClient.secretKeys[1].map { bytes($0.data) }
 				== bytes(rootKey.data))
 	}
 
@@ -390,12 +390,12 @@ import Testing
 				encryptionKey: TagSlot(publicKey.data), parentHash: Data(),
 				unmergedLeaves: []))
 		let fixture = try makeFixture(tree: tree, pathSecret: pathSecret, myLeaf: 2)
-		let (_, membership) = try join(fixture)
+		let (_, localClient) = try join(fixture)
 		let rootKey = try MLS.TreeKEM.nodeKeyPair(Self.suite, pathSecret: pathSecret)
 			.secretKey
-		#expect(Set(membership.secretKeys.keys) == [3, 4])
+		#expect(Set(localClient.secretKeys.keys) == [3, 4])
 		#expect(
-			membership.secretKeys[3].map { bytes($0.data) } == bytes(rootKey.data))
+			localClient.secretKeys[3].map { bytes($0.data) } == bytes(rootKey.data))
 	}
 
 	@Test

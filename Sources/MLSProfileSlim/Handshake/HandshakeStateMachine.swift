@@ -199,12 +199,12 @@ extension MLS.Slim {
 			-> Transition<MLS.CommitEffects>
 		{
 			let removed = delta.removesMember
-			let (core, membership) = try delta.apply(
-				onto: live.core, membership: live.membership)
+			let (core, localClient) = try delta.apply(
+				onto: live.core, localClient: live.localClient)
 			if removed { return Transition(group: live, output: storedEffects) }
 			var result = live
 			result.core = core
-			result.membership = membership
+			result.localClient = localClient
 			result.keys.merge(learnedKeys) { first, _ in first }
 			result.signatures.merge(learnedSignatures) { first, _ in first }
 			try result.pruneStores()

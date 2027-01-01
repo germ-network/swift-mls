@@ -33,7 +33,7 @@ extension MLS.Slim.Group {
 				auth: MLS.Slim.FramedContentAuthData(
 					signature: .signature(signature), confirmationTag: nil)
 			).encode(paddingLength: 0),
-			as: &membership, epoch: context.epoch, contentType: .application,
+			as: &localClient, epoch: context.epoch, contentType: .application,
 			authenticatedData: authenticatedData,
 			reuseGuard: reuseGuard ?? MLS.Framing.ReuseGuard(provider.randomBytes(4)),
 			paddingLength: paddingLength, provider)

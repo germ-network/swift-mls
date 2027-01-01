@@ -33,7 +33,7 @@ import Testing
 		provider: SpyKeyProvider = SpyKeyProvider()
 	) throws -> (
 		core: MLS.GroupEngine.Core<Projection>,
-		memberships: [MLS.Membership],
+		localClients: [MLS.LocalClient],
 		pathResult: (
 			leaf: SyntheticLeaf,
 			nodes: [(
@@ -64,8 +64,8 @@ import Testing
 				membershipKey: try SecretBytes(
 					bytes: Data(repeating: 0x04, count: 32))),
 			resumptionPsks: [:])
-		let m0 = MLS.Membership(leafIndex: index(0), secretKeys: [0: k0.0])
-		let m1 = MLS.Membership(leafIndex: index(1), secretKeys: [2: k1.0])
+		let m0 = MLS.LocalClient(leafIndex: index(0), secretKeys: [0: k0.0])
+		let m1 = MLS.LocalClient(leafIndex: index(1), secretKeys: [2: k1.0])
 
 		let newLeafKey = try provider.hpkeGenerateKeyPair()
 		var capturedNodes: [MLS.TreeKEM.PathNode<MLS.HpkePublicKey>] = []
@@ -79,7 +79,7 @@ import Testing
 				leafSecretKey: newLeafKey.0
 			),
 			requiresPath: false,
-			membership: m0,
+			localClient: m0,
 			psk: { _ in nil },
 			currentTime: nil,
 			provider: provider,
@@ -131,7 +131,7 @@ import Testing
 			confirmationTag: setup.pathResult.confirmationTag)
 
 		let validated = try setup.core.validatedCommit(
-			input, membership: setup.memberships[1],
+			input, localClient: setup.localClients[1],
 			psk: { _ in nil }, currentTime: nil, provider: Self.suite)
 		let delta = validated.takeDelta()
 		#expect(delta.newContext.epoch == 2)
@@ -158,7 +158,7 @@ import Testing
 
 		#expect(throws: MLS.TreeKEM.TreeError.publicKeyMismatch) {
 			_ = try setup.core.validatedCommit(
-				input, membership: setup.memberships[1],
+				input, localClient: setup.localClients[1],
 				psk: { _ in nil }, currentTime: nil, provider: Self.suite)
 		}
 	}
@@ -179,7 +179,7 @@ import Testing
 			confirmedTranscriptHashInput: setup.pathResult.transcriptInput,
 			confirmationTag: setup.pathResult.confirmationTag)
 		_ = try setup.core.validatedCommit(
-			input, membership: setup.memberships[1],
+			input, localClient: setup.localClients[1],
 			psk: { _ in nil }, currentTime: nil, provider: spy)
 		#expect(spy.validatedKeys == [leafKey, nodeKey])
 
@@ -198,7 +198,7 @@ import Testing
 			confirmedTranscriptHashInput: setup.pathResult.transcriptInput,
 			confirmationTag: setup.pathResult.confirmationTag)
 		_ = try setup.core.validatedCommit(
-			inputOmitted, membership: setup.memberships[1],
+			inputOmitted, localClient: setup.localClients[1],
 			psk: { _ in nil }, currentTime: nil, provider: spyOmitted)
 		#expect(spyOmitted.validatedKeys.isEmpty)
 	}

@@ -65,7 +65,7 @@ struct SeparateLocalClientsTests {
 	func oneClientFailingLeavesTheOtherAdvancing() throws {
 		var t = try TrioFixture.trio()
 		let base = t.bobView.context
-		t.bobView.membership.secretKeys = [:]
+		t.bobView.localClient.secretKeys = [:]
 		let commit = try TrioFixture.remoteCommit(&t.carolView, t.carol)
 		#expect(throws: (any Error).self) {
 			try t.bobView.process(

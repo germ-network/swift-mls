@@ -17,7 +17,7 @@ extension MLS.Slim.Group {
 		var format: UInt64
 		var core: MLS.GroupEngine.CoreArchive
 		var leafIndex: UInt32
-		var membership: MLS.GroupEngine.MembershipArchive
+		var membership: MLS.GroupEngine.LocalClientArchive
 		/// A TLS-encoded ``LargeObjectCarrier`` holding exactly the objects
 		/// the tree references that this member holds, each list deduplicated
 		/// and sorted by encoding.
@@ -42,8 +42,8 @@ extension MLS.Slim.Group {
 			core: try MLS.GroupEngine.CoreArchive(
 				core, ratchetTree: try MLS.Slim.encodeRatchetTree(core.tree.nodes)),
 			leafIndex: myLeafIndex.value,
-			membership: MLS.GroupEngine.MembershipArchive(
-				membership, currentEpoch: core.context.epoch),
+			membership: MLS.GroupEngine.LocalClientArchive(
+				localClient, currentEpoch: core.context.epoch),
 			objects: try canonicalTreeObjects().mlsEncoded())
 	}
 
@@ -134,11 +134,11 @@ extension MLS.Slim.Group {
 			// one to fetch it from.
 			throw MLS.SnapshotError.inconsistentStore("objects")
 		}
-		let membership = try snapshot.membership.restoredMembership(
+		let localClient = try snapshot.membership.restoredLocalClient(
 			leafKey: UInt64(snapshot.leafIndex), tree: core.tree,
 			currentEpoch: core.context.epoch, using: provider)
 		let group = MLS.Slim.Group(
-			core: core, membership: membership, keys: keys,
+			core: core, localClient: localClient, keys: keys,
 			leafAuthentication: leafAuthentication, signatures: signatures,
 			classifier: classifier, postCommitCheck: postCommitCheck)
 		// What the archive holds must be exactly what the tree references and

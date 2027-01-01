@@ -220,12 +220,12 @@ extension MLS.GroupEngine.Core {
 		return (result.key, result.nonce, secrets)
 	}
 
-	/// Seals an already-signed, unpadded `body` as `membership`'s next own
+	/// Seals an already-signed, unpadded `body` as `localClient`'s next own
 	/// message in `epoch`, spending that membership's own send generation.
 	/// The caller signs first, so a throwing signer never spends a
 	/// generation. The group ID is `context.groupID`, which no epoch changes.
 	package mutating func seal(
-		_ body: Data, as membership: inout MLS.Membership, epoch: UInt64,
+		_ body: Data, as localClient: inout MLS.LocalClient, epoch: UInt64,
 		contentType: MLS.ContentType, authenticatedData: Data,
 		reuseGuard: MLS.Framing.ReuseGuard, paddingLength: Int,
 		_ provider: any MLS.CipherSuiteProvider
@@ -234,12 +234,12 @@ extension MLS.GroupEngine.Core {
 			throw MLS.GroupError.messageFromUnretainedEpoch(epoch: epoch)
 		}
 		let (key, nonce, generation) = try deriveOwnSendKey(
-			&membership, epoch: epoch, isHandshake: contentType != .application,
+			&localClient, epoch: epoch, isHandshake: contentType != .application,
 			provider)
 		return try MLS.GroupEngine.sealPrivateMessage(
 			provider, key: key, nonce: nonce,
 			senderData: MLS.Framing.SenderData(
-				leafIndex: membership.leafIndex, generation: generation,
+				leafIndex: localClient.leafIndex, generation: generation,
 				reuseGuard: reuseGuard),
 			senderDataSecret: secrets.senderDataSecret,
 			groupID: context.groupID, epoch: epoch, contentType: contentType,
@@ -312,9 +312,9 @@ extension MLS.GroupEngine.Core {
 		return verified
 	}
 
-	/// Key, nonce and generation for `membership`'s next own send in `epoch`,
+	/// Key, nonce and generation for `localClient`'s next own send in `epoch`,
 	/// advancing its ratchet. The first send derives from the same secret tree
-	/// the receive side uses, but the resulting chain lives on the `Membership`,
+	/// the receive side uses, but the resulting chain lives on the `LocalClient`,
 	/// not in the message-secret store.
 	///
 	/// Consumption is immediate (our own send cannot "fail to decrypt"), and the
@@ -322,17 +322,17 @@ extension MLS.GroupEngine.Core {
 	/// sequential — the requested generation is always the chain head — so this
 	/// walks exactly one step and never caches a skipped key.
 	private mutating func deriveOwnSendKey(
-		_ membership: inout MLS.Membership, epoch: UInt64, isHandshake: Bool,
+		_ localClient: inout MLS.LocalClient, epoch: UInt64, isHandshake: Bool,
 		_ provider: any MLS.CipherSuiteProvider
 	) throws -> (key: Data, nonce: Data, generation: UInt32) {
 		// A member frames only in its current epoch; a tag from any other epoch
 		// is stale state to discard, never a ratchet to resume — this is the
 		// structural bar against carrying a generation across an epoch (§9.1).
-		if membership.ownSend.epoch != epoch {
-			membership.ownSend = MLS.Membership.OwnSendState(
+		if localClient.ownSend.epoch != epoch {
+			localClient.ownSend = MLS.LocalClient.OwnSendState(
 				epoch: epoch)
 		}
-		let generation = membership.ownSend.nextGeneration(
+		let generation = localClient.ownSend.nextGeneration(
 			isHandshake: isHandshake)
 		guard generation != .max else {
 			throw MLS.GroupError.sendGenerationExhausted
@@ -342,12 +342,12 @@ extension MLS.GroupEngine.Core {
 		// the first send this epoch (§9.1: one leaf_secret forks into both). The
 		// leaf secret is consumed from — and deleted in — the shared message-secret
 		// tree; the resulting chains are held on the membership.
-		if membership.ownSend.handshakeChain == nil {
+		if localClient.ownSend.handshakeChain == nil {
 			guard var store = messageSecrets[epoch] else {
 				throw MLS.GroupError.messageFromUnretainedEpoch(
 					epoch: epoch)
 			}
-			let leaf = membership.leafIndex
+			let leaf = localClient.leafIndex
 			let leafSecret: SecretBytes
 			do {
 				leafSecret = try store.tree.consumeLeafSecret(for: leaf, provider)
@@ -356,12 +356,12 @@ extension MLS.GroupEngine.Core {
 					generation: 0)
 			}
 			messageSecrets[epoch] = store
-			membership.ownSend.handshakeChain =
+			localClient.ownSend.handshakeChain =
 				MLS.KeySchedule.RatchetChain(
 					headGeneration: 0,
 					headSecret: try MLS.KeySchedule.handshakeRatchetSecret(
 						provider, leafSecret: leafSecret))
-			membership.ownSend.applicationChain =
+			localClient.ownSend.applicationChain =
 				MLS.KeySchedule.RatchetChain(
 					headGeneration: 0,
 					headSecret: try MLS.KeySchedule.applicationRatchetSecret(
@@ -370,8 +370,8 @@ extension MLS.GroupEngine.Core {
 
 		var chain =
 			isHandshake
-			? membership.ownSend.handshakeChain!
-			: membership.ownSend.applicationChain!
+			? localClient.ownSend.handshakeChain!
+			: localClient.ownSend.applicationChain!
 		// generation == chain.headGeneration by construction (sequential send).
 		guard let headSecret = chain.headSecret else {
 			throw MLS.GroupError.generationAlreadyConsumed(
@@ -385,9 +385,9 @@ extension MLS.GroupEngine.Core {
 		chain.headGeneration = generation + 1
 		chain.headSecret = step.nextSecret
 		if isHandshake {
-			membership.ownSend.handshakeChain = chain
+			localClient.ownSend.handshakeChain = chain
 		} else {
-			membership.ownSend.applicationChain = chain
+			localClient.ownSend.applicationChain = chain
 		}
 		return (step.key, step.nonce, generation)
 	}

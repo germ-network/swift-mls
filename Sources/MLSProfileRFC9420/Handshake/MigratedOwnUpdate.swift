@@ -70,7 +70,7 @@ extension MLS.RFC9420.Group {
 		groupID: Data,
 		leafSecret: MLS.HpkeSecretKey? = nil
 	) throws {
-		guard leaf == membership.leafIndex else {
+		guard leaf == localClient.leafIndex else {
 			throw MLS.RFC9420.GroupError.localClientMismatch
 		}
 		guard groupID == context.groupID else {
@@ -94,7 +94,7 @@ extension MLS.RFC9420.Group {
 		// entry always wins over a caller-supplied `leafSecret`: nothing here
 		// records the supplied secret in that case.
 		let storedSecret: MLS.HpkeSecretKey?
-		let pendingUpdate = membership.pendingUpdate
+		let pendingUpdate = localClient.pendingUpdate
 		if let pendingUpdate, pendingUpdate.epoch == context.epoch,
 			let matched = pendingUpdate.updates.first(where: {
 				$0.publicKey == leafNode.encryptionKey

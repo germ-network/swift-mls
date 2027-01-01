@@ -13,10 +13,10 @@ extension MLS.RFC9420 {
 	/// epoch secrets, resumption PSKs, the receive-side message-secret state
 	/// (the consuming secret tree and remote senders' ratchet chains), and the
 	/// exporter tree. The `Group` an app holds is
-	/// `Group { core, membership }`.
+	/// `Group { core, localClient }`.
 	///
 	/// The per-epoch `MessageSecrets` here hold remote senders' chains and
-	/// the secret tree; the client's own send chains are on its `Membership`.
+	/// the secret tree; the client's own send chains are on its `LocalClient`.
 	public struct GroupCore: Sendable {
 		var state: MLS.GroupEngine.Core<EngineProjection>
 

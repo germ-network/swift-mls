@@ -367,7 +367,7 @@ extension MLS.RFC9420.Group {
 			confirmationTag: confirmationTag,
 			migratedUpdateSecrets: Self.migratedUpdateSecrets(resolved))
 		let validated = try core.state.validatedCommit(
-			input, membership: membership,
+			input, localClient: localClient,
 			psk: psk,
 			currentTime: lifetimeCheck.unixSeconds, provider: provider)
 		return MLS.RFC9420.PendingCommit(

@@ -8,7 +8,7 @@ import Testing
 @testable import MLSProfileRFC9420
 
 /// Documentation-as-executable-code for an architecture pattern: `Group`/
-/// `Membership` are values the app owns; an app-side **Identity custodian**
+/// `LocalClient` are values the app owns; an app-side **Identity custodian**
 /// is the sole holder of the signing key, standing in for a stateful
 /// (hash-based, one-time-ticket) signer. The library never sees or persists
 /// a key -- every signature it produces comes back out through
@@ -216,7 +216,7 @@ struct IdentityCustodianTests {
 	// MARK: - The custodian
 
 	/// The isolated custodian: the only thing in this file that ever holds
-	/// `signingKey`. `Group`/`Membership` stay values passed in and handed
+	/// `signingKey`. `Group`/`LocalClient` stay values passed in and handed
 	/// back by every method; nothing here retains one across calls. Each op
 	/// wraps the caller's provider, calls straight into the public
 	/// `commit` / `proposeUpdate` / `protect` from inside the actor's own

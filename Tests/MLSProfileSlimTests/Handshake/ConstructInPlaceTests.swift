@@ -107,8 +107,8 @@ struct ConstructInPlaceTests {
 		var (alice, _, a, _) = try Fixture.pair()
 		let before = a
 		_ = try construct(.update, from: &a, alice, alice.provider, framing: .clear)
-		#expect(a.membership.pendingUpdate?.updates.count == 1)
-		a.membership.pendingUpdate = nil
+		#expect(a.localClient.pendingUpdate?.updates.count == 1)
+		a.localClient.pendingUpdate = nil
 		#expect(try a.makeSnapshot() == before.makeSnapshot())
 	}
 }

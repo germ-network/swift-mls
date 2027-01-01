@@ -285,11 +285,11 @@ extension MLS.RFC9420 {
 		public consuming func apply(onto live: Group) throws
 			-> Transition<CommitEffects>
 		{
-			let (coreState, membership) = try delta.apply(
-				onto: live.core.state, membership: live.membership)
+			let (coreState, localClient) = try delta.apply(
+				onto: live.core.state, localClient: live.localClient)
 			var result = live
 			result.core.state = coreState
-			result.membership = membership
+			result.localClient = localClient
 			return Transition(group: result, output: storedEffects)
 		}
 	}

@@ -114,7 +114,7 @@ struct RetentionTests {
 					let res = tree.resolution(of: step.sibling)
 					scanned.formUnion(res)
 					if res.contains(where: {
-						g.group.membership.secretKeys[$0] != nil
+						g.group.localClient.secretKeys[$0] != nil
 					}) {
 						break
 					}
@@ -122,7 +122,9 @@ struct RetentionTests {
 				for u in updaters {
 					if let node = path(u).subtracting(path(committer))
 						.subtracting(scanned)
-						.filter({ g.group.membership.secretKeys[$0] == nil }
+						.filter({
+							g.group.localClient.secretKeys[$0] == nil
+						}
 						)
 						.sorted().first
 					{
@@ -136,10 +138,10 @@ struct RetentionTests {
 			found, "no vector fixture offers an inert injection node")
 
 		var group = f.group
-		group.membership.secretKeys[node] = try MLS.HpkeSecretKey(
+		group.localClient.secretKeys[node] = try MLS.HpkeSecretKey(
 			Data("stale sentinel".utf8))
 		let updated = try group.processing(
 			f.provider, commit: f.commit, proposals: f.store, psk: { _ in nil })
-		#expect(updated.membership.secretKeys[node] == nil)
+		#expect(updated.localClient.secretKeys[node] == nil)
 	}
 }

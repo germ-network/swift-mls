@@ -197,9 +197,9 @@ struct HandshakeStateMachineTests {
 			provider, commit: pub, proposals: .init(), psk: { _ in nil })
 
 		_ = try bob.proposeUpdate(provider, signingKey: pair.bob.signingKey)
-		#expect(bob.membership.pendingUpdate != nil)
+		#expect(bob.localClient.pendingUpdate != nil)
 
 		bob = try pending.apply(onto: bob).group
-		#expect(bob.membership.pendingUpdate == nil)
+		#expect(bob.localClient.pendingUpdate == nil)
 	}
 }

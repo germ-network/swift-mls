@@ -97,7 +97,8 @@ extension MLS.Slim.Group {
 						$0.leafEncryptionSecretKey
 					)
 				},
-				requiresPath: newIdentity != nil, membership: membership, psk: psk,
+				requiresPath: newIdentity != nil, localClient: localClient,
+				psk: psk,
 				currentTime: lifetimeCheck.unixSeconds, provider: provider,
 				keyFor: { _, slot in
 					if let key = known[slot] { return key }

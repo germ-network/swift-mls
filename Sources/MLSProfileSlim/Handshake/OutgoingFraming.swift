@@ -45,7 +45,7 @@ extension MLS.Slim.Group {
 					content: framed.content, auth: auth
 				)
 				.encode(paddingLength: 0),
-				as: &sealed.membership, epoch: context.epoch,
+				as: &sealed.localClient, epoch: context.epoch,
 				contentType: framed.content.contentType, authenticatedData: Data(),
 				reuseGuard: reuseGuard
 					?? MLS.Framing.ReuseGuard(provider.randomBytes(4)),

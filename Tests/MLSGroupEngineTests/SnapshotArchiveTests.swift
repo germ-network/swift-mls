@@ -318,10 +318,10 @@ import Testing
 		wrongLength(field: "exporter_secret", expected: 32, actual: 31) {
 			_ = try shortExporter.restoredSecrets(hashSize: 32)
 		}
-		var shortMembership = archive
-		shortMembership.membershipKey = try secret(0x04, count: 31)
+		var shortLocalClient = archive
+		shortLocalClient.membershipKey = try secret(0x04, count: 31)
 		wrongLength(field: "membership_key", expected: 32, actual: 31) {
-			_ = try shortMembership.restoredSecrets(hashSize: 32)
+			_ = try shortLocalClient.restoredSecrets(hashSize: 32)
 		}
 		var shortAuthenticator = archive
 		shortAuthenticator.epochAuthenticator = Data(repeating: 0x03, count: 31)
@@ -367,7 +367,7 @@ import Testing
 		"seeded own send state archives to its literal chains, and unseeded or stale state to none"
 	)
 	func ownSendArchivesToLiteral() throws {
-		var state = MLS.Membership.OwnSendState(epoch: 6)
+		var state = MLS.LocalClient.OwnSendState(epoch: 6)
 		#expect(Engine.OwnSendArchive(seeded: state, currentEpoch: 6) == nil)
 
 		state.handshakeChain = MLS.KeySchedule.RatchetChain(

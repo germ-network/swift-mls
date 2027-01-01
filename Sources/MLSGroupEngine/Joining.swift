@@ -125,7 +125,7 @@ extension MLS.GroupEngine.Core {
 		postJoinCheck: (
 			(MLS.GroupContext, MLS.TreeKEM.RatchetTree<P.Slot>) throws -> Void
 		)? = nil
-	) throws -> (core: Self, membership: MLS.Membership) {
+	) throws -> (core: Self, localClient: MLS.LocalClient) {
 		var secretKeys: [UInt32: MLS.HpkeSecretKey] = [
 			2 * join.myLeafIndex.value: join.leafSecretKey
 		]
@@ -159,7 +159,7 @@ extension MLS.GroupEngine.Core {
 			applicationExportSecret: join.epoch.applicationExportSecret)
 		return (
 			core,
-			MLS.Membership(leafIndex: join.myLeafIndex, secretKeys: secretKeys)
+			MLS.LocalClient(leafIndex: join.myLeafIndex, secretKeys: secretKeys)
 		)
 	}
 }

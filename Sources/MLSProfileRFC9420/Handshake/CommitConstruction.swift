@@ -76,7 +76,7 @@ extension MLS.RFC9420.Group {
 				context: context, tree: tree, interimTranscriptHash: interim,
 				epoch: EpochSecrets(retaining: fanOut),
 				resumptionPsks: [0: fanOut.resumptionPsk]),
-			membership: MLS.RFC9420.Membership(
+			localClient: MLS.RFC9420.LocalClient(
 				leafIndex: MLS.LeafIndex(value: 0), secretKeys: [0: leafSecretKey],
 				pendingUpdate: nil))
 		try group.installMessageSecrets(
@@ -126,7 +126,7 @@ extension MLS.RFC9420.Group {
 		psk: (MLS.RFC9420.PreSharedKeyIdentifier) throws -> SecretBytes? = { _ in nil },
 		newIdentity: MLS.RFC9420.NewSigningIdentity? = nil
 	) throws -> MLS.RFC9420.SentCommit {
-		let committerLeaf = membership.leafIndex
+		let committerLeaf = localClient.leafIndex
 		var resolved: [MLS.RFC9420.StoredProposal] = []
 		for entry in proposalList {
 			switch entry {
@@ -169,7 +169,7 @@ extension MLS.RFC9420.Group {
 					randomness.leafEncryptionSecretKey
 				) : nil,
 			requiresPath: newIdentity != nil,
-			membership: membership,
+			localClient: localClient,
 			psk: psk, currentTime: lifetimeCheck.unixSeconds, provider: provider,
 			keyFor: { $1 },
 			signLeaf: { parentHash, newTree, provisionalExtensions in

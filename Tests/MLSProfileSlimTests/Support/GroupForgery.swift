@@ -138,7 +138,7 @@ extension Fixture {
 		_ contentType: MLS.ContentType
 	) throws -> MLS.PrivateMessage {
 		try group.core.seal(
-			body, as: &group.membership, epoch: group.context.epoch,
+			body, as: &group.localClient, epoch: group.context.epoch,
 			contentType: contentType, authenticatedData: Data(),
 			reuseGuard: MLS.Framing.ReuseGuard(Data(repeating: 1, count: 4)),
 			paddingLength: 0, member.provider)

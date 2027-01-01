@@ -85,6 +85,4 @@ extension MLS {
 			self.ownSend = ownSend
 		}
 	}
-
-	package typealias Membership = LocalClient
 }
