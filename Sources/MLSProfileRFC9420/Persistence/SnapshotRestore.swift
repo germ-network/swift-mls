@@ -49,7 +49,7 @@ extension MLS.RFC9420.Group {
 			throw MLS.RFC9420.SnapshotError.unexpectedlyEmpty(field: "memberships")
 		}
 		guard snapshot.memberships.entries.count == 1 else {
-			throw MLS.RFC9420.SnapshotError.multipleMemberships(
+			throw MLS.RFC9420.SnapshotError.multipleLocalClients(
 				count: snapshot.memberships.entries.count)
 		}
 		let (leafKey, archive) = snapshot.memberships.entries.first!

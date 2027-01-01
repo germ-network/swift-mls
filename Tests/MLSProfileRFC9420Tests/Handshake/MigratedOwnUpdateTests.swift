@@ -236,7 +236,7 @@ struct MigratedOwnUpdateTests {
 			groupID: f.groupA.context.groupID,
 			leafIndex: f.bobLeaf)
 		var store = f.baselineStore
-		#expect(throws: MLS.RFC9420.GroupError.ambiguousMembership(count: 1)) {
+		#expect(throws: MLS.RFC9420.GroupError.localClientMismatch) {
 			try f.groupA.insertMigratedOwnUpdate(
 				as: f.bobLeaf, Self.provider, into: &store, ref: f.ref,
 				leafNode: crafted, epoch: f.groupA.context.epoch,
@@ -1001,7 +1001,7 @@ struct MigratedOwnUpdateTests {
 			encryptionKey: f.updateLeaf.encryptionKey,
 			groupID: groupA.context.groupID, leafIndex: f.bobLeaf)
 		var store = f.baselineStore
-		#expect(throws: MLS.RFC9420.GroupError.ambiguousMembership(count: 1)) {
+		#expect(throws: MLS.RFC9420.GroupError.localClientMismatch) {
 			try groupA.insertMigratedOwnUpdate(
 				as: f.bobLeaf, Self.provider, into: &store, ref: f.ref,
 				leafNode: crafted, epoch: groupA.context.epoch,

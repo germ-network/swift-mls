@@ -180,13 +180,13 @@ import Testing
 		let core = try makeCore()
 		let membership = try makeMembership(leaf: 1)
 
-		#expect(throws: MLS.GroupError.membershipMismatch) {
+		#expect(throws: MLS.GroupError.localClientMismatch) {
 			let delta = try makeDelta(baseLeaf: MLS.LeafIndex(value: 0))
 			_ = try delta.apply(onto: core, membership: membership)
 		}
 
 		// Rejected even on an eviction delta.
-		#expect(throws: MLS.GroupError.membershipMismatch) {
+		#expect(throws: MLS.GroupError.localClientMismatch) {
 			let delta = try makeDelta(
 				baseLeaf: MLS.LeafIndex(value: 0), removesMember: true)
 			_ = try delta.apply(onto: core, membership: membership)

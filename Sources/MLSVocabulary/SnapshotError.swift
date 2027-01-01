@@ -26,7 +26,7 @@ extension MLS {
 		/// empty (§4.1).
 		case unexpectedlyEmpty(field: String)
 		/// `memberships` held more than one entry. A group is one client's.
-		case multipleMemberships(count: Int)
+		case multipleLocalClients(count: Int)
 		/// An integer map key exceeded the addressable range (`Int`), so it
 		/// could neither be emitted as a CBOR integer key nor round-tripped.
 		/// Unreachable for real state (epochs and packed chain keys stay far

@@ -53,7 +53,7 @@ extension MLS.GroupEngine {
 		}
 
 		/// Composes the advance onto `core` and `membership`. Throws `staleBase`
-		/// unless `core.context == base`, and `membershipMismatch` unless the
+		/// unless `core.context == base`, and `localClientMismatch` unless the
 		/// membership's leaf is `baseLeaf`. Returns its inputs unchanged when the
 		/// commit removes the membership.
 		package consuming func apply(
@@ -63,7 +63,7 @@ extension MLS.GroupEngine {
 				throw MLS.GroupError.staleBase
 			}
 			guard membership.leafIndex == baseLeaf else {
-				throw MLS.GroupError.membershipMismatch
+				throw MLS.GroupError.localClientMismatch
 			}
 			// The member was removed, so it could not derive the new epoch.
 			if removesMember {

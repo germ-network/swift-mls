@@ -124,7 +124,7 @@ extension MLS {
 		/// against. The delta installs key material for that leaf; composing it
 		/// onto another client's group would misplace that material, so it is
 		/// rejected rather than applied.
-		case membershipMismatch
+		case localClientMismatch
 		/// A commit carried a ReInit proposal. RFC 9420 §12.4.2: such a
 		/// client "MUST NOT use the group to send messages anymore" and
 		/// must wait for a §11.2 Welcome — a transition this project

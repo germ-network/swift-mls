@@ -136,6 +136,6 @@ struct SnapshotRestoreOrderTests {
 				MLS.RFC9420.IntegerKeyedMap([:])
 		}
 		let error = Self.restoreError(snapshot) as? MLS.RFC9420.SnapshotError
-		#expect(error == .multipleMemberships(count: 2))
+		#expect(error == .multipleLocalClients(count: 2))
 	}
 }
