@@ -23,7 +23,7 @@ extension MLS {
 		package var secretKeys: [UInt32: MLS.HpkeSecretKey]
 
 		/// This client's self-proposed Updates awaiting a commit — the pending
-		/// membership → new-leaf transition. Seeded when this client proposes an
+		/// replacement of its leaf. Seeded when this client proposes an
 		/// Update and consumed when a landing commit applies one; a *set*,
 		/// because the committer (not the proposer) chooses which Update lands.
 		/// Valid only for the epoch it names; cleared on every epoch advance.

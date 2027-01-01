@@ -134,7 +134,7 @@ struct CommitEffectsTests {
 	func fullEvictionPublic() throws {
 		let provider = Self.provider
 		let t = try TrioFixture.trio()
-		let bobLeaf = t.bobView.myLeafIndex  // Bob's own single-membership view
+		let bobLeaf = t.bobView.myLeafIndex  // Bob's own view
 
 		var alice = t.aliceView
 		let out = try alice.commitAndApply(

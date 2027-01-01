@@ -121,7 +121,9 @@ extension MLS {
 		/// client is at a different leaf than the pending was validated
 		/// against. The delta installs key material for that leaf; composing it
 		/// onto another client's group would misplace that material, so it is
-		/// rejected rather than applied.
+		/// rejected rather than applied. Also thrown when
+		/// `@_spi(Migration) Group.insertMigratedOwnUpdate(as:)` names a leaf
+		/// other than the group's own.
 		case localClientMismatch
 		/// A commit carried a ReInit proposal. RFC 9420 §12.4.2: such a
 		/// client "MUST NOT use the group to send messages anymore" and

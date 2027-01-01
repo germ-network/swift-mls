@@ -169,7 +169,8 @@ Core = {
 #### 4.1.2 Membership
 
 The client's own state, keyed in `memberships` by its leaf index, so the index is
-not repeated inside the entry.
+not repeated inside the entry. `memberships` and `Membership` are this format's
+names; the Swift type they describe is now `LocalClient`.
 
 ```
 Membership = {

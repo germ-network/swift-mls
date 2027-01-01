@@ -196,7 +196,7 @@ extension MLS.RFC9420.Group {
 		reuseGuard: MLS.Framing.ReuseGuard,
 		paddingLength: Int
 	) throws -> MLS.RFC9420.PrivateMessage {
-		// Spend the committer membership's own handshake generation in the old
+		// Spend the committer's own handshake generation in the old
 		// epoch, exactly as `protectContent` spends it for a proposal.
 		let auth = MLS.FramedContentAuthData(
 			signature: signature, confirmationTag: confirmationTag)
