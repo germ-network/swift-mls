@@ -233,7 +233,7 @@ struct SnapshotGoldenTests {
 }
 
 extension Data {
-	fileprivate init?(hexString: String) {
+	init?(hexString: String) {
 		guard hexString.count.isMultiple(of: 2) else { return nil }
 		var bytes: [UInt8] = []
 		var index = hexString.startIndex
