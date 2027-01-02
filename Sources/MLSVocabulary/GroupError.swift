@@ -117,11 +117,12 @@ extension MLS {
 		/// applied first). Applying the stale pending would fork the group, so
 		/// it is rejected rather than silently composed.
 		case staleBase
-		/// `PendingCommit.apply(onto:)` was given a `live` group whose local
-		/// client is at a different leaf than the pending was validated
-		/// against. The delta installs key material for that leaf; composing it
-		/// onto another client's group would misplace that material, so it is
-		/// rejected rather than applied.
+		/// Thrown when `PendingCommit.apply(onto:)` was passed a `live` group
+		/// whose local client is at a different leaf than the pending commit was validated
+		/// against. The delta would install key material for the wrong leaf.
+		/// Also thrown when
+		/// `@_spi(Migration) Group.insertMigratedOwnUpdate(as:)` names a leaf
+		/// other than the group's own.
 		case localClientMismatch
 		/// A commit carried a ReInit proposal. RFC 9420 §12.4.2: such a
 		/// client "MUST NOT use the group to send messages anymore" and

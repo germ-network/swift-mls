@@ -89,7 +89,7 @@ import Testing
 			signatures: [MLS.Slim.Signature(Data([0xF4]))])
 		return MLS.Slim.Group.Snapshot(
 			format: MLS.Slim.Group.snapshotFormat, core: core, leafIndex: 2,
-			membership: localClient, objects: try objects.mlsEncoded())
+			localClient: localClient, objects: try objects.mlsEncoded())
 	}
 
 	private static let goldenHex =

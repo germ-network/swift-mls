@@ -121,10 +121,10 @@ struct SeparateLocalClientsTests {
 	func restoreRefusesTwoLocalClients() throws {
 		let t = try TrioFixture.trio()
 		var snapshot = try t.aliceView.makeSnapshot()
-		snapshot.memberships.entries.merge(
-			try t.bobView.makeSnapshot().memberships.entries
+		snapshot.localClients.entries.merge(
+			try t.bobView.makeSnapshot().localClients.entries
 		) { first, _ in first }
-		#expect(snapshot.memberships.entries.count == 2)
+		#expect(snapshot.localClients.entries.count == 2)
 		#expect(throws: MLS.SnapshotError.multipleLocalClients(count: 2)) {
 			_ = try Group.restore(from: snapshot, Self.provider)
 		}

@@ -7,7 +7,7 @@ import Testing
 
 /// Restore reports the first failure in a fixed section order (config,
 /// context, suite, lengths, tree, resumption PSKs, message secrets, exporter
-/// tree; then per membership: tree secret keys, pending update, own send), so
+/// tree; then per local client: tree secret keys, pending update, own send), so
 /// a snapshot with two faults always names the same one.
 @Suite("Snapshot restore failure order")
 struct SnapshotRestoreOrderTests {
@@ -67,10 +67,12 @@ struct SnapshotRestoreOrderTests {
 	@Test("empty tree_secret_keys are reported before an empty pending update")
 	func treeSecretKeysBeforePendingUpdate() throws {
 		var snapshot = try Self.snapshot()
-		let leaf = try #require(snapshot.memberships.entries.keys.first)
-		snapshot.memberships.entries[leaf]?.treeSecretKeys = MLS.RFC9420.IntegerKeyedMap([:]
+		let leaf = try #require(snapshot.localClients.entries.keys.first)
+		snapshot.localClients.entries[leaf]?.treeSecretKeys = MLS.RFC9420.IntegerKeyedMap(
+			[:]
 		)
-		snapshot.memberships.entries[leaf]?.pendingUpdate = MLS.RFC9420.IntegerKeyedMap([:])
+		snapshot.localClients.entries[leaf]?.pendingUpdate = MLS.RFC9420.IntegerKeyedMap([:]
+		)
 		let error = Self.restoreError(snapshot) as? MLS.RFC9420.SnapshotError
 		#expect(error == .unexpectedlyEmpty(field: "tree_secret_keys"))
 	}
@@ -78,15 +80,16 @@ struct SnapshotRestoreOrderTests {
 	@Test("an empty pending update is reported before a malformed own-send chain")
 	func pendingUpdateBeforeOwnSend() throws {
 		var snapshot = try Self.snapshot()
-		let leaf = try #require(snapshot.memberships.entries.keys.first)
+		let leaf = try #require(snapshot.localClients.entries.keys.first)
 		let retiredWithSecret = Group.ChainArchive(
 			headGeneration: 1 << 32,
 			headSecret: SecretField(
 				wrappedValue: try SecretBytes(
 					bytes: Data(repeating: 1, count: Self.provider.hashSize))),
 			skipped: MLS.RFC9420.IntegerKeyedMap([:]))
-		snapshot.memberships.entries[leaf]?.pendingUpdate = MLS.RFC9420.IntegerKeyedMap([:])
-		snapshot.memberships.entries[leaf]?.ownSend = Group.OwnSendArchive(
+		snapshot.localClients.entries[leaf]?.pendingUpdate = MLS.RFC9420.IntegerKeyedMap([:]
+		)
+		snapshot.localClients.entries[leaf]?.ownSend = Group.OwnSendArchive(
 			handshakeChain: retiredWithSecret, applicationChain: retiredWithSecret)
 		let error = Self.restoreError(snapshot) as? MLS.RFC9420.SnapshotError
 		#expect(error == .unexpectedlyEmpty(field: "pending_update"))
@@ -114,25 +117,25 @@ struct SnapshotRestoreOrderTests {
 	private static func twoClientSnapshot() throws -> Group.Snapshot {
 		let t = try TrioFixture.trio()
 		var snapshot = try t.aliceView.makeSnapshot()
-		snapshot.memberships.entries.merge(
-			try t.bobView.makeSnapshot().memberships.entries
+		snapshot.localClients.entries.merge(
+			try t.bobView.makeSnapshot().localClients.entries
 		) { first, _ in first }
 		return snapshot
 	}
 
-	@Test("a corrupt ratchet tree is reported before a second membership")
-	func treeBeforeMembershipCount() throws {
+	@Test("a corrupt ratchet tree is reported before a second local client")
+	func treeBeforeLocalClientCount() throws {
 		var snapshot = try Self.twoClientSnapshot()
 		snapshot.core.ratchetTree = Data([0xFF])
 		let error = try #require(Self.restoreError(snapshot))
 		#expect(error as? MLS.CodecError == .reservedVarintPrefix)
 	}
 
-	@Test("a second membership is reported before empty tree_secret_keys")
-	func membershipCountBeforeTreeSecretKeys() throws {
+	@Test("a second local client is reported before empty tree_secret_keys")
+	func localClientCountBeforeTreeSecretKeys() throws {
 		var snapshot = try Self.twoClientSnapshot()
-		for leaf in snapshot.memberships.entries.keys {
-			snapshot.memberships.entries[leaf]?.treeSecretKeys =
+		for leaf in snapshot.localClients.entries.keys {
+			snapshot.localClients.entries[leaf]?.treeSecretKeys =
 				MLS.RFC9420.IntegerKeyedMap([:])
 		}
 		let error = Self.restoreError(snapshot) as? MLS.RFC9420.SnapshotError

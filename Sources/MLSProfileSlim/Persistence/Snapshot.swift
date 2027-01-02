@@ -9,7 +9,7 @@ import SecretBytes
 
 extension MLS.Slim.Group {
 	/// The persisted state of one `MLS.Slim` group (spec/snapshot-slim.md):
-	/// the engine's core and membership sections, plus the objects the tree
+	/// the engine's core and local client sections, plus the objects the tree
 	/// references, from which restore rebuilds the member roster and the
 	/// HPKE-key and signature stores. Draft: no stability across draft
 	/// revisions.
@@ -17,7 +17,7 @@ extension MLS.Slim.Group {
 		var format: UInt64
 		var core: MLS.GroupEngine.CoreArchive
 		var leafIndex: UInt32
-		var membership: MLS.GroupEngine.LocalClientArchive
+		var localClient: MLS.GroupEngine.LocalClientArchive
 		/// A TLS-encoded ``LargeObjectCarrier`` holding exactly the objects
 		/// the tree references that this member holds, each list deduplicated
 		/// and sorted by encoding.
@@ -27,7 +27,7 @@ extension MLS.Slim.Group {
 			case format = 0
 			case core = 1
 			case leafIndex = 2
-			case membership = 3
+			case localClient = 3
 			case objects = 4
 		}
 	}
@@ -42,7 +42,7 @@ extension MLS.Slim.Group {
 			core: try MLS.GroupEngine.CoreArchive(
 				core, ratchetTree: try MLS.Slim.encodeRatchetTree(core.tree.nodes)),
 			leafIndex: myLeafIndex.value,
-			membership: MLS.GroupEngine.LocalClientArchive(
+			localClient: MLS.GroupEngine.LocalClientArchive(
 				localClient, currentEpoch: core.context.epoch),
 			objects: try canonicalTreeObjects().mlsEncoded())
 	}
@@ -134,7 +134,7 @@ extension MLS.Slim.Group {
 			// one to fetch it from.
 			throw MLS.SnapshotError.inconsistentStore("objects")
 		}
-		let localClient = try snapshot.membership.restoredLocalClient(
+		let localClient = try snapshot.localClient.restoredLocalClient(
 			leafKey: UInt64(snapshot.leafIndex), tree: core.tree,
 			currentEpoch: core.context.epoch, using: provider)
 		let group = MLS.Slim.Group(

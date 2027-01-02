@@ -12,7 +12,7 @@ import Testing
 @testable import MLSProfileRFC9420
 
 /// Round-trip coverage for `Group.archive()/restore()` (spec/snapshot.md,
-/// format 2 — the `core` + `memberships` shape). The exact bytes are
+/// format 2 — the `core` + `local_clients` shape). The exact bytes are
 /// pinned by `SnapshotGoldenTests`, and snapshots written by earlier releases
 /// by `SnapshotEarlierReleaseTests`. The restore rejections here are only part
 /// of §8's hostile-decode suite.
@@ -219,9 +219,9 @@ struct SnapshotTests {
 		var snapshot = try SelfInteropTests.createGroup(
 			try SelfInteropTests.member("solo")
 		).makeSnapshot()
-		// Format 2: tree_secret_keys is in the membership entry; the solo group's creator
-		// is leaf 0, the membership map key.
-		snapshot.memberships.entries[0]!.treeSecretKeys = MLS.RFC9420.IntegerKeyedMap([:])
+		// Format 2: tree_secret_keys is in the local client entry; the solo group's creator
+		// is leaf 0, the local client map key.
+		snapshot.localClients.entries[0]!.treeSecretKeys = MLS.RFC9420.IntegerKeyedMap([:])
 		#expect(
 			throws: MLS.RFC9420.SnapshotError.unexpectedlyEmpty(
 				field: "tree_secret_keys")
@@ -311,8 +311,9 @@ struct SnapshotTests {
 		// X25519's Nsk is 32; a 31-byte secret decodes clean but is silently
 		// undecryptable.
 		let leafNode = try #require(
-			snapshot.memberships.entries[0]!.treeSecretKeys.entries.keys.sorted().first)
-		snapshot.memberships.entries[0]!.treeSecretKeys.entries[leafNode] =
+			snapshot.localClients.entries[0]!.treeSecretKeys.entries.keys.sorted().first
+		)
+		snapshot.localClients.entries[0]!.treeSecretKeys.entries[leafNode] =
 			SecretField(wrappedValue: SecretBytes(randomByteCount: 31))
 		#expect(
 			throws: MLS.RFC9420.SnapshotError.wrongLength(
@@ -328,12 +329,12 @@ struct SnapshotTests {
 		var group = try SelfInteropTests.createGroup(solo)
 		_ = try group.proposeUpdate(Self.provider, signingKey: solo.signingKey)
 		var snapshot = try group.makeSnapshot()
-		var localClient = try #require(snapshot.memberships.entries[0])
+		var localClient = try #require(snapshot.localClients.entries[0])
 		var pending = try #require(localClient.pendingUpdate)
 		let index = try #require(pending.entries.keys.sorted().first)
 		pending.entries[index]!.secret = SecretBytes(randomByteCount: 31)
 		localClient.pendingUpdate = pending
-		snapshot.memberships.entries[0] = localClient
+		snapshot.localClients.entries[0] = localClient
 		#expect(
 			throws: MLS.RFC9420.SnapshotError.wrongLength(
 				field: "pending_update.secret", expected: 32, actual: 31)
@@ -361,9 +362,9 @@ struct SnapshotTests {
 		}
 		var shortSnapshot = snapshot
 		let leafNode = try #require(
-			shortSnapshot.memberships.entries[0]!.treeSecretKeys.entries.keys.sorted()
+			shortSnapshot.localClients.entries[0]!.treeSecretKeys.entries.keys.sorted()
 				.first)
-		shortSnapshot.memberships.entries[0]!.treeSecretKeys.entries[leafNode] =
+		shortSnapshot.localClients.entries[0]!.treeSecretKeys.entries[leafNode] =
 			SecretField(wrappedValue: SecretBytes(randomByteCount: 95))
 		#expect(
 			throws: MLS.RFC9420.SnapshotError.wrongLength(
@@ -372,7 +373,7 @@ struct SnapshotTests {
 			_ = try Group.restore(from: shortSnapshot, wrapper)
 		}
 		var longSnapshot = snapshot
-		longSnapshot.memberships.entries[0]!.treeSecretKeys.entries[leafNode] =
+		longSnapshot.localClients.entries[0]!.treeSecretKeys.entries[leafNode] =
 			SecretField(wrappedValue: SecretBytes(randomByteCount: 2400))
 		#expect(
 			throws: MLS.RFC9420.SnapshotError.wrongLength(
@@ -401,7 +402,7 @@ struct SnapshotTests {
 		}
 	}
 
-	@Test("a pending self-Update round-trips (format 2 persists it per membership)")
+	@Test("a pending self-Update round-trips (format 2 persists it per local client)")
 	func roundTripsPendingUpdate() throws {
 		let solo = try SelfInteropTests.member("solo")
 		var group = try SelfInteropTests.createGroup(solo)
@@ -418,24 +419,24 @@ struct SnapshotTests {
 		#expect(try restored.makeSnapshot() == (try group.makeSnapshot()))
 	}
 
-	@Test("makeSnapshot emits format 2 with one entry per local membership")
+	@Test("makeSnapshot emits format 2 with one entry per local client")
 	func makeSnapshotEmitsFormat2() throws {
 		let group = try SelfInteropTests.createGroup(try SelfInteropTests.member("solo"))
 		let solo = try group.makeSnapshot()
 		#expect(solo.format == 2)
-		#expect(solo.memberships.entries.count == 1)
+		#expect(solo.localClients.entries.count == 1)
 	}
 
-	@Test("format 2 restore rejects an empty memberships map (N = 0)")
-	func rejectsEmptyMemberships() throws {
+	@Test("format 2 restore rejects an empty local_clients map (N = 0)")
+	func rejectsEmptyLocalClients() throws {
 		var snapshot = try SelfInteropTests.createGroup(
 			try SelfInteropTests.member("solo")
 		).makeSnapshot()
 		// A group with no local client is not a client-held state; restore
 		// throws rather than building one.
-		snapshot.memberships = MLS.RFC9420.IntegerKeyedMap([:])
+		snapshot.localClients = MLS.RFC9420.IntegerKeyedMap([:])
 		#expect(
-			throws: MLS.RFC9420.SnapshotError.unexpectedlyEmpty(field: "memberships")
+			throws: MLS.RFC9420.SnapshotError.unexpectedlyEmpty(field: "local_clients")
 		) {
 			_ = try Group.restore(from: snapshot, Self.provider)
 		}
@@ -470,11 +471,11 @@ struct SnapshotTests {
 		var snapshot = try SelfInteropTests.createGroup(
 			try SelfInteropTests.member("solo")
 		).makeSnapshot()
-		// Format 2: the leaf index is the membership map key. Re-key the sole
-		// membership into [2^31, 2^32), where `leaf(at:)`'s `2 * index` would trap
+		// Format 2: the leaf index is the local client map key. Re-key the sole
+		// local client into [2^31, 2^32), where `leaf(at:)`'s `2 * index` would trap
 		// (abort the process) without the pre-guard. It must throw instead.
-		let solo = snapshot.memberships.entries[0]!
-		snapshot.memberships.entries = [0x8000_0000: solo]
+		let solo = snapshot.localClients.entries[0]!
+		snapshot.localClients.entries = [0x8000_0000: solo]
 		#expect(throws: MLS.RFC9420.SnapshotError.myLeafIndexBlank(0x8000_0000)) {
 			_ = try Group.restore(from: snapshot, Self.provider)
 		}
@@ -612,14 +613,14 @@ struct SnapshotTests {
 		])
 		let publicMap = MLS.RFC9420.IntegerKeyedMap([UInt64(0): Data([0])])
 
-		// §4 top level (format 2). `core` and `memberships` are struct/container
+		// §4 top level (format 2). `core` and `local_clients` are struct/container
 		// fields; their own secrets are classified in the per-struct tables below.
 		let snapshot = try SelfInteropTests.createGroup(
 			try SelfInteropTests.member("solo")
 		).makeSnapshot()
 		assertClassification(
 			snapshot,
-			["format": .plain, "core": .plain, "memberships": .plain])
+			["format": .plain, "core": .plain, "localClients": .plain])
 
 		// The client-agnostic core. resumption_psks holds secrets directly; the
 		// container fields (epoch_secrets, message_secrets, retention) carry their
@@ -645,7 +646,7 @@ struct SnapshotTests {
 				"retention": .plain, "config": .plain, "exporterTree": .plain,
 			])
 
-		// A membership. tree_secret_keys holds secrets directly; pending_update is
+		// A local client. tree_secret_keys holds secrets directly; pending_update is
 		// the update-set map (a container; its per-entry secret is in the table
 		// below).
 		assertClassification(
