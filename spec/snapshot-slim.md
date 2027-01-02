@@ -37,7 +37,8 @@ Snapshot = {
 
 - A Slim group has exactly one local client, so `local_client` is a single
   value and `leaf_index` its identity, where an `MLS.RFC9420` snapshot holds a
-  map of them. `leaf_index` MUST name a non-blank leaf of the tree.
+  one-entry map keyed by leaf index. `leaf_index` MUST name a non-blank leaf of
+  the tree.
 - `core.ratchet_tree` holds the `slim_ratchet_tree` extension content (-01
   §13: `optional<SlimNode> slim_ratchet_tree<V>`) instead of RFC 9420's
   `ratchet_tree`. A decoder parses it strictly, rejects trailing blank
